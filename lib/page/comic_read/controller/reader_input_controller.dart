@@ -329,12 +329,17 @@ class ReaderInputController {
     _cancelColumnPan();
   }
 
+  bool get _canHandoffZoomedColumn {
+    final setting = context.readEffectiveReadSetting();
+    return isColumnReadMode(setting.readMode) && setting.zoomedContinuousScroll;
+  }
+
   void _onViewerInteractionStart(ScaleStartDetails details) {
     stopZoomAnimation();
     _cancelColumnPan();
     if (details.pointerCount == 1 &&
         _isTouchPointer(details.kind) &&
-        isColumnReadMode(context.readEffectiveReadMode()) &&
+        _canHandoffZoomedColumn &&
         transformationController.value.getMaxScaleOnAxis() >
             kScaleLockThreshold) {
       _columnPan = (
@@ -429,7 +434,7 @@ class ReaderInputController {
     if (_activeTouchPointers.length > 1) {
       _previousMenuTouch?.isStillTap = false;
       _menuTouch?.isStillTap = false;
-    } else if (isColumnReadMode(context.readEffectiveReadMode()) &&
+    } else if (_canHandoffZoomedColumn &&
         transformationController.value.getMaxScaleOnAxis() >
             kScaleLockThreshold) {
       final scroll = actionController.scrollController;
