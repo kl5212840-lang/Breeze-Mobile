@@ -49,6 +49,7 @@ mod bridge;
 mod bridge_crypto;
 mod crypto_ops;
 mod doh;
+mod ech;
 mod fs_ops;
 mod http;
 mod intl;
@@ -64,6 +65,7 @@ pub use self::bridge::{
     register_bridge_route_sync_handler, unregister_bridge_route_handler,
 };
 pub use self::doh::configure_dns_over_https;
+pub use self::ech::configure_qjs_ech_hosts;
 pub use self::http::{
     BuildHttpClientOptions, HttpClientConfig, HttpReadScope, RefreshingHttpClient,
     build_http_client, build_http_client_ex, cancel_http_read_group, configure_http_client,
@@ -197,9 +199,9 @@ pub fn install_host_bindings(
     runtime_name: &str,
     options: WebRuntimeOptions,
 ) -> Result<(), rquickjs::Error> {
-    let http = RuntimeHttpClient::new(current_http_client_config()).map_err(|error| {
-        rquickjs::Error::new_from_js_message("rust", "runtime", error.to_string())
-    })?;
+    let http = RuntimeHttpClient::with_source(current_http_client_config(), runtime_name).map_err(
+        |error| rquickjs::Error::new_from_js_message("rust", "runtime", error.to_string()),
+    )?;
     install_host_bindings_with_http(ctx, runtime_name, options, Arc::new(http))
 }
 

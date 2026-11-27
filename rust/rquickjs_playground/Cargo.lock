@@ -2496,6 +2496,8 @@ dependencies = [
  "reqwest",
  "reqwest-middleware",
  "rquickjs",
+ "rustls",
+ "rustls-platform-verifier",
  "scraper",
  "serde",
  "serde_json",

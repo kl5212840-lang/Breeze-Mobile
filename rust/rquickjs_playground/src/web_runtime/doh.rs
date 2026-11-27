@@ -44,22 +44,7 @@ fn parse_endpoint(value: &str) -> Result<Url> {
         .split_once("://")
         .map(|(_, rest)| rest.split(['/', '?', '#']).next().unwrap_or_default());
     let public = match url.host() {
-        Some(Host::Domain(host)) => {
-            !is_local_hostname(host)
-                && host
-                    .strip_suffix('.')
-                    .unwrap_or(host)
-                    .split('.')
-                    .all(|label| {
-                        !label.is_empty()
-                            && label.len() <= 63
-                            && !label.starts_with('-')
-                            && !label.ends_with('-')
-                            && label
-                                .bytes()
-                                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-                    })
-        }
+        Some(Host::Domain(host)) => is_public_dns_name(host),
         Some(Host::Ipv4(ip)) => !is_private_or_local_ip(ip.into()),
         Some(Host::Ipv6(ip)) => !is_private_or_local_ip(ip.into()),
         None => false,
@@ -82,6 +67,23 @@ fn parse_endpoint(value: &str) -> Result<Url> {
     Ok(url)
 }
 
+pub(super) fn is_public_dns_name(host: &str) -> bool {
+    !is_local_hostname(host)
+        && host
+            .strip_suffix('.')
+            .unwrap_or(host)
+            .split('.')
+            .all(|label| {
+                !label.is_empty()
+                    && label.len() <= 63
+                    && !label.starts_with('-')
+                    && !label.ends_with('-')
+                    && label
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+            })
+}
+
 pub(super) fn is_local_hostname(host: &str) -> bool {
     let host = host.trim_end_matches('.').to_ascii_lowercase();
     !host.contains('.')
@@ -93,6 +95,7 @@ pub(super) fn is_local_hostname(host: &str) -> bool {
 pub(super) struct PluginResolver {
     endpoint: Option<Arc<DohClient>>,
     allow_private: bool,
+    require_doh: bool,
 }
 
 impl PluginResolver {
@@ -101,7 +104,13 @@ impl PluginResolver {
         Ok(Self {
             endpoint,
             allow_private,
+            require_doh: false,
         })
+    }
+
+    pub(super) fn require_doh(mut self) -> Self {
+        self.require_doh = true;
+        self
     }
 }
 
@@ -109,6 +118,7 @@ impl Resolve for PluginResolver {
     fn resolve(&self, name: Name) -> Resolving {
         let endpoint = self.endpoint.clone();
         let allow_private = self.allow_private;
+        let require_doh = self.require_doh;
         let host = name.as_str().to_owned();
         Box::pin(async move {
             if is_http_requests_blocked() {
@@ -120,6 +130,10 @@ impl Resolve for PluginResolver {
                 && let Some(addresses) = endpoint.lookup(&host).await
             {
                 checked_addresses(addresses, allow_private)?
+            } else if require_doh {
+                return Err(
+                    Error::new(ErrorKind::NotFound, "Encrypted DNS address unavailable").into(),
+                );
             } else {
                 resolve_system(&host, allow_private).await?
             };
@@ -163,14 +177,14 @@ struct CachedAnswer {
     expires_at: Instant,
 }
 
-struct DohClient {
+pub(super) struct DohClient {
     endpoint: Url,
     client: Client,
     cache: Mutex<HashMap<String, CachedAnswer>>,
 }
 
 impl DohClient {
-    fn new(endpoint: Url) -> Result<Self> {
+    pub(super) fn new(endpoint: Url) -> Result<Self> {
         let client = Client::builder()
             .no_proxy()
             .https_only(true)
@@ -233,6 +247,17 @@ impl DohClient {
         if self.endpoint.path().ends_with("/resolve") {
             return self.query_json(host, kind).await;
         }
+        let result = self
+            .query_wire(host, kind)
+            .await
+            .and_then(|(request, reply)| parse_wire(&request, &reply, kind));
+        match result {
+            Ok(reply) => Ok(reply),
+            Err(_) => self.query_json(host, kind).await,
+        }
+    }
+
+    async fn query_wire(&self, host: &str, kind: u16) -> Result<(Vec<u8>, Vec<u8>)> {
         let request = encode_question(host, kind)?;
         let response = self
             .client
@@ -242,14 +267,16 @@ impl DohClient {
             .body(request.clone())
             .send()
             .await?;
-        let result = match read_response(response).await {
-            Ok(reply) => parse_wire(&request, &reply, kind),
-            Err(error) => Err(error),
-        };
-        match result {
-            Ok(reply) => Ok(reply),
-            Err(_) => self.query_json(host, kind).await,
-        }
+        Ok((request, read_response(response).await?))
+    }
+
+    pub(super) async fn query_https_records(&self, host: &str) -> Result<Vec<(Vec<u8>, u32)>> {
+        let (request, reply) = self.query_wire(host, 65).await?;
+        Ok(parse_wire_records(&request, &reply)?
+            .into_iter()
+            .filter(|record| record.kind == 65 && record.class == 1)
+            .map(|record| (record.data.to_vec(), record.ttl))
+            .collect())
     }
 
     async fn query_json(&self, host: &str, kind: u16) -> Result<(Vec<IpAddr>, u32)> {
@@ -341,6 +368,37 @@ fn encode_question(host: &str, kind: u16) -> Result<Vec<u8>> {
 }
 
 fn parse_wire(request: &[u8], reply: &[u8], kind: u16) -> Result<(Vec<IpAddr>, u32)> {
+    let mut ttl = u32::MAX;
+    let mut ips = Vec::new();
+    for record in parse_wire_records(request, reply)? {
+        if record.kind != kind || record.class != 1 {
+            continue;
+        }
+        let address = match kind {
+            1 => <[u8; 4]>::try_from(record.data)
+                .ok()
+                .map(|bytes| IpAddr::V4(Ipv4Addr::from(bytes))),
+            28 => <[u8; 16]>::try_from(record.data)
+                .ok()
+                .map(|bytes| IpAddr::V6(Ipv6Addr::from(bytes))),
+            _ => None,
+        };
+        if let Some(address) = address {
+            ips.push(address);
+            ttl = ttl.min(record.ttl);
+        }
+    }
+    Ok((ips, ttl))
+}
+
+struct DnsRecord<'a> {
+    kind: u16,
+    class: u16,
+    ttl: u32,
+    data: &'a [u8],
+}
+
+fn parse_wire_records<'a>(request: &[u8], reply: &'a [u8]) -> Result<Vec<DnsRecord<'a>>> {
     let header = reply
         .get(..12)
         .ok_or_else(|| anyhow!("Truncated DNS reply"))?;
@@ -357,8 +415,7 @@ fn parse_wire(request: &[u8], reply: &[u8], kind: u16) -> Result<(Vec<IpAddr>, u
         return Err(anyhow!("Invalid DNS reply"));
     }
     let mut offset = request.len();
-    let mut ttl = u32::MAX;
-    let mut ips = Vec::new();
+    let mut records = Vec::with_capacity(usize::from(count));
     for _ in 0..count {
         skip_name(reply, &mut offset)?;
         let fields = take(reply, &mut offset, 10)?;
@@ -367,24 +424,14 @@ fn parse_wire(request: &[u8], reply: &[u8], kind: u16) -> Result<(Vec<IpAddr>, u
         let expiry = u32::from_be_bytes(fields[4..8].try_into().unwrap());
         let length = u16::from_be_bytes([fields[8], fields[9]]);
         let data = take(reply, &mut offset, usize::from(length))?;
-        if record_kind != kind || class != 1 {
-            continue;
-        }
-        let address = match kind {
-            1 => <[u8; 4]>::try_from(data)
-                .ok()
-                .map(|bytes| IpAddr::V4(Ipv4Addr::from(bytes))),
-            28 => <[u8; 16]>::try_from(data)
-                .ok()
-                .map(|bytes| IpAddr::V6(Ipv6Addr::from(bytes))),
-            _ => None,
-        };
-        if let Some(address) = address {
-            ips.push(address);
-            ttl = ttl.min(expiry);
-        }
+        records.push(DnsRecord {
+            kind: record_kind,
+            class,
+            ttl: expiry,
+            data,
+        });
     }
-    Ok((ips, ttl))
+    Ok(records)
 }
 
 fn take<'a>(message: &'a [u8], offset: &mut usize, len: usize) -> Result<&'a [u8]> {

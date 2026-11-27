@@ -22,6 +22,11 @@ pub fn configure_qjs_private_network(allow: bool) {
     rquickjs_playground::web_runtime::configure_qjs_private_network(allow);
 }
 
+#[frb(sync)]
+pub fn configure_qjs_ech_hosts(hosts_by_source: HashMap<String, Vec<String>>) -> Result<()> {
+    rquickjs_playground::web_runtime::configure_qjs_ech_hosts(hosts_by_source)
+}
+
 /// 客户端级默认配置。
 #[frb]
 #[derive(Clone, Debug, Default)]

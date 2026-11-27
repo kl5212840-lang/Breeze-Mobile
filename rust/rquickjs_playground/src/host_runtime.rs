@@ -470,7 +470,8 @@ impl HostRuntime {
         options: WebRuntimeOptions,
     ) -> Result<Self, String> {
         let http = Arc::new(
-            RuntimeHttpClient::new(current_http_client_config()).map_err(|e| e.to_string())?,
+            RuntimeHttpClient::with_source(current_http_client_config(), &cache_scope_id)
+                .map_err(|e| e.to_string())?,
         );
         Self::new_with_http_async(cache_scope_id, options, http).await
     }
@@ -878,8 +879,10 @@ impl AsyncHostRuntime {
             return Err(crate::tr!("current-build-does-not-enable-the-host-fs-cargo").to_string());
         }
         let cache_scope_id_for_worker = cache_scope_id.clone();
-        let http =
-            Arc::new(RuntimeHttpClient::new(http_config.clone()).map_err(|e| e.to_string())?);
+        let http = Arc::new(
+            RuntimeHttpClient::with_source(http_config.clone(), &cache_scope_id)
+                .map_err(|e| e.to_string())?,
+        );
         let http_for_worker = Arc::clone(&http);
         let options_for_worker = options;
         let (tx, mut rx) = tokio_mpsc::unbounded_channel::<WorkerSignal>();
