@@ -70,6 +70,8 @@ terminal_size = "0.4.4"
 ferrous-opencc = { version = "0.4.0", features = ["japanese-conversion"] }
 brotli = "8.0.4"
 sevenz-rust = "0.6.1"
+tar = "=0.4.46"
+rars = { version = "=0.12.4", default-features = false }
 webp = "0.3.1"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_bytes = "0.11.19"
