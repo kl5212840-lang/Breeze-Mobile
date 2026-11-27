@@ -844,14 +844,26 @@ class FolderShelfBloc extends Bloc<FolderShelfEvent, FolderShelfState> {
         ComicLinkService.removeLinksInFolderTree(folderPath, _folderType);
       }
       final snapshot = loadComicShelfFacetIndex(type: _folderType);
-      for (final key in comicKeys) {
-        removeComicFromFacetScope(
-          key,
-          _showsWorkResults ? _resultScope : const ShelfFacetSelection(),
+      final selection = _showsWorkResults
+          ? _resultScope
+          : const ShelfFacetSelection();
+      if (_folderType == ComicFolderType.favorite) {
+        batchRemoveFavoritesFromFacetScope(
+          comicKeys,
+          selection,
           currentFolder: state.currentPath,
           snapshot: snapshot,
-          type: _folderType,
         );
+      } else {
+        for (final key in comicKeys) {
+          removeComicFromFacetScope(
+            key,
+            selection,
+            currentFolder: state.currentPath,
+            snapshot: snapshot,
+            type: _folderType,
+          );
+        }
       }
       _completed(emit, t.bookshelf.actionRemoved);
       _exitSelectionAndRefresh();

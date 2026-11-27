@@ -259,6 +259,93 @@ class ComicLinkService {
     }
   }
 
+  /// Remove a selection in one ObjectBox commit. Untouched memberships and
+  /// their version vectors are left intact, including aliases outside scope.
+  static void batchRemoveFavorites(
+    Map<String, Set<String>> pathsByComic, {
+    Set<String> allPaths = const {},
+  }) {
+    final keys = {...pathsByComic.keys, ...allPaths}.toList();
+    if (keys.isEmpty) return;
+    objectbox.store.runInTransaction(TxMode.write, () {
+      final paths = pathsByComic.values.expand((entry) => entry).toSet();
+      final folderIds = {
+        for (final path in paths)
+          path: ComicFolderService.folderSyncIdByPath(
+            path,
+            ComicFolderType.favorite,
+            includeDeleted: true,
+          ),
+      };
+      final targetIdsByComic = {
+        for (final entry in pathsByComic.entries)
+          entry.key: {
+            for (final path in entry.value)
+              if (path.isEmpty || folderIds[path] != null) folderIds[path],
+          },
+      };
+      final now = DateTime.now().toUtc();
+      final timestamp = now.millisecondsSinceEpoch;
+      const batchSize = 256;
+      for (var start = 0; start < keys.length; start += batchSize) {
+        final batch = keys.skip(start).take(batchSize).toList();
+        final links = objectbox.comicLinkBox
+            .query(
+              ComicLink_.typeData
+                  .equals(ComicFolderType.favorite.name)
+                  .and(ComicLink_.deletedAt.isNull())
+                  .and(ComicLink_.comicUniqueKey.oneOf(batch)),
+            )
+            .build();
+        final remaining = <String>{};
+        final tombstones = <ComicLink>[];
+        try {
+          for (final link in links.find()) {
+            final key = link.comicUniqueKey;
+            if (allPaths.contains(key) ||
+                targetIdsByComic[key]?.contains(link.folderSyncId) == true) {
+              link
+                ..deletedAt = timestamp
+                ..updatedAt = timestamp
+                ..versionVectorJson = _bumpVersionVector(
+                  link.versionVectorJson,
+                );
+              tombstones.add(link);
+            } else {
+              remaining.add(key);
+            }
+          }
+        } finally {
+          links.close();
+        }
+        objectbox.comicLinkBox.putMany(tombstones);
+
+        final unlinked = batch
+            .where((key) => !remaining.contains(key))
+            .toList();
+        if (unlinked.isEmpty) continue;
+        final favorites = objectbox.unifiedFavoriteBox
+            .query(
+              UnifiedComicFavorite_.uniqueKey
+                  .oneOf(unlinked)
+                  .and(UnifiedComicFavorite_.deleted.equals(false)),
+            )
+            .build();
+        try {
+          final deleted = favorites.find();
+          for (final row in deleted) {
+            row
+              ..deleted = true
+              ..updatedAt = now;
+          }
+          objectbox.unifiedFavoriteBox.putMany(deleted);
+        } finally {
+          favorites.close();
+        }
+      }
+    });
+  }
+
   static void _markFavoriteDeletedIfNoLinks(String comicUniqueKey) {
     final remaining = linksOfComic(comicUniqueKey, ComicFolderType.favorite);
     if (remaining.isEmpty) {

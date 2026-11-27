@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:worker_manager/worker_manager.dart';
 import 'package:zephyr/main.dart';
 import 'package:zephyr/object_box/model.dart';
+import 'package:zephyr/object_box/objectbox.g.dart' show TxMode;
 import 'package:zephyr/page/bookshelf/bloc/folder_shelf_bloc.dart';
 import 'package:zephyr/page/bookshelf/cubit/search_status.dart';
 import 'package:zephyr/page/bookshelf/models/shelf_facets.dart';
@@ -89,6 +90,45 @@ void main() {
     }
   });
   tearDown(TestObjectBoxHelper.cleanComicFolderBoxes);
+
+  test('batched favorite tombstones preserve memberships outside scope', () {
+    final otherBefore = ComicLinkService.linksOfComic(_key('shared'), _type)
+        .singleWhere(
+          (link) =>
+              link.folderSyncId ==
+              ComicFolderService.folderSyncIdByPath('/B', _type),
+        );
+    objectbox.store.runInTransaction(TxMode.write, () {
+      for (var i = 0; i < 300; i++) {
+        final row = createTestFavorite(_key('batch-$i'))
+          ..source = _source
+          ..comicId = 'batch-$i';
+        objectbox.unifiedFavoriteBox.put(row);
+        ComicLinkService.addComic(row.uniqueKey, '/A', _type);
+      }
+    });
+    ComicLinkService.batchRemoveFavorites({
+      _key('shared'): {'/A'},
+      for (var i = 0; i < 300; i++) _key('batch-$i'): {'/A'},
+    });
+    expect(_paths('shared'), {'/B'});
+    final otherAfter = ComicLinkService.linksOfComic(
+      _key('shared'),
+      _type,
+    ).single;
+    expect(otherAfter.id, otherBefore.id);
+    expect(otherAfter.versionVectorJson, otherBefore.versionVectorJson);
+    expect(_paths('other'), {'/B'});
+    final deleted = objectbox.unifiedFavoriteBox.getAll().where(
+      (row) => row.deleted,
+    );
+    expect(deleted.length, 300);
+    final tombstones = objectbox.comicLinkBox.getAll().where(
+      (row) => row.deletedAt != null,
+    );
+    expect(tombstones.length, 301);
+    expect(tombstones.every((row) => row.versionVectorJson.isNotEmpty), isTrue);
+  });
 
   for (final move in [false, true]) {
     test(

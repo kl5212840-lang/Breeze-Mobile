@@ -154,6 +154,37 @@ Map<String, Set<String>> comicFacetPathsInScope(
     },
 };
 
+void batchRemoveFavoritesFromFacetScope(
+  Set<String> keys,
+  ShelfFacetSelection selection, {
+  required String currentFolder,
+  required ComicShelfFacetIndex snapshot,
+}) {
+  if (keys.isEmpty) return;
+  final scoped = comicFacetStoredPathsInScope(
+    snapshot,
+    selection,
+    currentFolder: currentFolder,
+  );
+  final paths = <String, Set<String>>{};
+  final all = <String>{};
+  for (final key in keys) {
+    final row = scoped[key];
+    if (row == null || row.values.every((value) => value.isEmpty)) continue;
+    if (selection.scope == ShelfFacetScope.all) {
+      all.addAll(comicFacetRecordKeys(snapshot, key));
+      all.addAll(row.keys);
+    } else {
+      for (final stored in row.entries) {
+        if (stored.value.isNotEmpty) {
+          paths.putIfAbsent(stored.key, () => {}).addAll(stored.value);
+        }
+      }
+    }
+  }
+  ComicLinkService.batchRemoveFavorites(paths, allPaths: all);
+}
+
 void removeComicFromFacetScope(
   String key,
   ShelfFacetSelection selection, {
