@@ -4,6 +4,7 @@ use ciborium::ser::into_writer;
 use dashmap::DashMap;
 use ferrous_opencc::{OpenCC, config::BuiltinConfig};
 use flutter_rust_bridge::DartFnFuture;
+use rquickjs_playground::bytecode_cache::BundleBytecodeCache;
 use rquickjs_playground::web_runtime::{HttpReadScope, cancel_http_read_group};
 use rquickjs_playground::{
     AsyncHostRuntime, AsyncHostRuntimeBuilder, BridgeRuntimeConfig, HttpClientConfig,
@@ -1115,8 +1116,26 @@ fn cancel_runtime_tasks_many(runtime: &AsyncHostRuntime, task_ids: &[u64]) -> bo
     runtime.cancel_many(task_ids.to_vec())
 }
 
+static PLUGIN_BYTECODE_CACHE: OnceLock<BundleBytecodeCache> = OnceLock::new();
+
+pub fn configure_bytecode_cache(directory: String, build_revision: String) {
+    if directory.is_empty() || build_revision.is_empty() {
+        return;
+    }
+    let _ = PLUGIN_BYTECODE_CACHE.set(BundleBytecodeCache::new(directory.into(), build_revision));
+}
+
 async fn load_bundle_inner(runtime: &AsyncHostRuntime, name: &str, bundle_js: &str) -> Result<()> {
-    runtime.bundle_load(name, bundle_js).await.map_err(|err| {
+    let load = match PLUGIN_BYTECODE_CACHE.get() {
+        Some(cache) => cache
+            .load_bundle(runtime, name, bundle_js)
+            .await
+            .map(|hit| {
+                tracing::debug!(plugin_runtime = name, hit, "Plugin bytecode cache");
+            }),
+        None => runtime.bundle_load(name, bundle_js).await,
+    };
+    load.map_err(|err| {
         anyhow!(rquickjs_playground::tr!(
             "failed-to-load-qjs-bundle",
             err = err
@@ -2100,6 +2119,90 @@ mod tests {
             json!("candidate"),
         );
         qjs_drop_runtime(runtime).await.expect("drop runtime");
+    }
+
+    #[tokio::test]
+    async fn local_plugin_bytecode_hit_and_corruption_fall_back_to_source() {
+        let name = format!("test-plugin-bytecode-{}", std::process::id());
+        let directory = std::env::temp_dir().join(&name);
+        let _ = tokio::fs::remove_dir_all(&directory).await;
+        let cache = super::BundleBytecodeCache::new(directory.clone(), "test-build".into());
+        let first = super::qjs_runtime(&name).await.expect("create runtime");
+        let script = "
+            globalThis.cacheTestCalls = (globalThis.cacheTestCalls || 0) + 1;
+            if (globalThis.cacheTestFail) throw new Error('fixture refuses to run');
+            module.exports = { run: () => 'fixture' };
+        ";
+        assert!(!cache.load_bundle(&first, &name, script).await.unwrap());
+        let entry = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Ok(mut entries) = tokio::fs::read_dir(&directory).await
+                    && let Ok(Some(entry)) = entries.next_entry().await
+                    && entry.path().extension().is_some_and(|ext| ext == "bc")
+                {
+                    break entry.path();
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("write compiled bytecode");
+
+        let restored = super::qjs_runtime(&format!("{name}-restored"))
+            .await
+            .unwrap();
+        assert!(cache.load_bundle(&restored, &name, script).await.unwrap());
+        assert_eq!(
+            restored
+                .bundle_call(&name, "run", &json!([]))
+                .await
+                .unwrap(),
+            json!("fixture"),
+        );
+        let failing = super::qjs_runtime(&format!("{name}-failing"))
+            .await
+            .unwrap();
+        failing
+            .spawn("globalThis.cacheTestFail = true")
+            .unwrap()
+            .wait_async()
+            .await
+            .unwrap();
+        let failure = cache
+            .load_bundle(&failing, &name, script)
+            .await
+            .unwrap_err();
+        assert!(failure.contains("fixture refuses to run"));
+        let calls = failing
+            .spawn("globalThis.cacheTestCalls")
+            .unwrap()
+            .wait_async()
+            .await
+            .unwrap();
+        assert_eq!(
+            calls, "1",
+            "a valid wrapper must not execute twice on an error"
+        );
+        qjs_drop_runtime(format!("{name}-failing")).await.unwrap();
+
+        // Even a valid file is ignored after the application revision changes.
+        let new_app = super::BundleBytecodeCache::new(directory.clone(), "next-build".into());
+        assert!(!new_app.load_bundle(&restored, &name, script).await.unwrap());
+
+        let mut corrupted = tokio::fs::read(&entry).await.unwrap();
+        *corrupted.last_mut().unwrap() ^= 1;
+        tokio::fs::write(&entry, corrupted).await.unwrap();
+        assert!(!cache.load_bundle(&restored, &name, script).await.unwrap());
+        assert_eq!(
+            restored
+                .bundle_call(&name, "run", &json!([]))
+                .await
+                .unwrap(),
+            json!("fixture"),
+        );
+        qjs_drop_runtime(name.clone()).await.unwrap();
+        qjs_drop_runtime(format!("{name}-restored")).await.unwrap();
+        let _ = tokio::fs::remove_dir_all(directory).await;
     }
 
     #[test]

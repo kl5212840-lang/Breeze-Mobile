@@ -3,6 +3,12 @@ use flutter_rust_bridge::{DartFnFuture, frb};
 
 pub use crate::qjs::{QjsCancelTasksByGroupResult, QjsRuntimeBuildRequest};
 
+/// Configure a host-only temporary cache before preparing plugin runtimes.
+#[frb(sync)]
+pub fn configure_qjs_bytecode_cache(directory: String, build_revision: String) {
+    crate::qjs::configure_bytecode_cache(directory, build_revision);
+}
+
 #[frb]
 pub async fn qjs_replace_bundle(
     runtime_name: String,
