@@ -1141,8 +1141,8 @@ impl AsyncHostRuntime {
     }
 
     /// Host-side bundle downloads use the same immutable route and pool as JS.
-    pub fn http_client(&self) -> &reqwest_middleware::ClientWithMiddleware {
-        &self.http.client
+    pub fn http_client(&self) -> anyhow::Result<reqwest_middleware::ClientWithMiddleware> {
+        self.http.host_client()
     }
 
     pub fn tokio_handle(&self) -> &tokio::runtime::Handle {

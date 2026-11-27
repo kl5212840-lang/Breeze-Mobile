@@ -48,11 +48,13 @@ use uuid::Uuid;
 mod bridge;
 mod bridge_crypto;
 mod crypto_ops;
+mod doh;
 mod fs_ops;
 mod http;
 mod intl;
 mod native_buffer;
 mod state;
+mod system_proxy;
 mod url_headers;
 
 pub use self::bridge::{
@@ -61,11 +63,12 @@ pub use self::bridge::{
     register_bridge_route_async_handler, register_bridge_route_blocking_handler,
     register_bridge_route_sync_handler, unregister_bridge_route_handler,
 };
+pub use self::doh::configure_dns_over_https;
 pub use self::http::{
-    BuildHttpClientOptions, HttpClientConfig, HttpReadScope, build_http_client,
-    build_http_client_ex, cancel_http_read_group, configure_http_client,
-    current_http_client_config, http_promise_cancel_senders_len, http_request_cancel,
-    is_http_requests_blocked, set_http_requests_blocked, wrap_http_client,
+    BuildHttpClientOptions, HttpClientConfig, HttpReadScope, RefreshingHttpClient,
+    build_http_client, build_http_client_ex, cancel_http_read_group, configure_http_client,
+    configure_qjs_private_network, current_http_client_config, http_promise_cancel_senders_len,
+    http_request_cancel, is_http_requests_blocked, set_http_requests_blocked, wrap_http_client,
 };
 pub use self::native_buffer::{
     native_buffer_clone_raw, native_buffer_clone_typed, native_buffer_free, native_buffer_put,

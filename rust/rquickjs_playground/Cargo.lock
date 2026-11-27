@@ -2503,12 +2503,14 @@ dependencies = [
  "sha2",
  "srcmap-sourcemap",
  "subtle",
+ "system-configuration",
  "tiny_http",
  "tokio",
  "tracing",
  "unic-langid",
  "url",
  "uuid",
+ "windows-registry",
  "writeable",
 ]
 

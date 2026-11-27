@@ -74,6 +74,12 @@ writeable = "0.6"
 tiny_http = "0.12.0"
 regex = "1.12.4"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+system-configuration = "0.7.0"
+
+[target.'cfg(windows)'.dependencies]
+windows-registry = "0.6.1"
+
 # Keep standalone playground tests on the same engine as the application.
 [patch.crates-io]
 rquickjs-sys = { git = "https://github.com/deretame/breeze-rquickjs-sys", rev = "e26cb76ba763f398cd3187c8bd1b508b23af3816" }

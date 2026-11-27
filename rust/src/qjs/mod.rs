@@ -1294,7 +1294,7 @@ async fn load_bundle_js_from_url(runtime_name: &str, bundle_url: &str) -> Result
     }
 
     let runtime = qjs_runtime(runtime_name).await?;
-    let request = runtime.http_client().get(bundle_url);
+    let request = runtime.http_client()?.get(bundle_url);
     let response = request
         .send()
         .await
