@@ -50,6 +50,7 @@ class Translations with BaseTranslations<AppLocale, Translations> {
 	late final Translations$common$zh_CN common = Translations$common$zh_CN.internal(_root);
 	late final Translations$error$zh_CN error = Translations$error$zh_CN.internal(_root);
 	late final Translations$navigation$zh_CN navigation = Translations$navigation$zh_CN.internal(_root);
+	late final Translations$localComics$zh_CN localComics = Translations$localComics$zh_CN.internal(_root);
 	late final Translations$settings$zh_CN settings = Translations$settings$zh_CN.internal(_root);
 	late final Translations$bookshelf$zh_CN bookshelf = Translations$bookshelf$zh_CN.internal(_root);
 	late final Translations$coverPrivacy$zh_CN coverPrivacy = Translations$coverPrivacy$zh_CN.internal(_root);
@@ -818,6 +819,93 @@ class Translations$navigation$zh_CN {
 
 	/// zh-CN: '去登录'
 	String get goLogin => '去登录';
+}
+
+// Path: localComics
+class Translations$localComics$zh_CN {
+	Translations$localComics$zh_CN.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// zh-CN: '本地漫画'
+	String get sourceName => '本地漫画';
+
+	/// zh-CN: '图片文件夹'
+	String get imageFolder => '图片文件夹';
+
+	/// zh-CN: '漫画压缩包'
+	String get comicArchive => '漫画压缩包';
+
+	/// zh-CN: '导入 Breeze 漫画包'
+	String get breezePackage => '导入 Breeze 漫画包';
+
+	/// zh-CN: '没有找到可读图片'
+	String get noPages => '没有找到可读图片';
+
+	/// zh-CN: '此漫画压缩格式不可用'
+	String get unsupportedArchive => '此漫画压缩格式不可用';
+
+	/// zh-CN: '图片格式无效或文件已损坏'
+	String get damagedImage => '图片格式无效或文件已损坏';
+
+	/// zh-CN: '漫画文件超过导入大小限制'
+	String get comicTooLarge => '漫画文件超过导入大小限制';
+
+	/// zh-CN: '编辑漫画'
+	String get editorTitle => '编辑漫画';
+
+	/// zh-CN: '放弃修改？'
+	String get discardTitle => '放弃修改？';
+
+	/// zh-CN: '放弃'
+	String get discard => '放弃';
+
+	/// zh-CN: '作品已更新，请退出后重新打开编辑。'
+	String get workChanged => '作品已更新，请退出后重新打开编辑。';
+
+	/// zh-CN: '下载任务仍在进行，请在完成后重试。'
+	String get transferActive => '下载任务仍在进行，请在完成后重试。';
+
+	/// zh-CN: '每章都需要名称和至少一张图片。'
+	String get emptyChapter => '每章都需要名称和至少一张图片。';
+
+	/// zh-CN: '请输入作品标题。'
+	String get emptyTitle => '请输入作品标题。';
+
+	/// zh-CN: '图片超过大小限制'
+	String get imageTooLarge => '图片超过大小限制';
+
+	/// zh-CN: '作品标题'
+	String get comicTitle => '作品标题';
+
+	/// zh-CN: '更换封面'
+	String get changeCover => '更换封面';
+
+	/// zh-CN: '章节名称'
+	String get chapterTitle => '章节名称';
+
+	/// zh-CN: '上移章节'
+	String get moveChapterUp => '上移章节';
+
+	/// zh-CN: '下移章节'
+	String get moveChapterDown => '下移章节';
+
+	/// zh-CN: '分卷'
+	String get volume => '分卷';
+
+	/// zh-CN: '编辑图片（$count）'
+	String editImages({required Object count}) => '编辑图片（${count}）';
+
+	/// zh-CN: '追加章节'
+	String get appendChapter => '追加章节';
+
+	/// zh-CN: '第 $index 章'
+	String chapterNumber({required Object index}) => '第 ${index} 章';
+
+	/// zh-CN: '追加图片'
+	String get appendImages => '追加图片';
 }
 
 // Path: settings
@@ -1710,6 +1798,48 @@ class Translations$settings$zh_CN {
 
 	/// zh-CN: '显示选项'
 	String get appearanceOptions => '显示选项';
+
+	/// zh-CN: '使用 DNS over HTTPS'
+	String get dohEnabled => '使用 DNS over HTTPS';
+
+	/// zh-CN: '插件直接连接时通过所选 HTTPS 服务解析域名'
+	String get dohSubtitle => '插件直接连接时通过所选 HTTPS 服务解析域名';
+
+	/// zh-CN: '解析端点'
+	String get dohEndpoint => '解析端点';
+
+	/// zh-CN: '添加解析端点'
+	String get dohAddEndpoint => '添加解析端点';
+
+	/// zh-CN: '删除解析端点'
+	String get dohRemoveEndpoint => '删除解析端点';
+
+	/// zh-CN: '允许插件访问本机网络'
+	String get allowPluginPrivateNetwork => '允许插件访问本机网络';
+
+	/// zh-CN: '供本地设备和自托管来源使用'
+	String get allowPluginPrivateNetworkSubtitle => '供本地设备和自托管来源使用';
+
+	/// zh-CN: '未能应用网络设置，请检查后重试'
+	String get networkPreferenceFailed => '未能应用网络设置，请检查后重试';
+
+	/// zh-CN: '加密域名（ECH）'
+	String get echTitle => '加密域名（ECH）';
+
+	/// zh-CN: '每行填写一个完整域名。仅用于此来源的直连 HTTPS。需要支持 HTTPS 记录的 DNS over HTTPS，协商失败时连接会失败。'
+	String get echHelp => '每行填写一个完整域名。仅用于此来源的直连 HTTPS。需要支持 HTTPS 记录的 DNS over HTTPS，协商失败时连接会失败。';
+
+	/// zh-CN: '域名'
+	String get echDomains => '域名';
+
+	/// zh-CN: '请填写有效的完整域名，最多 24 个'
+	String get echInvalidDomains => '请填写有效的完整域名，最多 24 个';
+
+	/// zh-CN: '开启 DNS over HTTPS 后生效'
+	String get echRequiresDoh => '开启 DNS over HTTPS 后生效';
+
+	/// zh-CN: '已配置 $count 个域名'
+	String echConfigured({required Object count}) => '已配置 ${count} 个域名';
 
 	/// zh-CN: '滚动条'
 	String get scrollbars => '滚动条';
@@ -11044,6 +11174,32 @@ extension on Translations {
 			'navigation.loginExpired' => '登录过期，请重新登录',
 			'navigation.needLoginTitle' => '需要登录',
 			'navigation.goLogin' => '去登录',
+			'localComics.sourceName' => '本地漫画',
+			'localComics.imageFolder' => '图片文件夹',
+			'localComics.comicArchive' => '漫画压缩包',
+			'localComics.breezePackage' => '导入 Breeze 漫画包',
+			'localComics.noPages' => '没有找到可读图片',
+			'localComics.unsupportedArchive' => '此漫画压缩格式不可用',
+			'localComics.damagedImage' => '图片格式无效或文件已损坏',
+			'localComics.comicTooLarge' => '漫画文件超过导入大小限制',
+			'localComics.editorTitle' => '编辑漫画',
+			'localComics.discardTitle' => '放弃修改？',
+			'localComics.discard' => '放弃',
+			'localComics.workChanged' => '作品已更新，请退出后重新打开编辑。',
+			'localComics.transferActive' => '下载任务仍在进行，请在完成后重试。',
+			'localComics.emptyChapter' => '每章都需要名称和至少一张图片。',
+			'localComics.emptyTitle' => '请输入作品标题。',
+			'localComics.imageTooLarge' => '图片超过大小限制',
+			'localComics.comicTitle' => '作品标题',
+			'localComics.changeCover' => '更换封面',
+			'localComics.chapterTitle' => '章节名称',
+			'localComics.moveChapterUp' => '上移章节',
+			'localComics.moveChapterDown' => '下移章节',
+			'localComics.volume' => '分卷',
+			'localComics.editImages' => ({required Object count}) => '编辑图片（${count}）',
+			'localComics.appendChapter' => '追加章节',
+			'localComics.chapterNumber' => ({required Object index}) => '第 ${index} 章',
+			'localComics.appendImages' => '追加图片',
 			'settings.syncPendingChanges' => '部分资料尚未同步完成，请重试。',
 			'settings.legacyArchiveAvailable' => '发现旧版云端数据。请先导入，或开启兼容旧版设备，再同步。',
 			'settings.legacyArchiveReadOnly' => '为保护旧版云端数据，此操作已停止。',
@@ -11303,6 +11459,8 @@ extension on Translations {
 			'settings.navigationVisibility' => '显示方式',
 			'settings.navigationFixed' => '固定',
 			'settings.navigationHideOnScroll' => '滚动时隐藏',
+			_ => null,
+		} ?? switch (path) {
 			'settings.navigationTransparency' => '透明度',
 			'settings.switchStyles.title' => '开关样式',
 			'settings.switchStyles.classic' => '经典',
@@ -11329,8 +11487,6 @@ extension on Translations {
 			'settings.syncNoCloudBackup' => '云端还没有备份，请先从保存有资料的设备上传。',
 			'settings.syncWorking' => '正在同步…',
 			'settings.syncTaskPreparing' => '正在检查云端资料',
-			_ => null,
-		} ?? switch (path) {
 			'settings.syncStorageWaiting' => '正在处理本机数据，请稍后开始同步。',
 			'settings.syncTaskAccounts' => '正在核对账号资料',
 			'settings.syncTaskArtwork' => '正在同步图片',
@@ -11352,6 +11508,20 @@ extension on Translations {
 			'settings.syncScopeNote' => '合并收藏、历史、进度和追更。下载文件留在本机。',
 			'settings.syncMergeNote' => '设置与图片随所选方向同步。',
 			'settings.appearanceOptions' => '显示选项',
+			'settings.dohEnabled' => '使用 DNS over HTTPS',
+			'settings.dohSubtitle' => '插件直接连接时通过所选 HTTPS 服务解析域名',
+			'settings.dohEndpoint' => '解析端点',
+			'settings.dohAddEndpoint' => '添加解析端点',
+			'settings.dohRemoveEndpoint' => '删除解析端点',
+			'settings.allowPluginPrivateNetwork' => '允许插件访问本机网络',
+			'settings.allowPluginPrivateNetworkSubtitle' => '供本地设备和自托管来源使用',
+			'settings.networkPreferenceFailed' => '未能应用网络设置，请检查后重试',
+			'settings.echTitle' => '加密域名（ECH）',
+			'settings.echHelp' => '每行填写一个完整域名。仅用于此来源的直连 HTTPS。需要支持 HTTPS 记录的 DNS over HTTPS，协商失败时连接会失败。',
+			'settings.echDomains' => '域名',
+			'settings.echInvalidDomains' => '请填写有效的完整域名，最多 24 个',
+			'settings.echRequiresDoh' => '开启 DNS over HTTPS 后生效',
+			'settings.echConfigured' => ({required Object count}) => '已配置 ${count} 个域名',
 			'settings.scrollbars' => '滚动条',
 			'settings.showScrollbars' => '显示滚动条',
 			'settings.alwaysShowScrollbars' => '常驻滚动条',
@@ -11803,6 +11973,8 @@ extension on Translations {
 			'reader.disableAnimationSubtitle' => '关闭整页翻页动画，小幅滚动动画不受影响',
 			'reader.readFilter' => '阅读滤镜（仅深色模式）',
 			'reader.readFilterSubtitle' => '仅在阅读界面生效，可降低夜间阅读亮度',
+			_ => null,
+		} ?? switch (path) {
 			'reader.filterIntensity' => '滤镜强度',
 			'reader.einkOptimization' => '墨水屏优化（仅横向）',
 			'reader.einkOptimizationSubtitle' => '翻页后先白屏再显示图片',
@@ -11843,8 +12015,6 @@ extension on Translations {
 			'reader.releaseToLoadNextChapter' => '松手加载到下一章',
 			'reader.chapterNotDownloaded' => '章节未下载',
 			'reader.loadFailedWithResult' => ({required Object result}) => '${result}\n加载失败',
-			_ => null,
-		} ?? switch (path) {
 			'reader.chapterOrder' => ({required Object order}) => '章节 ${order}',
 			'reader.doubleTapAction' => '双击操作',
 			'reader.doubleTapZoom' => '双击缩放',
@@ -12317,6 +12487,8 @@ extension on Translations {
 			'search.jmSearchYear' => ({required Object year}) => '${year} 年',
 			'search.jmDateFilter' => '日期筛选',
 			'search.selectSource' => '搜索来源',
+			_ => null,
+		} ?? switch (path) {
 			'search.advancedSearchNotSupported' => '当前插件不支持高级搜索',
 			'search.advancedSearchOptions' => '高级搜索选项',
 			'search.notSelected' => '未选择',
@@ -12357,8 +12529,6 @@ extension on Translations {
 			'search.currentSourceHistory' => '仅此来源',
 			'search.aggregateHistory' => '综合搜索',
 			'search.deleteHistoryConfirm' => ({required Object count}) => '删除选中的 ${count} 条搜索记录？',
-			_ => null,
-		} ?? switch (path) {
 			'search.deleteSingleHistoryConfirm' => '删除这条搜索记录？',
 			'search.clearScopedHistoryConfirm' => '清空当前范围的搜索记录？',
 			'search.historyActionFailed' => '未能更新搜索记录，请重试。',
@@ -12831,6 +13001,8 @@ extension on Translations {
 			'changelog.title' => '更新日志',
 			'changelog.loadFailed' => '加载失败',
 			'changelog.loadFailedWithError' => ({required Object error}) => '加载失败: ${error}',
+			_ => null,
+		} ?? switch (path) {
 			'changelog.cannotOpenLink' => ({required Object url}) => '无法打开链接: ${url}',
 			'changelog.checkNetwork' => '暂时无法载入发布记录',
 			'changelog.retry' => '重试',
@@ -12871,8 +13043,6 @@ extension on Translations {
 			'videoPlayback.previousPlaylistEntry' => '上一条',
 			'videoPlayback.nextPlaylistEntry' => '下一条',
 			'videoPlayback.playlistCurrentMissing' => '当前视频不在此列表中，请手动选择',
-			_ => null,
-		} ?? switch (path) {
 			'videoPlayback.nextSource' => '试下一线路',
 			'videoPlayback.fastForward' => '长按 2 倍速',
 			'videoPlayback.source' => '选择线路',
@@ -13345,6 +13515,8 @@ extension on Translations {
 			'videoDownload.reload' => '刷新下载选项',
 			'videoDownload.website' => '在网页下载',
 			'videoDownload.unsupportedMedia' => '当前资源暂不能下载，请尝试其他线路。',
+			_ => null,
+		} ?? switch (path) {
 			'videoDownload.routeUnavailable' => '当前网络方式暂不支持下载',
 			'videoCommunity.credentials' => '登录资料',
 			'videoCommunity.rememberCredentials' => '记住登录资料',
@@ -13385,8 +13557,6 @@ extension on Translations {
 			'videoCommunity.unsupported' => '此页面暂未提供可用的站点操作，可在网页继续。',
 			'videoCommunity.busy' => '正在处理上一项操作，请稍后再试。',
 			'videoCommunity.rejected' => '站点未接受此操作，请核对后重试。',
-			_ => null,
-		} ?? switch (path) {
 			'videoCommunity.network' => '暂时无法加载，请检查连接后重试。',
 			'videoCommunity.like' => '点赞',
 			'videoCommunity.liked' => '已点赞',
@@ -13859,6 +14029,8 @@ extension on Translations {
 			'routingRules.scanHint' => '从插件文件提取，不检测连通性。',
 			'routingRules.scanDone' => '发现结果已更新',
 			'routingRules.scanFailed' => '未能读取插件文件，请重试或导入 CJS 文件',
+			_ => null,
+		} ?? switch (path) {
 			'routingRules.scanEmpty' => '未提取到域名，原列表已保留。',
 			'routingRules.choosePlugin' => '选择插件文件',
 			'routingRules.updatePluginFile' => '更新插件文件',
@@ -13899,8 +14071,6 @@ extension on Translations {
 			'routingRules.copyPluginRules' => '复制此插件规则',
 			'routingRules.toolHowTo' => '使用说明',
 			'routingRules.toolAddHelp' => '在代理软件的当前配置中添加规则，并启用按规则分流。',
-			_ => null,
-		} ?? switch (path) {
 			'routingRules.toolUpdateHelp' => '更新时，按插件名找到对应规则，替换包含 BEGIN、END 注释的完整一段。',
 			'routingRules.toolRemoveHelp' => '停用分流时，在代理软件中删除该插件的完整规则段。',
 			'routingRules.toolMergeHint' => '将所选规则加入 .conf 配置，另存副本',

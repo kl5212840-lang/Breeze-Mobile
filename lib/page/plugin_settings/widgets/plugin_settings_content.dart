@@ -259,8 +259,10 @@ class PluginSettingsContent extends StatelessWidget {
             },
           ),
         ),
-      if (SourceNetworkPolicies.supports(from))
+      if (SourceNetworkPolicies.supports(from)) ...[
         SourceNetworkSettingsTile(source: from),
+        if (!deleted && !lifecycleBusy) SourceEchSettingsTile(source: from),
+      ],
       PluginCacheSettingsTile(
         source: pluginUuid ?? from,
         enabled: !deleted && !lifecycleBusy,

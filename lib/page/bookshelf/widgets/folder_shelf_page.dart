@@ -687,11 +687,7 @@ class _FolderShelfPageContentState extends State<_FolderShelfPageContent>
       moreOptions: {
         if (state.mode == ShelfPageMode.download) ...{
           'import-local': t.bookshelf.importComic,
-          'import': localComicText(
-            context,
-            '导入 Breeze 漫画包',
-            'Import Breeze comic package',
-          ),
+          'import': t.localComics.breezePackage,
         },
         'help': t.common.help,
       },
@@ -951,7 +947,7 @@ class _FolderShelfPageContentState extends State<_FolderShelfPageContent>
                                         ? comic.source.trim()
                                         : comic.from.trim()] ??
                                     (comic.from == localComicSource
-                                        ? localComicSourceTitle(context)
+                                        ? t.localComics.sourceName
                                         : t.bookshelf.unknownSource),
                               ].where((value) => value.isNotEmpty).join(' · '),
                             ),

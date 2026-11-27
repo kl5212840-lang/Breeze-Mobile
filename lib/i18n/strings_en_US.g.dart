@@ -45,6 +45,7 @@ class TranslationsEnUs extends Translations with BaseTranslations<AppLocale, Tra
 	@override late final _Translations$common$en_US common = _Translations$common$en_US._(_root);
 	@override late final _Translations$error$en_US error = _Translations$error$en_US._(_root);
 	@override late final _Translations$navigation$en_US navigation = _Translations$navigation$en_US._(_root);
+	@override late final _Translations$localComics$en_US localComics = _Translations$localComics$en_US._(_root);
 	@override late final _Translations$settings$en_US settings = _Translations$settings$en_US._(_root);
 	@override late final _Translations$bookshelf$en_US bookshelf = _Translations$bookshelf$en_US._(_root);
 	@override late final _Translations$coverPrivacy$en_US coverPrivacy = _Translations$coverPrivacy$en_US._(_root);
@@ -376,6 +377,41 @@ class _Translations$navigation$en_US extends Translations$navigation$zh_CN {
 	@override String get goLogin => 'Log in';
 }
 
+// Path: localComics
+class _Translations$localComics$en_US extends Translations$localComics$zh_CN {
+	_Translations$localComics$en_US._(TranslationsEnUs root) : this._root = root, super.internal(root);
+
+	final TranslationsEnUs _root; // ignore: unused_field
+
+	// Translations
+	@override String get sourceName => 'Local comics';
+	@override String get imageFolder => 'Image folder';
+	@override String get comicArchive => 'Comic archive';
+	@override String get breezePackage => 'Import Breeze comic package';
+	@override String get noPages => 'No readable images found';
+	@override String get unsupportedArchive => 'This comic archive format is unavailable';
+	@override String get damagedImage => 'Invalid or damaged image';
+	@override String get comicTooLarge => 'Comic exceeds the import size limit';
+	@override String get editorTitle => 'Edit comic';
+	@override String get discardTitle => 'Discard changes?';
+	@override String get discard => 'Discard';
+	@override String get workChanged => 'This comic changed. Reopen the editor to continue.';
+	@override String get transferActive => 'Finish the active download before saving.';
+	@override String get emptyChapter => 'Each chapter needs a name and at least one image.';
+	@override String get emptyTitle => 'Enter a comic title.';
+	@override String get imageTooLarge => 'An image exceeds the size limit';
+	@override String get comicTitle => 'Title';
+	@override String get changeCover => 'Change cover';
+	@override String get chapterTitle => 'Chapter name';
+	@override String get moveChapterUp => 'Move chapter up';
+	@override String get moveChapterDown => 'Move chapter down';
+	@override String get volume => 'Volume';
+	@override String editImages({required Object count}) => 'Edit images (${count})';
+	@override String get appendChapter => 'Append chapter';
+	@override String chapterNumber({required Object index}) => 'Chapter ${index}';
+	@override String get appendImages => 'Append images';
+}
+
 // Path: settings
 class _Translations$settings$en_US extends Translations$settings$zh_CN {
 	_Translations$settings$en_US._(TranslationsEnUs root) : this._root = root, super.internal(root);
@@ -678,6 +714,20 @@ class _Translations$settings$en_US extends Translations$settings$zh_CN {
 	@override String get syncScopeNote => 'Merges favorites, history, progress, and follows. Downloads stay on this device.';
 	@override String get syncMergeNote => 'Settings and images follow the selected direction.';
 	@override String get appearanceOptions => 'Display options';
+	@override String get dohEnabled => 'Use DNS over HTTPS';
+	@override String get dohSubtitle => 'Resolve domain names through the selected HTTPS service on direct plugin connections';
+	@override String get dohEndpoint => 'Resolver endpoint';
+	@override String get dohAddEndpoint => 'Add resolver endpoint';
+	@override String get dohRemoveEndpoint => 'Remove resolver endpoint';
+	@override String get allowPluginPrivateNetwork => 'Allow plugin access to local network';
+	@override String get allowPluginPrivateNetworkSubtitle => 'For local devices and self-hosted sources';
+	@override String get networkPreferenceFailed => 'Couldn\'t apply the network setting. Check it and try again.';
+	@override String get echTitle => 'Encrypted domains (ECH)';
+	@override String get echHelp => 'Enter one full domain name per line. Applies to direct HTTPS for this source. DNS over HTTPS must support HTTPS records. Connections fail if ECH negotiation fails.';
+	@override String get echDomains => 'Domain names';
+	@override String get echInvalidDomains => 'Enter up to 24 valid full domain names';
+	@override String get echRequiresDoh => 'Active when DNS over HTTPS is on';
+	@override String echConfigured({required Object count}) => '${count} domains configured';
 	@override String get scrollbars => 'Scrollbars';
 	@override String get showScrollbars => 'Show scrollbars';
 	@override String get alwaysShowScrollbars => 'Always show scrollbars';
@@ -4314,6 +4364,32 @@ extension on TranslationsEnUs {
 			'navigation.loginExpired' => 'Login expired, please log in again',
 			'navigation.needLoginTitle' => 'Login required',
 			'navigation.goLogin' => 'Log in',
+			'localComics.sourceName' => 'Local comics',
+			'localComics.imageFolder' => 'Image folder',
+			'localComics.comicArchive' => 'Comic archive',
+			'localComics.breezePackage' => 'Import Breeze comic package',
+			'localComics.noPages' => 'No readable images found',
+			'localComics.unsupportedArchive' => 'This comic archive format is unavailable',
+			'localComics.damagedImage' => 'Invalid or damaged image',
+			'localComics.comicTooLarge' => 'Comic exceeds the import size limit',
+			'localComics.editorTitle' => 'Edit comic',
+			'localComics.discardTitle' => 'Discard changes?',
+			'localComics.discard' => 'Discard',
+			'localComics.workChanged' => 'This comic changed. Reopen the editor to continue.',
+			'localComics.transferActive' => 'Finish the active download before saving.',
+			'localComics.emptyChapter' => 'Each chapter needs a name and at least one image.',
+			'localComics.emptyTitle' => 'Enter a comic title.',
+			'localComics.imageTooLarge' => 'An image exceeds the size limit',
+			'localComics.comicTitle' => 'Title',
+			'localComics.changeCover' => 'Change cover',
+			'localComics.chapterTitle' => 'Chapter name',
+			'localComics.moveChapterUp' => 'Move chapter up',
+			'localComics.moveChapterDown' => 'Move chapter down',
+			'localComics.volume' => 'Volume',
+			'localComics.editImages' => ({required Object count}) => 'Edit images (${count})',
+			'localComics.appendChapter' => 'Append chapter',
+			'localComics.chapterNumber' => ({required Object index}) => 'Chapter ${index}',
+			'localComics.appendImages' => 'Append images',
 			'settings.syncPendingChanges' => 'Some changes have not finished syncing. Please retry.',
 			'settings.legacyArchiveAvailable' => 'Older-version cloud data was found. Import it or enable support for older devices before syncing.',
 			'settings.legacyArchiveReadOnly' => 'The operation stopped to protect your older-version cloud data.',
@@ -4573,6 +4649,8 @@ extension on TranslationsEnUs {
 			'settings.navigationVisibility' => 'Visibility',
 			'settings.navigationFixed' => 'Fixed',
 			'settings.navigationHideOnScroll' => 'Hide on scroll',
+			_ => null,
+		} ?? switch (path) {
 			'settings.navigationTransparency' => 'Transparency',
 			'settings.switchStyles.title' => 'Switch style',
 			'settings.switchStyles.classic' => 'Classic',
@@ -4599,8 +4677,6 @@ extension on TranslationsEnUs {
 			'settings.syncNoCloudBackup' => 'No cloud backup yet. Upload from the device that has your data first.',
 			'settings.syncWorking' => 'Syncing…',
 			'settings.syncTaskPreparing' => 'Checking cloud data',
-			_ => null,
-		} ?? switch (path) {
 			'settings.syncStorageWaiting' => 'Local data is being processed. Sync will be available shortly.',
 			'settings.syncTaskAccounts' => 'Checking account data',
 			'settings.syncTaskArtwork' => 'Syncing images',
@@ -4622,6 +4698,20 @@ extension on TranslationsEnUs {
 			'settings.syncScopeNote' => 'Merges favorites, history, progress, and follows. Downloads stay on this device.',
 			'settings.syncMergeNote' => 'Settings and images follow the selected direction.',
 			'settings.appearanceOptions' => 'Display options',
+			'settings.dohEnabled' => 'Use DNS over HTTPS',
+			'settings.dohSubtitle' => 'Resolve domain names through the selected HTTPS service on direct plugin connections',
+			'settings.dohEndpoint' => 'Resolver endpoint',
+			'settings.dohAddEndpoint' => 'Add resolver endpoint',
+			'settings.dohRemoveEndpoint' => 'Remove resolver endpoint',
+			'settings.allowPluginPrivateNetwork' => 'Allow plugin access to local network',
+			'settings.allowPluginPrivateNetworkSubtitle' => 'For local devices and self-hosted sources',
+			'settings.networkPreferenceFailed' => 'Couldn\'t apply the network setting. Check it and try again.',
+			'settings.echTitle' => 'Encrypted domains (ECH)',
+			'settings.echHelp' => 'Enter one full domain name per line. Applies to direct HTTPS for this source. DNS over HTTPS must support HTTPS records. Connections fail if ECH negotiation fails.',
+			'settings.echDomains' => 'Domain names',
+			'settings.echInvalidDomains' => 'Enter up to 24 valid full domain names',
+			'settings.echRequiresDoh' => 'Active when DNS over HTTPS is on',
+			'settings.echConfigured' => ({required Object count}) => '${count} domains configured',
 			'settings.scrollbars' => 'Scrollbars',
 			'settings.showScrollbars' => 'Show scrollbars',
 			'settings.alwaysShowScrollbars' => 'Always show scrollbars',
@@ -5073,6 +5163,8 @@ extension on TranslationsEnUs {
 			'reader.readFilter' => 'Read filter (dark mode only)',
 			'reader.readFilterSubtitle' => 'Only effective in reader, reduces brightness at night',
 			'reader.filterIntensity' => 'Filter intensity',
+			_ => null,
+		} ?? switch (path) {
 			'reader.einkOptimization' => 'E-ink optimization (landscape)',
 			'reader.einkOptimizationSubtitle' => 'Show white screen before image after page turn',
 			'reader.einkDelay' => 'White screen duration',
@@ -5113,8 +5205,6 @@ extension on TranslationsEnUs {
 			'reader.chapterNotDownloaded' => 'Chapter not downloaded',
 			'reader.loadFailedWithResult' => ({required Object result}) => '${result}\nLoad failed',
 			'reader.chapterOrder' => ({required Object order}) => 'Chapter ${order}',
-			_ => null,
-		} ?? switch (path) {
 			'reader.doubleTapAction' => 'Double-tap action',
 			'reader.doubleTapZoom' => 'Double-tap zoom',
 			'reader.doubleTapZoomAnimation' => 'Double-tap zoom animation',
@@ -5587,6 +5677,8 @@ extension on TranslationsEnUs {
 			'search.jmDateFilter' => 'Filter by date',
 			'search.selectSource' => 'Select Source',
 			'search.advancedSearchNotSupported' => 'Current plugin does not support advanced search',
+			_ => null,
+		} ?? switch (path) {
 			'search.advancedSearchOptions' => 'Advanced Search Options',
 			'search.notSelected' => 'Not selected',
 			'search.selectedCount' => ({required Object count}) => '${count} selected',
@@ -5627,8 +5719,6 @@ extension on TranslationsEnUs {
 			'search.aggregateHistory' => 'Combined search',
 			'search.deleteHistoryConfirm' => ({required Object count}) => 'Delete ${count} selected searches?',
 			'search.deleteSingleHistoryConfirm' => 'Delete this search?',
-			_ => null,
-		} ?? switch (path) {
 			'search.clearScopedHistoryConfirm' => 'Clear search history in this scope?',
 			'search.historyActionFailed' => 'Could not update search history. Try again.',
 			'search.moreHistory' => 'View all history',
@@ -6101,6 +6191,8 @@ extension on TranslationsEnUs {
 			'changelog.loadFailed' => 'Load failed',
 			'changelog.loadFailedWithError' => ({required Object error}) => 'Load failed: ${error}',
 			'changelog.cannotOpenLink' => ({required Object url}) => 'Cannot open link: ${url}',
+			_ => null,
+		} ?? switch (path) {
 			'changelog.checkNetwork' => 'Published history is temporarily unavailable',
 			'changelog.retry' => 'Retry',
 			'changelog.empty' => 'No changelog',
@@ -6141,8 +6233,6 @@ extension on TranslationsEnUs {
 			'videoPlayback.nextPlaylistEntry' => 'Next video',
 			'videoPlayback.playlistCurrentMissing' => 'This video is absent from the playlist. Choose a video manually.',
 			'videoPlayback.nextSource' => 'Try next source',
-			_ => null,
-		} ?? switch (path) {
 			'videoPlayback.fastForward' => 'Hold for 2× speed',
 			'videoPlayback.source' => 'Choose source',
 			'videoPlayback.pause' => 'Pause',
@@ -6615,6 +6705,8 @@ extension on TranslationsEnUs {
 			'videoDownload.website' => 'Download on website',
 			'videoDownload.unsupportedMedia' => 'This stream cannot be downloaded yet. Try another source.',
 			'videoDownload.routeUnavailable' => 'Downloads are not available with this network mode',
+			_ => null,
+		} ?? switch (path) {
 			'videoCommunity.credentials' => 'Sign-in details',
 			'videoCommunity.rememberCredentials' => 'Remember sign-in details',
 			'videoCommunity.fillCredentials' => 'Fill sign-in details',
@@ -6655,8 +6747,6 @@ extension on TranslationsEnUs {
 			'videoCommunity.busy' => 'Another operation is in progress. Try again shortly.',
 			'videoCommunity.rejected' => 'The site did not accept this operation. Check your details and try again.',
 			'videoCommunity.network' => 'Unable to load right now. Check your connection and retry.',
-			_ => null,
-		} ?? switch (path) {
 			'videoCommunity.like' => 'Like',
 			'videoCommunity.liked' => 'Liked',
 			'videoCommunity.follow' => 'Follow creator',
@@ -7129,6 +7219,8 @@ extension on TranslationsEnUs {
 			'routingRules.scanDone' => 'Discovered domains updated',
 			'routingRules.scanFailed' => 'Could not read the plugin file. Retry or import CJS.',
 			'routingRules.scanEmpty' => 'No domains extracted. The previous list is kept.',
+			_ => null,
+		} ?? switch (path) {
 			'routingRules.choosePlugin' => 'Choose plugin file',
 			'routingRules.updatePluginFile' => 'Update plugin file',
 			'routingRules.invalidPlugin' => 'Choose a valid CJS plugin file no larger than 4 MB.',
@@ -7169,8 +7261,6 @@ extension on TranslationsEnUs {
 			'routingRules.toolHowTo' => 'Instructions',
 			'routingRules.toolAddHelp' => 'Add the rules to the active profile in your proxy app and enable rule-based routing.',
 			'routingRules.toolUpdateHelp' => 'To update, find the plugin by name and replace its entire block, including the BEGIN and END comments.',
-			_ => null,
-		} ?? switch (path) {
 			'routingRules.toolRemoveHelp' => 'To stop routing a plugin, delete its entire rule block from the proxy app.',
 			'routingRules.toolMergeHint' => 'Add selected rules to a .conf profile and save a copy',
 			'routingRules.outputActivation' => 'Takes effect after adding the rules and enabling rule-based routing.',

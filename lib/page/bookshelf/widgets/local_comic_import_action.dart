@@ -9,12 +9,6 @@ import 'package:zephyr/widgets/toast.dart';
 
 const _folderPicker = MethodChannel('breeze.local_comic.folder');
 
-String localComicText(BuildContext context, String chinese, String english) =>
-    Localizations.localeOf(context).languageCode == 'zh' ? chinese : english;
-
-String localComicSourceTitle(BuildContext context) =>
-    localComicText(context, '本地漫画', 'Local comics');
-
 Future<void> showLocalComicImport(BuildContext context) async {
   final asDirectory = await showDialog<bool>(
     context: context,
@@ -24,12 +18,12 @@ Future<void> showLocalComicImport(BuildContext context) async {
         SimpleDialogOption(
           key: const ValueKey('local-comic.pick-folder'),
           onPressed: () => Navigator.pop(context, true),
-          child: Text(localComicText(context, '图片文件夹', 'Image folder')),
+          child: Text(t.localComics.imageFolder),
         ),
         SimpleDialogOption(
           key: const ValueKey('local-comic.pick-archive'),
           onPressed: () => Navigator.pop(context, false),
-          child: Text(localComicText(context, '漫画压缩包', 'Comic archive')),
+          child: Text(t.localComics.comicArchive),
         ),
         SimpleDialogOption(
           onPressed: () => Navigator.pop(context),
@@ -78,26 +72,11 @@ Future<void> showLocalComicImport(BuildContext context) async {
   } catch (error) {
     if (!context.mounted) return;
     final message = switch (error) {
-      LocalComicInputError.noPages => localComicText(
-        context,
-        '没有找到可读图片',
-        'No readable images found',
-      ),
-      LocalComicInputError.unsupportedArchive => localComicText(
-        context,
-        '此漫画压缩格式不可用',
-        'This comic archive format is unavailable',
-      ),
-      LocalComicInputError.invalidImage => localComicText(
-        context,
-        '图片格式无效或文件已损坏',
-        'Invalid or damaged image',
-      ),
-      LocalComicInputError.tooLarge => localComicText(
-        context,
-        '漫画文件超过导入大小限制',
-        'Comic exceeds the import size limit',
-      ),
+      LocalComicInputError.noPages => t.localComics.noPages,
+      LocalComicInputError.unsupportedArchive =>
+        t.localComics.unsupportedArchive,
+      LocalComicInputError.invalidImage => t.localComics.damagedImage,
+      LocalComicInputError.tooLarge => t.localComics.comicTooLarge,
       _ => t.error.loadFailed,
     };
     showErrorToast(t.error.importFailed(error: message));

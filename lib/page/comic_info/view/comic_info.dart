@@ -391,17 +391,27 @@ class _ComicInfoState extends State<_ComicInfo>
                     if (!_cloudFavoriteStateOverridden) {
                       _isCloudCollected = state.allInfo?.isFavourite ?? false;
                     }
-                    _syncLocalCollectStatus(state.allInfo!);
+                    final localStatus = state.localStatus;
+                    _syncLocalCollectStatus(
+                      state.allInfo!,
+                      prefetched: localStatus?.isFavorite,
+                    );
                     _syncFollowFromOnlineDetail(
                       state.comicInfo,
                       state.allInfo!,
                     );
-                    initHistory(
-                      context,
-                      _comicId,
-                      widget.from,
-                      chapters: state.allInfo!.eps,
-                    );
+                    if (localStatus != null) {
+                      context.read<StringSelectCubit>().setDate(
+                        localStatus.historySummary,
+                      );
+                    } else {
+                      initHistory(
+                        context,
+                        _comicId,
+                        widget.from,
+                        chapters: state.allInfo!.eps,
+                      );
+                    }
                     return _infoView(state.allInfo!);
                 }
               },
@@ -1225,18 +1235,45 @@ class _ComicInfoState extends State<_ComicInfo>
         .toList();
   }
 
-  Future<void> _syncLocalCollectStatus(NormalComicAllInfo info) async {
+  Future<void> _syncLocalCollectStatus(
+    NormalComicAllInfo info, {
+    bool? prefetched,
+  }) async {
     // 同一部漫画只同步一次本地收藏状态，避免每次重建都查询数据库
     final comicId = info.comicInfo.id;
     if (_localCollectSyncedFor == comicId) {
       return;
     }
     _localCollectSyncedFor = comicId;
+    if (prefetched != null) {
+      _isLocalCollected = prefetched;
+      if (prefetched) {
+        final source = widget.from;
+        // Repair a legacy saved cover after the first detail frame.
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
+          if (!mounted ||
+              widget.from != source ||
+              _localCollectSyncedFor != comicId ||
+              _localFavoriteBusy) {
+            return;
+          }
+          try {
+            await isLocalComicCollected(from: source, comicId: comicId);
+          } catch (error) {
+            logger.w(
+              'Could not repair an older saved cover',
+              error: error.runtimeType,
+            );
+          }
+        });
+      }
+      return;
+    }
     final collected = await isLocalComicCollected(
       from: widget.from,
       comicId: comicId,
     );
-    if (!mounted) {
+    if (!mounted || _localCollectSyncedFor != comicId || _localFavoriteBusy) {
       return;
     }
     setState(() {

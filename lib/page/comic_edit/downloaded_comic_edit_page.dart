@@ -4,7 +4,6 @@ import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:zephyr/i18n/strings.g.dart';
 import 'package:zephyr/page/bookshelf/method/local_comic_import.dart';
-import 'package:zephyr/page/bookshelf/widgets/local_comic_import_action.dart';
 import 'package:zephyr/page/comic_edit/downloaded_comic_edit.dart';
 import 'package:zephyr/page/source_shell/source_back_button.dart';
 import 'package:zephyr/widgets/short_alert.dart';
@@ -36,8 +35,6 @@ class _DownloadedComicEditPageState extends State<DownloadedComicEditPage> {
   String? _error;
   DownloadedComicEdit get _document => widget.document;
 
-  String _text(String zh, String en) => localComicText(context, zh, en);
-
   void _change(VoidCallback action) => setState(() {
     action();
     _dirty = true;
@@ -54,7 +51,7 @@ class _DownloadedComicEditPageState extends State<DownloadedComicEditPage> {
     final discard = await showDialog<bool>(
       context: context,
       builder: (context) => ShortAlert(
-        title: Text(_text('放弃修改？', 'Discard changes?')),
+        title: Text(t.localComics.discardTitle),
         actions: [
           ShortAlertAction(
             onPressed: () => Navigator.of(context).pop(false),
@@ -63,7 +60,7 @@ class _DownloadedComicEditPageState extends State<DownloadedComicEditPage> {
           ShortAlertAction(
             destructive: true,
             onPressed: () => Navigator.of(context).pop(true),
-            child: Text(_text('放弃', 'Discard')),
+            child: Text(t.localComics.discard),
           ),
         ],
       ),
@@ -86,30 +83,13 @@ class _DownloadedComicEditPageState extends State<DownloadedComicEditPage> {
       if (!mounted) return;
       setState(() {
         _error = switch (error) {
-          DownloadedComicEditError.changed => _text(
-            '作品已更新，请退出后重新打开编辑。',
-            'This comic changed. Reopen the editor to continue.',
-          ),
-          DownloadedComicEditError.transferActive => _text(
-            '下载任务仍在进行，请在完成后重试。',
-            'Finish the active download before saving.',
-          ),
-          DownloadedComicEditError.emptyChapter => _text(
-            '每章都需要名称和至少一张图片。',
-            'Each chapter needs a name and at least one image.',
-          ),
-          DownloadedComicEditError.emptyTitle => _text(
-            '请输入作品标题。',
-            'Enter a comic title.',
-          ),
-          LocalComicInputError.invalidImage => _text(
-            '图片格式无效或文件已损坏。',
-            'An image is invalid or damaged.',
-          ),
-          LocalComicInputError.tooLarge => _text(
-            '图片超过大小限制。',
-            'An image exceeds the size limit.',
-          ),
+          DownloadedComicEditError.changed => t.localComics.workChanged,
+          DownloadedComicEditError.transferActive =>
+            t.localComics.transferActive,
+          DownloadedComicEditError.emptyChapter => t.localComics.emptyChapter,
+          DownloadedComicEditError.emptyTitle => t.localComics.emptyTitle,
+          LocalComicInputError.invalidImage => t.localComics.damagedImage,
+          LocalComicInputError.tooLarge => t.localComics.imageTooLarge,
           _ => t.error.saveFailed,
         };
       });
@@ -140,7 +120,7 @@ class _DownloadedComicEditPageState extends State<DownloadedComicEditPage> {
     child: Scaffold(
       appBar: AppBar(
         leading: SourceBackButton(onPressed: _saving ? null : _close),
-        title: Text(_text('编辑漫画', 'Edit comic')),
+        title: Text(t.localComics.editorTitle),
         actions: [
           TextButton(
             onPressed: _saving || !_dirty ? null : _save,
@@ -170,7 +150,7 @@ class _DownloadedComicEditPageState extends State<DownloadedComicEditPage> {
                       key: const ValueKey('comic-edit.title'),
                       initialValue: _document.title,
                       decoration: InputDecoration(
-                        labelText: _text('作品标题', 'Title'),
+                        labelText: t.localComics.comicTitle,
                       ),
                       textInputAction: TextInputAction.done,
                       onChanged: (value) =>
@@ -190,15 +170,16 @@ class _DownloadedComicEditPageState extends State<DownloadedComicEditPage> {
                         ),
                         null => const Icon(Icons.image_outlined),
                       },
-                      title: Text(_text('更换封面', 'Change cover')),
+                      title: Text(t.localComics.changeCover),
                       onTap: () => _pick(_pickerFailed, () async {
                         final file = await openFile(
                           acceptedTypeGroups: _imageTypes,
                         );
-                        if (file != null && mounted)
+                        if (file != null && mounted) {
                           _change(
                             () => _document.replacementCover = File(file.path),
                           );
+                        }
                       }),
                     ),
                     for (final (index, chapter) in _document.chapters.indexed)
@@ -213,14 +194,14 @@ class _DownloadedComicEditPageState extends State<DownloadedComicEditPage> {
                                 child: TextFormField(
                                   initialValue: chapter.title,
                                   decoration: InputDecoration(
-                                    labelText: _text('章节名称', 'Chapter name'),
+                                    labelText: t.localComics.chapterTitle,
                                   ),
                                   onChanged: (value) =>
                                       _change(() => chapter.title = value),
                                 ),
                               ),
                               IconButton(
-                                tooltip: _text('上移章节', 'Move chapter up'),
+                                tooltip: t.localComics.moveChapterUp,
                                 icon: const Icon(Icons.arrow_upward_rounded),
                                 onPressed: index > 0
                                     ? () => _change(
@@ -233,7 +214,7 @@ class _DownloadedComicEditPageState extends State<DownloadedComicEditPage> {
                                     : null,
                               ),
                               IconButton(
-                                tooltip: _text('下移章节', 'Move chapter down'),
+                                tooltip: t.localComics.moveChapterDown,
                                 icon: const Icon(Icons.arrow_downward_rounded),
                                 onPressed: index < _document.chapters.length - 1
                                     ? () => _change(
@@ -250,7 +231,7 @@ class _DownloadedComicEditPageState extends State<DownloadedComicEditPage> {
                           TextFormField(
                             initialValue: chapter.group,
                             decoration: InputDecoration(
-                              labelText: _text('分卷', 'Volume'),
+                              labelText: t.localComics.volume,
                             ),
                             onChanged: (value) =>
                                 _change(() => chapter.group = value),
@@ -258,9 +239,8 @@ class _DownloadedComicEditPageState extends State<DownloadedComicEditPage> {
                           TextButton.icon(
                             icon: const Icon(Icons.photo_library_outlined),
                             label: Text(
-                              _text(
-                                '编辑图片（${chapter.pages.length}）',
-                                'Edit images (${chapter.pages.length})',
+                              t.localComics.editImages(
+                                count: chapter.pages.length,
                               ),
                             ),
                             onPressed: () async {
@@ -281,14 +261,14 @@ class _DownloadedComicEditPageState extends State<DownloadedComicEditPage> {
                     const Divider(),
                     TextButton.icon(
                       icon: const Icon(Icons.add),
-                      label: Text(_text('追加章节', 'Append chapter')),
+                      label: Text(t.localComics.appendChapter),
                       onPressed: () => _pick(_pickerFailed, () async {
                         final images = await _pickImages();
                         if (!mounted || images.isEmpty) return;
                         final index = _document.chapters.length + 1;
                         _change(
                           () => _document.appendChapter(
-                            _text('第 $index 章', 'Chapter $index'),
+                            t.localComics.chapterNumber(index: index),
                             images,
                           ),
                         );
@@ -327,7 +307,7 @@ class _ComicPageOrderState extends State<_ComicPageOrder> {
       title: Text(widget.chapter.title),
       actions: [
         IconButton(
-          tooltip: localComicText(context, '追加图片', 'Append images'),
+          tooltip: t.localComics.appendImages,
           icon: const Icon(Icons.add_photo_alternate_outlined),
           onPressed: () async {
             try {
@@ -336,7 +316,7 @@ class _ComicPageOrderState extends State<_ComicPageOrder> {
               setState(() => widget.chapter.addImages(images));
               widget.onChange();
             } on Exception {
-              if (!mounted) return;
+              if (!context.mounted) return;
               ScaffoldMessenger.of(
                 context,
               ).showSnackBar(SnackBar(content: Text(t.error.loadFailed)));
@@ -348,8 +328,8 @@ class _ComicPageOrderState extends State<_ComicPageOrder> {
     body: SafeArea(
       child: ReorderableListView.builder(
         itemCount: _pages.length,
-        onReorder: (from, to) {
-          setState(() => _move(_pages, from, to > from ? to - 1 : to));
+        onReorderItem: (from, to) {
+          setState(() => _move(_pages, from, to));
           widget.onChange();
         },
         itemBuilder: (context, index) => ListTile(

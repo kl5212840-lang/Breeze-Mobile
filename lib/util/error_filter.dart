@@ -28,6 +28,10 @@ class TersePrettyPrinter extends PrettyPrinter {
   });
 
   @override
+  String stringifyMessage(dynamic message) =>
+      boundDiagnosticText(super.stringifyMessage(message));
+
+  @override
   String? formatStackTrace(StackTrace? stackTrace, int? methodCount) {
     if (stackTrace == null) return null;
 
@@ -40,6 +44,12 @@ class TersePrettyPrinter extends PrettyPrinter {
       methodCount,
     );
   }
+}
+
+String boundDiagnosticText(String message) {
+  const limit = 16384;
+  if (message.length <= limit) return message;
+  return '${message.substring(0, limit)}\n[…]';
 }
 
 String normalizeSearchErrorMessage(Object error) {

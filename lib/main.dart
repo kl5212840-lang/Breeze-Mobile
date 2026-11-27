@@ -14,6 +14,7 @@ import 'package:zephyr/page/video/video_playback_preferences.dart';
 import 'dart:async';
 import 'package:zephyr/network/source_network_policy.dart';
 import 'package:zephyr/network/development_proxy_probe.dart';
+import 'package:zephyr/network/plugin_network_preferences.dart';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
@@ -204,7 +205,7 @@ class RemoteOutput extends LogOutput {
 
   @override
   void output(OutputEvent event) {
-    _sendToServer(event.lines.join('\n'), event.level);
+    _sendToServer(boundDiagnosticText(event.lines.join('\n')), event.level);
   }
 
   Future<void> _sendToServer(String message, Level level) async {
@@ -348,6 +349,14 @@ Future<void> main(List<String> args) async {
 Future<(GlobalSettingCubit, PluginRegistryCubit)> _initServices() async {
   // 初始化rust
   await initRustLib();
+  try {
+    await PluginNetworkPreferences.restore();
+  } catch (error) {
+    logger.w(
+      'Could not restore plugin network preferences',
+      error: error.runtimeType,
+    );
+  }
 
   // 先完成默认语言的加载，再应用已保存的语言偏好。
   await LocaleSettings.setLocale(AppLocale.enUs);

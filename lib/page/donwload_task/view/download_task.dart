@@ -1459,7 +1459,7 @@ class _DownloadCenterState extends State<_DownloadCenter> {
   }
 
   String _sourceTitle(String source) {
-    if (source == localComicSource) return localComicSourceTitle(context);
+    if (source == localComicSource) return t.localComics.sourceName;
     final name =
         PluginRegistryService.I
             .getCachedPluginInfo(source)?['name']
@@ -3902,7 +3902,7 @@ class _DownloadRowState extends State<_DownloadRow> {
             if (video == null && widget.onEditComic != null)
               (
                 id: 'edit-comic',
-                label: _label(context, '编辑漫画', 'Edit comic'),
+                label: t.localComics.editorTitle,
                 icon: Icons.edit_outlined,
                 run: widget.onEditComic!,
               ),
@@ -4301,7 +4301,7 @@ class _DownloadChaptersPageState extends State<_DownloadChaptersPage> {
 
   String _sourceTitle() {
     if (widget.initial.source == localComicSource)
-      return localComicSourceTitle(context);
+      return t.localComics.sourceName;
     final name =
         PluginRegistryService.I
             .getCachedPluginInfo(widget.initial.source)?['name']
@@ -5071,7 +5071,7 @@ class _DownloadChaptersPageState extends State<_DownloadChaptersPage> {
             if (_resource case final resource? when !_selection.active)
               SourceChromeIconButton(
                 key: const ValueKey('download-edit-comic'),
-                tooltip: _label(context, '编辑漫画', 'Edit comic'),
+                tooltip: t.localComics.editorTitle,
                 icon: Icons.edit_outlined,
                 symbol: 'pencil',
                 onPressed: _workingOnChapters

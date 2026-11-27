@@ -1,5 +1,4 @@
 import 'package:zephyr/page/bookshelf/method/local_comic_import.dart';
-import 'package:zephyr/page/bookshelf/widgets/local_comic_import_action.dart';
 import 'package:zephyr/widgets/app_interface_style.dart';
 import 'package:zephyr/widgets/breeze_navigation_bar.dart';
 import 'package:zephyr/page/search/widget/search_toolbar_scope.dart';
@@ -342,7 +341,7 @@ class _BookshelfPageContentState extends State<_BookshelfPageContent> {
   }
 
   String _sourceTitle(String id) {
-    if (id == localComicSource) return localComicSourceTitle(context);
+    if (id == localComicSource) return t.localComics.sourceName;
     final name =
         PluginRegistryService.I
             .getCachedPluginInfo(id)?['name']
