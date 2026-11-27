@@ -230,6 +230,15 @@ void main() {
     'manifest': {'uuid': _uuid, 'version': '0.1.4', 'updateUrl': _releaseUrl},
   });
 
+  test('a closed store ignores late single-install actions', () async {
+    final store = PluginStoreCubit();
+    await store.close();
+    await store.installFromCloud(CloudPluginItem.fromJson({}));
+    await store.installFromLocalBytes(const [], fileName: 'closed.cjs');
+    await store.installFromNetworkUrl('https://fixture.invalid/closed.cjs');
+    expect(store.state.installing, isFalse);
+  });
+
   test(
     'store installs eligible missing plugins in order despite a failure',
     () async {
