@@ -1237,6 +1237,7 @@ Future<Map<String, dynamic>> _runComicShelfPageTask(
   RootIsolateToken? token,
 ) async {
   ensureWorkerIsolateInitialized(token);
+  await initRustLib(silent: true);
   objectbox = await ObjectBox.create(dbRootPath: dbRootPath);
   return objectbox.store.runInTransaction(
     TxMode.read,
