@@ -12,6 +12,7 @@ import 'package:zephyr/page/comic_read/controller/reader_action_controller.dart'
 import 'package:zephyr/page/comic_read/cubit/reader_cubit.dart';
 import 'package:zephyr/page/comic_read/method/key.dart';
 import 'package:zephyr/page/comic_read/method/reader_gesture_logic.dart';
+import 'package:zephyr/page/comic_read/widgets/image/image_display.dart';
 import 'package:zephyr/page/comic_read/widgets/layout/read_layout.dart';
 
 /// 阅读器输入控制器。
@@ -54,6 +55,7 @@ class ReaderInputController {
   final Set<int> _activeTouchPointers = <int>{};
   final AnimationController _zoomAnimation;
   final _viewerKey = GlobalKey();
+  final _zoomedImages = ValueNotifier(false);
   ({Matrix4Tween tween, int slot})? _zoom;
   bool _applyingZoomFrame = false;
   ({double focalY, double translationY})? _columnPan;
@@ -87,6 +89,7 @@ class ReaderInputController {
     _cancelColumnPan();
     transformationController.removeListener(_onTransformationChanged);
     _zoomAnimation.dispose();
+    _zoomedImages.dispose();
     focusNode.dispose();
   }
 
@@ -135,9 +138,12 @@ class ReaderInputController {
               onInteractionStart: _onViewerInteractionStart,
               onInteractionUpdate: _onViewerInteractionUpdate,
               onInteractionEnd: _onViewerInteractionEnd,
-              child: isColumnReadMode(readSetting.readMode)
-                  ? buildColumnMode(readSetting.doublePageMode)
-                  : buildRowMode(),
+              child: ReaderImageZoomScope(
+                zoomed: _zoomedImages,
+                child: isColumnReadMode(readSetting.readMode)
+                    ? buildColumnMode(readSetting.doublePageMode)
+                    : buildRowMode(),
+              ),
             ),
           ),
         ),
@@ -496,6 +502,9 @@ class ReaderInputController {
   }
 
   void _onTransformationChanged() {
+    _zoomedImages.value =
+        transformationController.value.getMaxScaleOnAxis() >
+        kScaleLockThreshold;
     if (!_applyingZoomFrame && _zoom != null) stopZoomAnimation();
     _updateMultiTouchScrollLock();
   }

@@ -8,16 +8,30 @@ import 'package:flutter/widgets.dart' show Size;
 /// 只读取文件头来解析尺寸，避免为获取宽高而完整解码图片。
 /// JPEG 的 SOF 段偶尔排在较大的 APPn（EXIF 等）段之后，256KB 足够覆盖常见情况。
 const int _kProbeBytes = 256 * 1024;
+const int _kJpegInitialProbeBytes = 4 * 1024;
+const int _kFixedHeaderBytes = 30;
 
-/// 从图片文件头解析原始像素尺寸（不做完整解码）。
+/// 从图片文件头解析显示方向下的原始像素尺寸（不做完整解码）。
 ///
 /// 支持 PNG / JPEG / GIF / BMP / WebP；无法识别或解析失败时返回 null。
 Future<Size?> readImageHeaderSize(String filePath) async {
   RandomAccessFile? raf;
   try {
     raf = await File(filePath).open();
-    final bytes = await raf.read(_kProbeBytes);
-    return parseImageHeaderSize(bytes);
+    final prefix = await raf.read(_kFixedHeaderBytes);
+    final size = parseImageHeaderSize(prefix);
+    if (size != null || !_isJpeg(prefix)) return size;
+
+    await raf.setPosition(0);
+    final shortHeader = await raf.read(_kJpegInitialProbeBytes);
+    final shortHeaderSize = parseImageHeaderSize(shortHeader);
+    if (shortHeaderSize != null ||
+        shortHeader.length < _kJpegInitialProbeBytes) {
+      return shortHeaderSize;
+    }
+
+    await raf.setPosition(0);
+    return parseImageHeaderSize(await raf.read(_kProbeBytes));
   } catch (_) {
     return null;
   } finally {
@@ -48,8 +62,13 @@ Size? _parsePng(Uint8List b) {
   return Size(width.toDouble(), height.toDouble());
 }
 
+bool _isJpeg(Uint8List bytes) =>
+    bytes.length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xD8;
+
 Size? _parseJpeg(Uint8List b) {
-  if (b.length < 4 || b[0] != 0xFF || b[1] != 0xD8) return null;
+  if (!_isJpeg(b)) return null;
+
+  var swapDimensions = false;
 
   // 逐段扫描，直到找到 SOF0-SOF15（不含 DHT/DAC/JPG 扩展）段。
   var offset = 2;
@@ -78,6 +97,12 @@ Size? _parseJpeg(Uint8List b) {
     final segmentLength = (b[offset] << 8) | b[offset + 1];
     if (segmentLength < 2) return null;
 
+    final segmentEnd = offset + segmentLength;
+    if (segmentEnd > b.length) return null;
+    if (marker == 0xE1 && !swapDimensions) {
+      swapDimensions = _jpegExifSwapsDimensions(b, offset + 2, segmentEnd);
+    }
+
     final isStartOfFrame =
         marker >= 0xC0 &&
         marker <= 0xCF &&
@@ -89,11 +114,47 @@ Size? _parseJpeg(Uint8List b) {
       final height = (b[offset + 3] << 8) | b[offset + 4];
       final width = (b[offset + 5] << 8) | b[offset + 6];
       if (width <= 0 || height <= 0) return null;
-      return Size(width.toDouble(), height.toDouble());
+      return swapDimensions
+          ? Size(height.toDouble(), width.toDouble())
+          : Size(width.toDouble(), height.toDouble());
     }
-    offset += segmentLength;
+    offset = segmentEnd;
   }
   return null;
+}
+
+bool _jpegExifSwapsDimensions(Uint8List b, int start, int end) {
+  const exif = [0x45, 0x78, 0x69, 0x66, 0x00, 0x00];
+  if (end - start < exif.length + 8) return false;
+  for (var i = 0; i < exif.length; i++) {
+    if (b[start + i] != exif[i]) return false;
+  }
+
+  final tiff = ByteData.sublistView(b, start + exif.length, end);
+  final endian = switch (tiff.getUint16(0)) {
+    0x4949 => Endian.little,
+    0x4D4D => Endian.big,
+    _ => null,
+  };
+  if (endian == null || tiff.getUint16(2, endian) != 42) return false;
+
+  final ifdOffset = tiff.getUint32(4, endian);
+  if (ifdOffset < 8 || ifdOffset + 2 > tiff.lengthInBytes) return false;
+  final entries = tiff.getUint16(ifdOffset, endian);
+  final firstEntry = ifdOffset + 2;
+  if (firstEntry + entries * 12 > tiff.lengthInBytes) return false;
+  for (var i = 0; i < entries; i++) {
+    final entry = firstEntry + i * 12;
+    if (tiff.getUint16(entry, endian) != 0x0112) continue;
+    if (tiff.getUint16(entry + 2, endian) != 3 ||
+        tiff.getUint32(entry + 4, endian) != 1) {
+      return false;
+    }
+    // Orientations 5–8 exchange the horizontal and vertical axes.
+    final orientation = tiff.getUint16(entry + 8, endian);
+    return orientation >= 5 && orientation <= 8;
+  }
+  return false;
 }
 
 Size? _parseGif(Uint8List b) {
