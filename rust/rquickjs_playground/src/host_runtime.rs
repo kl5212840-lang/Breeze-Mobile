@@ -1147,7 +1147,6 @@ impl AsyncHostRuntime {
     }
 
     pub async fn bundle_load(&self, name: &str, source: &str) -> Result<(), String> {
-        let _ = crate::source_map::extract_and_register(name, source);
         self.bundle_ensure_dispatcher().await?;
         let name_literal = serde_json::to_string(name)
             .map_err(|e| crate::tr!("failed-to-serialize-bundle-name", e = e))?;
@@ -1181,6 +1180,7 @@ impl AsyncHostRuntime {
             .await
             .map_err(|e| crate::tr!("failed-to-load-bundle", e = e))?;
         let _ = parse_ok_json_payload(&raw)?;
+        let _ = crate::source_map::extract_and_register(name, source);
         self.remember_bundle_loaded(name);
         Ok(())
     }

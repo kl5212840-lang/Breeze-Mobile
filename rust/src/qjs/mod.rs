@@ -17,7 +17,7 @@ use rquickjs_playground::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, LazyLock, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::{Mutex as AsyncMutex, Notify, RwLock, Semaphore};
 use tokio::time;
@@ -66,7 +66,8 @@ impl QjsFetchImageResult {
 static QJS_RUNTIMES: OnceLock<RwLock<QjsRuntimeMap>> = OnceLock::new();
 static QJS_IN_FLIGHT_TASKS: OnceLock<RwLock<QjsInFlightTaskMap>> = OnceLock::new();
 static QJS_TRACKED_TASKS: OnceLock<RwLock<QjsTrackedTaskMap>> = OnceLock::new();
-static QJS_RUNTIME_INIT_LOCK: OnceLock<AsyncMutex<()>> = OnceLock::new();
+static QJS_RUNTIME_INIT_LOCKS: LazyLock<Mutex<HashMap<String, Weak<AsyncMutex<()>>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 const BIKA_JS_BUNDLE: &str = include_str!("../../assets/bika-comic.bundle.cjs");
 const JM_JS_BUNDLE: &str = include_str!("../../assets/jm-comic.bundle.cjs");
@@ -385,8 +386,15 @@ fn qjs_tracked_task_map() -> &'static RwLock<QjsTrackedTaskMap> {
     QJS_TRACKED_TASKS.get_or_init(|| RwLock::new(HashMap::new()))
 }
 
-fn qjs_runtime_init_lock() -> &'static AsyncMutex<()> {
-    QJS_RUNTIME_INIT_LOCK.get_or_init(|| AsyncMutex::new(()))
+fn qjs_runtime_init_lock(runtime_name: &str) -> Arc<AsyncMutex<()>> {
+    let mut locks = QJS_RUNTIME_INIT_LOCKS.lock().unwrap();
+    if let Some(lock) = locks.get(runtime_name).and_then(Weak::upgrade) {
+        return lock;
+    }
+    locks.retain(|_, lock| lock.strong_count() > 0);
+    let lock = Arc::new(AsyncMutex::new(()));
+    locks.insert(runtime_name.to_owned(), Arc::downgrade(&lock));
+    lock
 }
 
 fn host_cache_store_cell() -> &'static DashMap<String, HostCacheEntry> {
@@ -912,7 +920,8 @@ async fn qjs_runtime_with_options(
         }
     }
 
-    let _init_guard = qjs_runtime_init_lock().lock().await;
+    let runtime_lock = qjs_runtime_init_lock(runtime_name);
+    let _init_guard = runtime_lock.lock().await;
 
     {
         let map = qjs_runtime_map().read().await;
@@ -980,23 +989,22 @@ async fn create_qjs_runtime_with_bundle_and_options(
         )));
     }
 
-    let _init_guard = qjs_runtime_init_lock().lock().await;
+    let runtime_lock = qjs_runtime_init_lock(runtime_name);
+    let _init_guard = runtime_lock.lock().await;
 
-    {
-        let map = qjs_runtime_map().read().await;
-        if let Some(existing_runtime) = map.get(runtime_name) {
-            ensure_runtime_options(runtime_name, existing_runtime, options, network_proxy)?;
-            replace_bundle_inner(existing_runtime, bundle_name, bundle_js).await?;
-            tracing::info!(
-                "{}",
-                rquickjs_playground::tr!(
-                    "reused-qjs-instance-and-replaced-bundle",
-                    runtime_name = runtime_name,
-                    bundle_name = bundle_name
-                )
-            );
-            return Ok(());
-        }
+    let existing_runtime = qjs_runtime_map().read().await.get(runtime_name).cloned();
+    if let Some(existing_runtime) = existing_runtime {
+        ensure_runtime_options(runtime_name, &existing_runtime, options, network_proxy)?;
+        replace_bundle_inner(&existing_runtime, bundle_name, bundle_js).await?;
+        tracing::info!(
+            "{}",
+            rquickjs_playground::tr!(
+                "reused-qjs-instance-and-replaced-bundle",
+                runtime_name = runtime_name,
+                bundle_name = bundle_name
+            )
+        );
+        return Ok(());
     }
 
     let new_runtime =
@@ -1128,7 +1136,13 @@ async fn replace_bundle_inner(
         ))
     })?;
 
+    // Publication happens only after the new script has evaluated and
+    // registered its exports. A failed candidate leaves the old one callable.
+    load_bundle_inner(runtime, name, bundle_js).await?;
     for existing in names {
+        if existing == name {
+            continue;
+        }
         runtime.bundle_unload(&existing).await.map_err(|err| {
             anyhow!(rquickjs_playground::tr!(
                 "failed-to-unload-old-bundle",
@@ -1138,7 +1152,7 @@ async fn replace_bundle_inner(
         })?;
     }
 
-    load_bundle_inner(runtime, name, bundle_js).await
+    Ok(())
 }
 
 async fn call_loaded_bundle_start(
@@ -1221,6 +1235,10 @@ async fn call_current_bundle_start(
     args: &Value,
     task_group_key: &str,
 ) -> Result<u64> {
+    // Preserve the bundle selected for dispatch until its call is queued.
+    // The lock is released before waiting for any plugin result.
+    let runtime_lock = qjs_runtime_init_lock(runtime_name);
+    let _dispatch_guard = runtime_lock.lock().await;
     let Some(name) = current_bundle_name(runtime).await? else {
         return Err(anyhow!(rquickjs_playground::tr!(
             "current-runtime-has-no-bundle-loaded-please-call"
@@ -1422,6 +1440,8 @@ pub async fn qjs_replace_bundle(
     bundle_js: String,
 ) -> Result<()> {
     let runtime = qjs_runtime(&runtime_name).await?;
+    let runtime_lock = qjs_runtime_init_lock(&runtime_name);
+    let _replace_guard = runtime_lock.lock().await;
     replace_bundle_inner(&runtime, &bundle_name, &bundle_js).await
 }
 
@@ -1528,6 +1548,8 @@ fn value_to_task_output(data: &Value) -> Result<TrackedQjsTaskOutput, String> {
 
 pub async fn qjs_clear_bundle(runtime_name: String) -> Result<bool> {
     let runtime = qjs_runtime(&runtime_name).await?;
+    let runtime_lock = qjs_runtime_init_lock(&runtime_name);
+    let _clear_guard = runtime_lock.lock().await;
     let Some(name) = current_bundle_name(&runtime).await? else {
         return Ok(false);
     };
@@ -1548,7 +1570,8 @@ pub async fn qjs_drop_runtime(runtime_name: String) -> Result<bool> {
         return Err(anyhow!("runtime_name 不能为空"));
     }
 
-    let _init_guard = qjs_runtime_init_lock().lock().await;
+    let runtime_lock = qjs_runtime_init_lock(&runtime_name);
+    let _init_guard = runtime_lock.lock().await;
 
     let mut map = qjs_runtime_map().write().await;
     let runtime = map.remove(&runtime_name);
@@ -2029,6 +2052,55 @@ mod tests {
         qjs_fetch_image, qjs_task_call,
     };
     use rquickjs_playground::HttpClientConfig;
+
+    #[tokio::test]
+    async fn atomic_bundle_replacement_keeps_previous_source_until_success() {
+        let runtime = format!("test-atomic-bundle-{}", std::process::id());
+        let install = |name: &str, script: &str| {
+            super::QjsRuntimeBuilder::new(runtime.clone()).bundle(name, script)
+        };
+        install("original", "module.exports = { run: () => 'original' };")
+            .build()
+            .await
+            .expect("install original");
+
+        let call = || {
+            qjs_task_call(
+                runtime.clone(),
+                "test-atomic-bundle".into(),
+                false,
+                None,
+                None,
+                "run".into(),
+                "[]".into(),
+            )
+        };
+        let failed = install("original", "throw new Error('invalid replacement');")
+            .build()
+            .await;
+        assert!(failed.is_err(), "invalid candidate must be rejected");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&call().await.expect("call after failed replace"))
+                .unwrap(),
+            json!("original"),
+        );
+
+        let (replace, during_replace) = tokio::join!(
+            install("candidate", "module.exports = { run: () => 'candidate' };").build(),
+            call(),
+        );
+        replace.expect("install candidate");
+        let concurrent_value = serde_json::from_slice::<Value>(
+            &during_replace.expect("concurrent dispatch requires a published bundle"),
+        )
+        .unwrap();
+        assert!(concurrent_value == json!("original") || concurrent_value == json!("candidate"));
+        assert_eq!(
+            serde_json::from_slice::<Value>(&call().await.expect("call candidate")).unwrap(),
+            json!("candidate"),
+        );
+        qjs_drop_runtime(runtime).await.expect("drop runtime");
+    }
 
     #[test]
     fn proxy_configuration_clears_both_routes_and_preserves_security() {
