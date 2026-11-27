@@ -1116,11 +1116,16 @@ fn is_private_or_local_ipv4(ip: Ipv4Addr) -> bool {
         || ip.is_link_local()
         || ip.is_unspecified()
         || a == 0
+        || a >= 224
         || (a == 100 && (64..=127).contains(&b))
 }
 
 fn is_private_or_local_ipv6(ip: Ipv6Addr) -> bool {
-    ip.is_loopback() || ip.is_unspecified() || ip.is_unique_local() || ip.is_unicast_link_local()
+    ip.is_loopback()
+        || ip.is_unspecified()
+        || ip.is_unique_local()
+        || ip.is_unicast_link_local()
+        || ip.is_multicast()
 }
 
 #[cfg(test)]

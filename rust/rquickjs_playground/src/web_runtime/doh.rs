@@ -193,14 +193,16 @@ impl DohClient {
         {
             return Some(answer.ips.clone());
         }
-        let (v4, v6) = timeout(LOOKUP_TIMEOUT, async {
-            tokio::join!(self.query(&host, 1), self.query(&host, 28))
-        })
-        .await
-        .ok()?;
+        let (v4, v6) = tokio::join!(
+            timeout(LOOKUP_TIMEOUT, self.query(&host, 1)),
+            timeout(LOOKUP_TIMEOUT, self.query(&host, 28)),
+        );
         let mut ips = Vec::new();
         let mut ttl = u32::MAX;
-        for (found, expiry) in [v4, v6].into_iter().filter_map(Result::ok) {
+        for (found, expiry) in [v4, v6]
+            .into_iter()
+            .filter_map(|reply| reply.ok().and_then(Result::ok))
+        {
             if !found.is_empty() {
                 ttl = ttl.min(expiry);
                 ips.extend(found);
@@ -421,6 +423,80 @@ fn skip_name(message: &[u8], offset: &mut usize) -> Result<()> {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn local_doh_transport_exercises_wire_json_fallback_and_ttl_cache() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tiny_http::{Header, Method, Response as FixtureResponse, Server};
+
+        let server = Server::http("127.0.0.1:0").unwrap();
+        let requests = Arc::new(AtomicUsize::new(0));
+        let observed = Arc::clone(&requests);
+        let endpoint = Url::parse(&format!("http://{}/dns-query", server.server_addr())).unwrap();
+        let worker = std::thread::spawn(move || {
+            for _ in 0..3 {
+                let Some(mut request) = server.recv_timeout(Duration::from_secs(3)).unwrap() else {
+                    break;
+                };
+                observed.fetch_add(1, Ordering::SeqCst);
+                match request.method() {
+                    Method::Post => {
+                        assert!(request.headers().iter().any(|header| {
+                            header.field.equiv("Content-Type")
+                                && header.value.as_str() == "application/dns-message"
+                        }));
+                        let mut payload = Vec::new();
+                        request.as_reader().read_to_end(&mut payload).unwrap();
+                        assert!(
+                            payload.ends_with(&[0, 1, 0, 1]) || payload.ends_with(&[0, 28, 0, 1])
+                        );
+                        if payload.ends_with(&[0, 1, 0, 1]) {
+                            payload[2] = 0x81;
+                            payload[3] = 0x80;
+                            payload[7] = 1;
+                            payload.extend_from_slice(&[
+                                0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 30, 0, 4, 1, 1, 1, 1,
+                            ]);
+                            request
+                                .respond(FixtureResponse::from_data(payload))
+                                .unwrap();
+                        } else {
+                            request.respond(FixtureResponse::empty(415)).unwrap();
+                        }
+                    }
+                    Method::Get => {
+                        assert!(request.url().ends_with("?name=fixture.example&type=AAAA"));
+                        let body = r#"{"Status":0,"Answer":[{"type":28,"TTL":30,"data":"2606:4700:4700::1111"}]}"#;
+                        request
+                            .respond(FixtureResponse::from_string(body).with_header(
+                                Header::from_bytes("Content-Type", "application/dns-json").unwrap(),
+                            ))
+                            .unwrap();
+                    }
+                    _ => panic!("unexpected fixture method"),
+                }
+            }
+        });
+        // Keep the production endpoint's TLS/private-bootstrap enforcement
+        // intact and inject a plain loopback transport for this wire fixture.
+        let client = DohClient {
+            endpoint,
+            client: Client::builder()
+                .no_proxy()
+                .timeout(Duration::from_secs(3))
+                .build()
+                .unwrap(),
+            cache: Mutex::default(),
+        };
+        let expected: Vec<IpAddr> = vec![
+            "1.1.1.1".parse().unwrap(),
+            "2606:4700:4700::1111".parse().unwrap(),
+        ];
+        assert_eq!(client.lookup("fixture.example").await.unwrap(), expected);
+        assert_eq!(client.lookup("fixture.example").await.unwrap(), expected);
+        worker.join().unwrap();
+        assert_eq!(requests.load(Ordering::SeqCst), 3);
+    }
+
     #[test]
     fn endpoint_and_answers_preserve_public_route_boundary() {
         assert!(parse_endpoint("https://dns.google/resolve").is_ok());
@@ -432,6 +508,8 @@ mod tests {
             "https://dns.google/dns-query?name=example.net",
             "https://dns.google/#fragment",
             "https://[::ffff:127.0.0.1]/dns-query",
+            "https://[ff02::1]/dns-query",
+            "https://224.0.0.1/dns-query",
             "https://local-resolver.local/dns-query",
             "https://dns.google:0/dns-query",
             "https:///dns.google/dns-query",
