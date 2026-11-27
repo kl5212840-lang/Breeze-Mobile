@@ -1,3 +1,7 @@
+import 'package:zephyr/cubit/string_select.dart';
+import 'package:zephyr/page/bookshelf/method/local_comic_import.dart';
+import 'package:zephyr/page/donwload_task/view/download_task.dart';
+import 'package:zephyr/page/bookshelf/widgets/local_comic_import_action.dart';
 import 'package:zephyr/widgets/task_dialog.dart';
 import 'package:zephyr/widgets/pull_refresh_feedback.dart';
 import 'package:zephyr/widgets/collection_cover_fit.dart';
@@ -177,6 +181,7 @@ class _FolderShelfPageContentState extends State<_FolderShelfPageContent>
   bool get wantKeepAlive => true;
 
   final _scroll = BookshelfSourceScroll();
+  final _offlineReaderSelection = StringSelectCubit();
 
   LocalHistoryEntry? _backEntry;
   bool _removingBackEntry = false;
@@ -380,6 +385,7 @@ class _FolderShelfPageContentState extends State<_FolderShelfPageContent>
   void dispose() {
     _viewEpoch++;
     _scroll.dispose();
+    unawaited(_offlineReaderSelection.close());
     CollectionViewPreferences.changes.removeListener(_restoreView);
     _removeBackEntry();
     widget.backController?.detach();
@@ -679,17 +685,24 @@ class _FolderShelfPageContentState extends State<_FolderShelfPageContent>
             )
           : null,
       moreOptions: {
-        if (state.mode == ShelfPageMode.download)
-          'import': t.bookshelf.importComic,
+        if (state.mode == ShelfPageMode.download) ...{
+          'import-local': t.bookshelf.importComic,
+          'import': localComicText(
+            context,
+            '导入 Breeze 漫画包',
+            'Import Breeze comic package',
+          ),
+        },
         'help': t.common.help,
       },
       moreGroups: [
-        ['import'],
+        ['import-local', 'import'],
         ['help'],
       ],
       onMore: (value) {
         if (!widget.isActive || _batchWorking || state.isLoading) return;
         if (value == 'import') _importComic(context);
+        if (value == 'import-local') unawaited(showLocalComicImport(context));
         if (value == 'help') _showShelfHelpDialog(context);
       },
     );
@@ -937,7 +950,9 @@ class _FolderShelfPageContentState extends State<_FolderShelfPageContent>
                                             .isNotEmpty
                                         ? comic.source.trim()
                                         : comic.from.trim()] ??
-                                    t.bookshelf.unknownSource,
+                                    (comic.from == localComicSource
+                                        ? localComicSourceTitle(context)
+                                        : t.bookshelf.unknownSource),
                               ].where((value) => value.isNotEmpty).join(' · '),
                             ),
                             showMetadata: !selection.$1,
@@ -952,6 +967,15 @@ class _FolderShelfPageContentState extends State<_FolderShelfPageContent>
                               ? (info) => context.read<FolderShelfBloc>().add(
                                   FolderShelfToggleComicSelection(
                                     '${info.from.trim()}:${info.id}',
+                                  ),
+                                )
+                              : comic.from == localComicSource
+                              ? (info) => unawaited(
+                                  DownloadTaskPage.openComicDownloads(
+                                    context,
+                                    source: localComicSource,
+                                    comicId: info.id,
+                                    stringSelectCubit: _offlineReaderSelection,
                                   ),
                                 )
                               : null,

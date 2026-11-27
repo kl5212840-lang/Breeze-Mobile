@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import UniformTypeIdentifiers
 import AVFAudio
 import MediaPlayer
 import Darwin
@@ -417,6 +418,7 @@ private final class VideoDeviceControls {
   private lazy var hlsAssetDownloadPresenter = HlsAssetDownloadPresenter()
   private lazy var backgroundFileTransfer = BackgroundFileTransfer()
   private var routingConfigExporter: RoutingConfigExporter?
+  private var localComicFolderPicker: LocalComicFolderPicker?
   private var backupSecurity: BackupSecurityStore?
   private let appIconSettings = AppIconSettings()
 #if DEBUG
@@ -490,6 +492,7 @@ private final class VideoDeviceControls {
       hlsAssetDownloadPresenter.attach(messenger: registrar.messenger())
       backgroundFileTransfer.attach(registrar.messenger())
       routingConfigExporter = RoutingConfigExporter(messenger: registrar.messenger())
+      localComicFolderPicker = LocalComicFolderPicker(messenger: registrar.messenger())
       backupSecurity = BackupSecurityStore(messenger: registrar.messenger())
 #if DEBUG
       nativeCompositionDiagnostics = NativeCompositionDiagnostics(messenger: registrar.messenger())
@@ -2035,6 +2038,91 @@ private final class VideoCompactMenu: UIControl {
   }
 
   deinit { NotificationCenter.default.removeObserver(self) }
+}
+
+/// Leaves the user-selected Files URL scoped only until Dart finishes staging.
+private final class LocalComicFolderPicker: NSObject, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
+  private let channel: FlutterMethodChannel
+  private var pending: (UIDocumentPickerViewController, FlutterResult)?
+  private var scopedURL: URL?
+
+  init(messenger: FlutterBinaryMessenger) {
+    channel = FlutterMethodChannel(name: "breeze.local_comic.folder", binaryMessenger: messenger)
+    super.init()
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self else {
+        result(FlutterError(code: "unavailable", message: nil, details: nil))
+        return
+      }
+      if call.method == "release" {
+        self.releaseFolder()
+        result(nil)
+      } else if call.method == "pick" {
+        self.pick(result)
+      } else {
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  private func pick(_ result: @escaping FlutterResult) {
+    guard pending == nil, scopedURL == nil else {
+      result(FlutterError(code: "busy", message: nil, details: nil))
+      return
+    }
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    let window = scenes.first(where: { $0.activationState == .foregroundActive })?
+      .windows.first(where: { $0.isKeyWindow })
+    guard var presenter = window?.rootViewController else {
+      result(FlutterError(code: "unavailable", message: nil, details: nil))
+      return
+    }
+    while let child = presenter.presentedViewController { presenter = child }
+    guard !presenter.isBeingDismissed, !(presenter is UIDocumentPickerViewController),
+          !(presenter is UIAlertController) else {
+      result(FlutterError(code: "busy", message: nil, details: nil))
+      return
+    }
+    let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
+    picker.delegate = self
+    picker.presentationController?.delegate = self
+    pending = (picker, result)
+    presenter.present(picker, animated: true)
+  }
+
+  func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    guard let (picker, result) = pending, picker === controller else { return }
+    pending = nil
+    guard let url = urls.first, url.isFileURL else { result(nil); return }
+    if url.startAccessingSecurityScopedResource() { scopedURL = url }
+    var directory: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: url.path, isDirectory: &directory),
+          directory.boolValue else {
+      releaseFolder()
+      result(FlutterError(code: "unavailable", message: nil, details: nil))
+      return
+    }
+    result(url.path)
+  }
+
+  func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    guard let (picker, result) = pending, picker === controller else { return }
+    pending = nil
+    result(nil)
+  }
+
+  func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+    if let picker = presentationController.presentedViewController as? UIDocumentPickerViewController {
+      documentPickerWasCancelled(picker)
+    }
+  }
+
+  private func releaseFolder() {
+    scopedURL?.stopAccessingSecurityScopedResource()
+    scopedURL = nil
+  }
+
+  deinit { releaseFolder() }
 }
 
 /// Separate from the site browser: only an explicit user share action reaches

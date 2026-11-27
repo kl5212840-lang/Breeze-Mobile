@@ -1,3 +1,7 @@
+import 'package:zephyr/page/comic_edit/downloaded_comic_edit.dart';
+import 'package:zephyr/page/comic_edit/downloaded_comic_edit_page.dart';
+import 'package:zephyr/page/bookshelf/method/local_comic_import.dart';
+import 'package:zephyr/page/bookshelf/widgets/local_comic_import_action.dart';
 import 'package:zephyr/widgets/tab_reselect_scope.dart';
 import 'package:zephyr/page/search/widget/search_toolbar_scope.dart';
 import 'package:zephyr/widgets/collection_toolbar_metrics.dart';
@@ -105,7 +109,9 @@ String _label(BuildContext context, String zh, String en) =>
 const _repository = DownloadTaskRepository();
 
 bool _hasComicDetails(DownloadCenterItem item) =>
-    item.source.trim().isNotEmpty && item.comicId?.trim().isNotEmpty == true;
+    item.source != localComicSource &&
+    item.source.trim().isNotEmpty &&
+    item.comicId?.trim().isNotEmpty == true;
 
 bool _activeVideo(Map<String, dynamic> row) =>
     const {'preparing', 'downloading', 'saving'}.contains(row['status']);
@@ -173,7 +179,7 @@ class DownloadTaskPage extends StatelessWidget {
             openingChapter = false;
           }
         },
-        openDetails: (_) => navigator.pop(),
+        openDetails: source == localComicSource ? null : (_) => navigator.pop(),
       ),
     );
   }
@@ -183,6 +189,29 @@ class DownloadTaskPage extends StatelessWidget {
     create: (_) => DowloadTaskBloc()..add(const DowloadTaskEvent.started()),
     child: _DownloadCenter(embedded: embedded, openSwipe: openSwipe),
   );
+}
+
+Future<void> _openDownloadedComicEditor(
+  BuildContext context,
+  String source,
+  String comicId,
+) async {
+  final record = _repository.findDownloadRecord(source, comicId);
+  if (record == null || record.deleted) {
+    showErrorToast(t.download.fileUnavailable);
+    return;
+  }
+  final saved = await Navigator.of(context, rootNavigator: true).push<bool>(
+    videoPageRoute<bool>(
+      settings: const RouteSettings(name: 'breeze.download.comic-edit'),
+      matchAutoRouteTransition: true,
+      builder: (_) =>
+          DownloadedComicEditPage(document: DownloadedComicEdit(record)),
+    ),
+  );
+  if (context.mounted && saved == true) {
+    showSuccessToast(_label(context, '漫画已更新', 'Comic updated'));
+  }
 }
 
 Future<void> _pushDownloadedComicChapter(
@@ -414,6 +443,7 @@ class _DownloadHeader extends StatelessWidget {
                       hostPresentation: true,
                       selectAfterDismissal: const {
                         'manage',
+                        'import-local-comic',
                         'download-settings',
                         collectionCoverSettingsAction,
                         'help',
@@ -421,6 +451,8 @@ class _DownloadHeader extends StatelessWidget {
                       options: {
                         if (inventoryReady && !working)
                           'manage': t.bookshelf.manage,
+                        if (!working)
+                          'import-local-comic': t.bookshelf.importComic,
                         'download-settings': t.download.settings,
                         collectionCoverSettingsAction:
                             collectionCoverSettingsLabel(context),
@@ -428,6 +460,10 @@ class _DownloadHeader extends StatelessWidget {
                       },
                       optionIcons: {
                         'manage': (icon: Icons.checklist, symbol: 'checklist'),
+                        'import-local-comic': (
+                          icon: Icons.file_open_outlined,
+                          symbol: 'folder.badge.plus',
+                        ),
                         'download-settings': (
                           icon: Icons.settings_outlined,
                           symbol: 'gearshape',
@@ -442,7 +478,7 @@ class _DownloadHeader extends StatelessWidget {
                         ),
                       },
                       groups: const [
-                        ['manage', 'download-settings'],
+                        ['manage', 'import-local-comic', 'download-settings'],
                         [collectionCoverSettingsAction],
                         ['help'],
                       ],
@@ -450,6 +486,8 @@ class _DownloadHeader extends StatelessWidget {
                         if (working || !context.mounted) return;
                         if (value == 'manage') {
                           onManage();
+                        } else if (value == 'import-local-comic') {
+                          unawaited(showLocalComicImport(context));
                         } else if (value == 'download-settings') {
                           unawaited(openDownloadSettings(context));
                         } else if (value == 'help') {
@@ -1421,6 +1459,7 @@ class _DownloadCenterState extends State<_DownloadCenter> {
   }
 
   String _sourceTitle(String source) {
+    if (source == localComicSource) return localComicSourceTitle(context);
     final name =
         PluginRegistryService.I
             .getCachedPluginInfo(source)?['name']
@@ -1602,6 +1641,20 @@ class _DownloadCenterState extends State<_DownloadCenter> {
               ),
             ),
       onExportComic: () => _exportComic(item),
+      onEditComic: item.resource == null
+          ? null
+          : () {
+              unawaited(
+                _navigateFrom(
+                  context,
+                  () => _openDownloadedComicEditor(
+                    context,
+                    item.source,
+                    item.comicId!,
+                  ),
+                ),
+              );
+            },
     );
   }
 
@@ -2924,6 +2977,7 @@ class _DownloadRow extends StatefulWidget {
     required this.onRemove,
     required this.onExportVideo,
     required this.onExportComic,
+    this.onEditComic,
     required this.onRetryVideo,
     required this.onOpenDetails,
     this.videoProgress,
@@ -2950,7 +3004,7 @@ class _DownloadRow extends StatefulWidget {
   final bool pinned;
   final VoidCallback? onTogglePin;
   final VoidCallback onOpen, onExportComic;
-  final VoidCallback? onManage;
+  final VoidCallback? onManage, onEditComic;
   final ValueChanged<Map<String, dynamic>?> onRemove;
   final ValueChanged<Map<String, dynamic>> onExportVideo, onRetryVideo;
   final ValueChanged<Map<String, dynamic>?> onOpenDetails;
@@ -3845,6 +3899,13 @@ class _DownloadRowState extends State<_DownloadRow> {
               run: prioritize,
             ),
           if (showActions) ...[
+            if (video == null && widget.onEditComic != null)
+              (
+                id: 'edit-comic',
+                label: _label(context, '编辑漫画', 'Edit comic'),
+                icon: Icons.edit_outlined,
+                run: widget.onEditComic!,
+              ),
             if (canExport)
               (
                 id: 'export',
@@ -4239,6 +4300,8 @@ class _DownloadChaptersPageState extends State<_DownloadChaptersPage> {
   }
 
   String _sourceTitle() {
+    if (widget.initial.source == localComicSource)
+      return localComicSourceTitle(context);
     final name =
         PluginRegistryService.I
             .getCachedPluginInfo(widget.initial.source)?['name']
@@ -5003,8 +5066,27 @@ class _DownloadChaptersPageState extends State<_DownloadChaptersPage> {
                 ? const SourceBackButton()
                 : const BackButton(),
           ),
-          title: Text(widget.initial.title),
+          title: Text(_resource?.title ?? widget.initial.title),
           actions: [
+            if (_resource case final resource? when !_selection.active)
+              SourceChromeIconButton(
+                key: const ValueKey('download-edit-comic'),
+                tooltip: _label(context, '编辑漫画', 'Edit comic'),
+                icon: Icons.edit_outlined,
+                symbol: 'pencil',
+                onPressed: _workingOnChapters
+                    ? null
+                    : () {
+                        _openChapterSwipe.value = null;
+                        unawaited(
+                          _openDownloadedComicEditor(
+                            context,
+                            resource.source,
+                            resource.comicId,
+                          ),
+                        );
+                      },
+              ),
             TextButton(
               key: const ValueKey('download-episodes-manage'),
               onPressed: _removingChapters
