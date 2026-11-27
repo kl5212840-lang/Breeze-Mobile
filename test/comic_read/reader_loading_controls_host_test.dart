@@ -154,6 +154,12 @@ void main() {
   testWidgets(
     'reader settings and navigation survive initial load and failure',
     (tester) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      const windowManager = MethodChannel('window_manager');
+      messenger.setMockMethodCallHandler(windowManager, (_) async => false);
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(windowManager, null),
+      );
       final global = GlobalSettingCubit();
       final preference = ComicReadPreferenceCubit();
       final stringSelect = StringSelectCubit();
@@ -206,8 +212,15 @@ void main() {
       );
       expect(find.byType(SliderWidget), findsNothing);
 
-      await tester.pumpAndSettle();
-      expect(find.byType(ComicErrorWidget), findsOneWidget);
+      final error = find.byType(ComicErrorWidget);
+      final deadline = DateTime.now().add(const Duration(seconds: 3));
+      while (error.evaluate().isEmpty && DateTime.now().isBefore(deadline)) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(error, findsOneWidget);
       expect(settings, findsOneWidget);
       expect(find.byType(SliderWidget), findsNothing);
       await tester.tap(find.byTooltip(t.reader.settings));

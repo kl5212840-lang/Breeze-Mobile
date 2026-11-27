@@ -372,14 +372,26 @@ void main() {
       ),
       findsOneWidget,
     );
+    Future<void> waitForDownloadLaunch(int count) async {
+      final deadline = DateTime.now().add(const Duration(seconds: 3));
+      while (launches.length < count && DateTime.now().isBefore(deadline)) {
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+      }
+      expect(launches, hasLength(count));
+      await tester.pumpAndSettle();
+    }
+
     await tester.tap(resume);
-    await tester.pumpAndSettle();
+    await waitForDownloadLaunch(3);
     expect(launches.last.type, ComicEntryType.download);
     expect(launches.last.chapterId, 'episode-1');
     await router.maybePop();
     await tester.pumpAndSettle();
     await tester.tap(find.text('Saved episode').last);
-    await tester.pumpAndSettle();
+    await waitForDownloadLaunch(4);
     expect(launches.map((args) => args.type), [
       ComicEntryType.normal,
       ComicEntryType.normal,
