@@ -740,7 +740,7 @@
     "confirmRemoveComicTitle": "从文件夹移除",
     "confirmRemoveComicContent": "确定要从当前文件夹移除《$title》吗？",
     "importComicZipOnly": "开始导入漫画（仅支持 zip）",
-    "importStarted": "开始导入漫画（仅支持 zip）",
+    "importStarted": "正在导入漫画…",
     "importCompleted": "导入完成：$title",
     "comicExists": "漫画已存在",
     "confirmOverwriteImport": "《$title》已经存在于下载列表中，是否覆盖导入？",

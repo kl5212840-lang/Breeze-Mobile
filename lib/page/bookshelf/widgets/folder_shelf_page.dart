@@ -1772,7 +1772,7 @@ Future<void> _importComic(BuildContext context) async {
     if (importRoot == null || importRoot.trim().isEmpty) return;
 
     if (!context.mounted) return;
-    showSuccessToast(t.bookshelf.importStarted);
+    showInfoToast(t.bookshelf.importStarted);
 
     final result = await importComicFromZip(
       importRoot,

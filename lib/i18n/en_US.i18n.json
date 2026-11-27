@@ -739,7 +739,7 @@
     "confirmDeleteFolderContent": "Delete this folder? Contents will be deleted recursively.",
     "confirmRemoveComicTitle": "Remove from folder",
     "confirmRemoveComicContent": "Remove \"$title\" from current folder?",
-    "importStarted": "Importing comics (zip only)",
+    "importStarted": "Importing comics…",
     "importCompleted": "Import completed: $title",
     "comicExists": "Comic already exists",
     "confirmOverwriteImport": "$title already exists in download list. Overwrite?",

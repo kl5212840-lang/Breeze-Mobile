@@ -1,15 +1,19 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:zephyr/i18n/strings.g.dart';
+import 'package:zephyr/page/bookshelf/method/import_comic.dart'
+    show ComicImportResult;
 import 'package:zephyr/page/bookshelf/method/local_comic_import.dart';
 import 'package:zephyr/widgets/toast.dart';
 
 const _folderPicker = MethodChannel('breeze.local_comic.folder');
 
 Future<void> showLocalComicImport(BuildContext context) async {
+  const choicePadding = EdgeInsets.symmetric(horizontal: 24, vertical: 16);
   final asDirectory = await showDialog<bool>(
     context: context,
     builder: (context) => SimpleDialog(
@@ -17,15 +21,18 @@ Future<void> showLocalComicImport(BuildContext context) async {
       children: [
         SimpleDialogOption(
           key: const ValueKey('local-comic.pick-folder'),
+          padding: choicePadding,
           onPressed: () => Navigator.pop(context, true),
           child: Text(t.localComics.imageFolder),
         ),
         SimpleDialogOption(
           key: const ValueKey('local-comic.pick-archive'),
+          padding: choicePadding,
           onPressed: () => Navigator.pop(context, false),
           child: Text(t.localComics.comicArchive),
         ),
         SimpleDialogOption(
+          padding: choicePadding,
           onPressed: () => Navigator.pop(context),
           child: Text(t.common.cancel),
         ),
@@ -58,8 +65,7 @@ Future<void> showLocalComicImport(BuildContext context) async {
       ))?.path;
     }
     if (path == null || !context.mounted) return;
-    showInfoToast(t.bookshelf.importStarted);
-    final result = await importLocalComic(path, directory: asDirectory);
+    final result = await _importWithProgress(context, path, asDirectory);
     if (context.mounted) {
       showSuccessToast(t.bookshelf.importCompleted(title: result.title));
     }
@@ -89,6 +95,48 @@ Future<void> showLocalComicImport(BuildContext context) async {
       } on PlatformException {
         // File publication has already completed or rolled back.
       }
+    }
+  }
+}
+
+Future<ComicImportResult> _importWithProgress(
+  BuildContext context,
+  String path,
+  bool asDirectory,
+) async {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  DialogRoute<void>? progress;
+  final timer = Timer(const Duration(milliseconds: 400), () {
+    if (!context.mounted || !navigator.mounted) return;
+    final route = DialogRoute<void>(
+      context: context,
+      themes: InheritedTheme.capture(from: context, to: navigator.context),
+      barrierDismissible: false,
+      builder: (context) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          content: Row(
+            children: [
+              const SizedBox.square(
+                dimension: 24,
+                child: CircularProgressIndicator(strokeWidth: 2.5),
+              ),
+              const SizedBox(width: 16),
+              Flexible(child: Text(t.bookshelf.importStarted)),
+            ],
+          ),
+        ),
+      ),
+    );
+    progress = route;
+    unawaited(navigator.push(route));
+  });
+  try {
+    return await importLocalComic(path, directory: asDirectory);
+  } finally {
+    timer.cancel();
+    if (progress case final route? when navigator.mounted && route.isActive) {
+      navigator.removeRoute(route);
     }
   }
 }

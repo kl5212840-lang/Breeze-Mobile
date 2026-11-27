@@ -837,7 +837,7 @@ class _Translations$bookshelf$en_US extends Translations$bookshelf$zh_CN {
 	@override String get confirmDeleteFolderContent => 'Delete this folder? Contents will be deleted recursively.';
 	@override String get confirmRemoveComicTitle => 'Remove from folder';
 	@override String confirmRemoveComicContent({required Object title}) => 'Remove "${title}" from current folder?';
-	@override String get importStarted => 'Importing comics (zip only)';
+	@override String get importStarted => 'Importing comics…';
 	@override String importCompleted({required Object title}) => 'Import completed: ${title}';
 	@override String get comicExists => 'Comic already exists';
 	@override String confirmOverwriteImport({required Object title}) => '${title} already exists in download list. Overwrite?';
@@ -4853,7 +4853,7 @@ extension on TranslationsEnUs {
 			'bookshelf.confirmDeleteFolderContent' => 'Delete this folder? Contents will be deleted recursively.',
 			'bookshelf.confirmRemoveComicTitle' => 'Remove from folder',
 			'bookshelf.confirmRemoveComicContent' => ({required Object title}) => 'Remove "${title}" from current folder?',
-			'bookshelf.importStarted' => 'Importing comics (zip only)',
+			'bookshelf.importStarted' => 'Importing comics…',
 			'bookshelf.importCompleted' => ({required Object title}) => 'Import completed: ${title}',
 			'bookshelf.comicExists' => 'Comic already exists',
 			'bookshelf.confirmOverwriteImport' => ({required Object title}) => '${title} already exists in download list. Overwrite?',

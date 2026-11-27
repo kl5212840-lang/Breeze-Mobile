@@ -2150,8 +2150,8 @@ class Translations$bookshelf$zh_CN {
 	/// zh-CN: '开始导入漫画（仅支持 zip）'
 	String get importComicZipOnly => '开始导入漫画（仅支持 zip）';
 
-	/// zh-CN: '开始导入漫画（仅支持 zip）'
-	String get importStarted => '开始导入漫画（仅支持 zip）';
+	/// zh-CN: '正在导入漫画…'
+	String get importStarted => '正在导入漫画…';
 
 	/// zh-CN: '导入完成：$title'
 	String importCompleted({required Object title}) => '导入完成：${title}';
@@ -11664,7 +11664,7 @@ extension on Translations {
 			'bookshelf.confirmRemoveComicTitle' => '从文件夹移除',
 			'bookshelf.confirmRemoveComicContent' => ({required Object title}) => '确定要从当前文件夹移除《${title}》吗？',
 			'bookshelf.importComicZipOnly' => '开始导入漫画（仅支持 zip）',
-			'bookshelf.importStarted' => '开始导入漫画（仅支持 zip）',
+			'bookshelf.importStarted' => '正在导入漫画…',
 			'bookshelf.importCompleted' => ({required Object title}) => '导入完成：${title}',
 			'bookshelf.comicExists' => '漫画已存在',
 			'bookshelf.confirmOverwriteImport' => ({required Object title}) => '《${title}》已经存在于下载列表中，是否覆盖导入？',
