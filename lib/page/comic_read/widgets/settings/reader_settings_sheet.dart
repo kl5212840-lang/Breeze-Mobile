@@ -343,7 +343,9 @@ extension EffectiveReadSettingX on BuildContext {
   /// 设置 UI 一律读这个，保证“显示什么就改什么”；渲染层继续用
   /// [ComicReadPreferenceContextX.watchEffectiveReadSetting]。
   ReadSettingState watchTargetReadSetting() {
-    if (isEditingPerComic) return watchEffectiveReadSetting();
+    if (isEditingPerComic) {
+      return watchEffectiveReadSetting(applyViewport: false);
+    }
     return watch<GlobalSettingCubit>().state.readSetting;
   }
 

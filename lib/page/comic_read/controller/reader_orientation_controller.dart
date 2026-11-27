@@ -23,7 +23,7 @@ class ReaderOrientationController {
     return !isTabletWithOutContext();
   }
 
-  Future<void> setLandscape(bool enabled) async {
+  Future<void> setLandscape(bool enabled, {bool allowRotation = false}) async {
     if (!_isActive || !_isSupportedPhone) {
       return;
     }
@@ -33,6 +33,8 @@ class ReaderOrientationController {
             DeviceOrientation.landscapeLeft,
             DeviceOrientation.landscapeRight,
           ]
+        : allowRotation
+        ? DeviceOrientation.values
         : const [DeviceOrientation.portraitUp, DeviceOrientation.portraitDown];
     final previousRequest = _pendingRequest;
     final request = _applyAfter(previousRequest, orientations);

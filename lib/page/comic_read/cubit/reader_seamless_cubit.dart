@@ -621,6 +621,40 @@ class ReaderSeamlessCubit extends Cubit<ReaderSeamlessState> {
     return (primary, second == null ? null : entries[second]);
   }
 
+  int? resolveViewportSlot({
+    required String? chapterId,
+    required int? page,
+    required int? transitionOrder,
+    required ReadSettingState readSetting,
+  }) {
+    final entries = isColumnReadMode(readSetting.readMode)
+        ? buildColumnEntries(readSetting)
+        : buildRowEntries(readSetting);
+    bool matches(ReadModeEntry entry) {
+      return entry.type == ReadModeEntryType.transition
+          ? transitionOrder != null && entry.chapterOrder == transitionOrder
+          : chapterId != null &&
+                page != null &&
+                entry.chapterId == chapterId &&
+                entry.chapterPageIndex == page - 1;
+    }
+
+    int? target;
+    forEachReadModeSlot(
+      entries: entries,
+      enableDoublePage: readSetting.doublePageMode,
+      insertLeadingBlank: _insertLeadingBlank(readSetting),
+      onSlot: (slot, primary, secondary) {
+        if (target == null &&
+            (matches(entries[primary]) ||
+                (secondary != null && matches(entries[secondary])))) {
+          target = slot;
+        }
+      },
+    );
+    return target;
+  }
+
   int resolveEntryDefaultGlobalSlot(ReadSettingState readSetting) =>
       resolveHistoryGlobalSlot(0, readSetting);
 

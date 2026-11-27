@@ -31,6 +31,7 @@ import 'package:zephyr/page/comic_read/widgets/modes/read_mode_utils.dart';
 import 'package:zephyr/page/comic_read/widgets/image/read_image_widget.dart';
 import 'package:zephyr/platform/eink/eink_refresh.dart';
 import 'package:zephyr/util/context/context_extensions.dart';
+import 'package:zephyr/util/debouncer.dart' show isTablet;
 import 'package:zephyr/type/enum.dart';
 
 // 自动阅读相关：计时器、暂停/继续、悬浮按钮。
@@ -82,6 +83,11 @@ class ComicReadPage extends StatelessWidget {
       SourceExperienceBoundary(source: from, builder: _buildSourcePage);
 
   Widget _buildSourcePage(BuildContext context) {
+    final mobilePhone =
+        !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS) &&
+        !isTablet(context);
     return MultiBlocProvider(
       providers: [
         BlocProvider(
@@ -113,18 +119,21 @@ class ComicReadPage extends StatelessWidget {
           ),
         ),
       ],
-      child: _ComicReadPage(
-        comicId: comicId,
-        order: order,
-        chapterId: chapterId,
-        requestId: requestId,
-        storageChapterId: storageChapterId,
-        logicalKey: logicalKey,
-        chapterExtern: chapterExtern,
-        epsNumber: epsNumber,
-        from: from,
-        type: type,
-        comicInfo: comicInfo,
+      child: ReaderLayoutScope(
+        orientation: mobilePhone ? MediaQuery.orientationOf(context) : null,
+        child: _ComicReadPage(
+          comicId: comicId,
+          order: order,
+          chapterId: chapterId,
+          requestId: requestId,
+          storageChapterId: storageChapterId,
+          logicalKey: logicalKey,
+          chapterExtern: chapterExtern,
+          epsNumber: epsNumber,
+          from: from,
+          type: type,
+          comicInfo: comicInfo,
+        ),
       ),
     );
   }
@@ -196,6 +205,10 @@ class _ComicReadPageState extends State<_ComicReadPage>
   StreamSubscription<dynamic>? _perComicVolumeKeySubscription;
   StreamSubscription<ReaderState>? _einkRefreshSubscription;
   StreamSubscription<void>? _readerRecoverySubscription;
+  ReadSettingState? _displayedLayout;
+  ({int slot, String chapterId, int page})? _layoutPageAnchor;
+  int _layoutRevision = 0;
+  bool _changingLayout = false;
   bool _readerRegionActive = false;
   int _einkLastSlot = -1;
   int _einkTurnCount = 0;
@@ -242,11 +255,6 @@ class _ComicReadPageState extends State<_ComicReadPage>
 
     WidgetsBinding.instance.addObserver(this);
     _lifecycleController.init();
-    unawaited(
-      _orientationController.setLandscape(
-        context.read<GlobalSettingCubit>().state.readSetting.landscapeReader,
-      ),
-    );
     _initJumpChapter(context.read<ReaderCubit>().state.isMenuVisible);
   }
 
@@ -289,11 +297,24 @@ class _ComicReadPageState extends State<_ComicReadPage>
   }
 
   void _setReaderLandscape(bool enabled) {
-    unawaited(_orientationController.setLandscape(enabled));
+    unawaited(
+      _orientationController.setLandscape(
+        enabled,
+        allowRotation: context
+            .readEffectiveReadSetting()
+            .autoDoublePageInLandscape,
+      ),
+    );
   }
 
   @override
-  Widget build(BuildContext context) => ImageRecoveryRegion(
+  Widget build(BuildContext context) {
+    final setting = context.watchEffectiveReadSetting();
+    _updateReaderLayout(setting);
+    return _buildReader(context);
+  }
+
+  Widget _buildReader(BuildContext context) => ImageRecoveryRegion(
     onActiveChanged: _setRecoveryActive,
     child: Scaffold(
       body: BlocListener<ReaderSeamlessCubit, ReaderSeamlessState>(

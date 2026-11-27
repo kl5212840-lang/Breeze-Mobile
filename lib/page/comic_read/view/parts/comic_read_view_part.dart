@@ -140,7 +140,6 @@ extension _ComicReadViewPart on _ComicReadPageState {
       from: widget.from,
       jumpChapter: _jumpChapter,
       readerContext: context,
-      onLandscapeChanged: _setReaderLandscape,
       canChangePage: () => mounted && _hasReadyReaderPages,
     );
   }

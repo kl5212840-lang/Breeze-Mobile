@@ -61,6 +61,11 @@ void main() {
           'order': 1,
           'images': [
             {'path': fileName, 'url': 'https://unused.invalid/page.png'},
+            for (var page = 2; page <= 5; page++)
+              {
+                'path': 'page-$page.png',
+                'url': 'https://unused.invalid/page-$page.png',
+              },
           ],
         },
       ]);
@@ -81,7 +86,18 @@ void main() {
       final picture = recorder.endRecording();
       final image = await picture.toImage(originalWidth, originalHeight);
       final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-      await file.writeAsBytes(bytes!.buffer.asUint8List());
+      final png = bytes!.buffer.asUint8List();
+      await file.writeAsBytes(png);
+      for (var page = 2; page <= 5; page++) {
+        final pagePath = await DownloadAssetStore(
+          from: source,
+          cartoonId: comicId,
+          chapterId: chapterId,
+          path: 'page-$page.png',
+          pictureType: PictureType.page,
+        ).canonicalDownloadPath();
+        await File(pagePath).writeAsBytes(png);
+      }
       image.dispose();
       picture.dispose();
       return path;
@@ -221,6 +237,56 @@ void main() {
 
       tester.view.physicalSize = const Size(844 * 3, 390 * 3);
       await waitForFrame(width: originalWidth); // Wider than the source at 3×.
+
+      // Exercise an actual RTL reader with a leading blank. The last physical
+      // page is the second member of its landscape spread.
+      tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+      global.updateReadSetting(
+        (setting) => setting.copyWith(
+          readMode: 2,
+          doublePageLeadingBlank: true,
+          autoDoublePageInLandscape: true,
+        ),
+      );
+      await tester.pump();
+      final pagerFinder = find.byType(PageView);
+      final pager = tester.widget<PageView>(pagerFinder).controller!;
+      final reader = tester.element(pagerFinder).read<ReaderCubit>();
+      expect(tester.widget<PageView>(pagerFinder).reverse, isTrue);
+      expect(reader.state.totalSlots, 5);
+      pager.jumpToPage(4);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(reader.state.currentSlot, 4);
+
+      Future<void> rotate(Size size) async {
+        tester.view.physicalSize = size;
+        for (var frame = 0; frame < 6; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+        }
+      }
+
+      await rotate(const Size(844 * 3, 390 * 3));
+      expect(reader.state.totalSlots, 3);
+      expect(pager.page, 2);
+      expect(global.state.readSetting.doublePageMode, isFalse);
+
+      await rotate(const Size(390 * 3, 844 * 3));
+      expect(reader.state.totalSlots, 5);
+      expect(pager.page, 4);
+
+      // A per-comic override stays authoritative across orientation changes.
+      await preference.updateField(
+        global.state.readSetting,
+        (setting) => setting.copyWith(doublePageMode: true),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(reader.state.totalSlots, 3);
+      await rotate(const Size(844 * 3, 390 * 3));
+      expect(reader.state.totalSlots, 3);
+      expect(pager.page, 2);
       expect(release.isCompleted, isFalse);
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
@@ -228,7 +294,7 @@ void main() {
       await pending;
       await tester.pump(const Duration(milliseconds: 300));
     }
-  });
+  }, variant: TargetPlatformVariant({TargetPlatform.android}));
 
   testWidgets('header fallback, bad image recovery and an ultra-wide scan', (
     tester,

@@ -63,6 +63,11 @@ class _ReadModeSection extends StatelessWidget {
     final effective = context.watchTargetReadSetting();
     final readMode = effective.readMode;
     final showDeviceOptions = isMobilePlatform && !context.isEditingPerComic;
+    final autoDoublePage =
+        showDeviceOptions && effective.autoDoublePageInLandscape;
+    final canUseDoublePage =
+        effective.doublePageMode ||
+        (isMobilePlatform && effective.autoDoublePageInLandscape);
 
     Future<void> selectReadMode(int mode) async {
       HapticFeedback.selectionClick();
@@ -75,9 +80,9 @@ class _ReadModeSection extends StatelessWidget {
     return _SettingsSection(
       title: t.reader.readingMode,
       details: {
-        if (effective.doublePageMode && effective.readMode != 0)
+        if (canUseDoublePage && effective.readMode != 0)
           t.reader.doublePageSeamless: t.reader.doublePageSeamlessSubtitle,
-        if (effective.doublePageMode)
+        if (canUseDoublePage)
           t.reader.doublePageLeadingBlank:
               t.reader.doublePageLeadingBlankSubtitle,
       },
@@ -122,18 +127,18 @@ class _ReadModeSection extends StatelessWidget {
             ),
           ],
         ),
-        _SettingsSwitchTile(
-          title: t.reader.doublePage,
-          value: effective.doublePageMode,
-          onChanged: (value) {
-            HapticFeedback.selectionClick();
-            context.updateEffectiveReadSetting(
-              (current) => current.copyWith(doublePageMode: value),
-            );
-            changePageIndex(0);
-          },
-        ),
-        if (effective.doublePageMode && effective.readMode != 0)
+        if (!autoDoublePage)
+          _SettingsSwitchTile(
+            title: t.reader.doublePage,
+            value: effective.doublePageMode,
+            onChanged: (value) {
+              HapticFeedback.selectionClick();
+              context.updateEffectiveReadSetting(
+                (current) => current.copyWith(doublePageMode: value),
+              );
+            },
+          ),
+        if (canUseDoublePage && effective.readMode != 0)
           _SettingsSwitchTile(
             title: t.reader.doublePageSeamless,
             value: effective.doublePageSeamless,
@@ -145,7 +150,7 @@ class _ReadModeSection extends StatelessWidget {
               changePageIndex(0);
             },
           ),
-        if (effective.doublePageMode)
+        if (canUseDoublePage)
           _SettingsSwitchTile(
             title: t.reader.doublePageLeadingBlank,
             value: effective.doublePageLeadingBlank,
@@ -154,7 +159,6 @@ class _ReadModeSection extends StatelessWidget {
               context.updateEffectiveReadSetting(
                 (current) => current.copyWith(doublePageLeadingBlank: value),
               );
-              changePageIndex(0);
             },
           ),
         if (showDeviceOptions)
@@ -168,6 +172,15 @@ class _ReadModeSection extends StatelessWidget {
               );
               onLandscapeChanged?.call(value);
             },
+          ),
+        if (showDeviceOptions)
+          _SettingsSwitchTile(
+            title: t.reader.autoDoublePage,
+            subtitle: t.reader.autoDoublePageSubtitle,
+            value: effective.autoDoublePageInLandscape,
+            onChanged: (value) => globalSettingCubit.updateReadSetting(
+              (current) => current.copyWith(autoDoublePageInLandscape: value),
+            ),
           ),
         if (showDeviceOptions && readMode == 0)
           _SettingsSwitchTile(

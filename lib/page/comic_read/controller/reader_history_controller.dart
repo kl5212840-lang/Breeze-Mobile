@@ -27,6 +27,7 @@ class ReaderHistoryController {
     required this.isDownloadEntry,
     required this.jumpToGlobalSlot,
     this.getEntryPageCount,
+    this.onRestoredPage,
     this.getEntryChapterKeys,
     ReaderHistoryService? historyService,
   }) : _service = historyService ?? ReaderHistoryService.instance;
@@ -41,6 +42,7 @@ class ReaderHistoryController {
   final bool Function() isHistoryEntry;
   final bool Function() isDownloadEntry;
   final int Function()? getEntryPageCount;
+  final void Function(int page, int slot)? onRestoredPage;
   final Iterable<String> Function()? getEntryChapterKeys;
   final Future<void> Function(int target) jumpToGlobalSlot;
 
@@ -157,6 +159,9 @@ class ReaderHistoryController {
         target = target.clamp(0, totalSlots - 1);
         if (entryPage > 1 || target != 0) {
           await jumpToGlobalSlot(target);
+        }
+        if (entryPage > 1 && _ownsSession) {
+          onRestoredPage?.call(entryPage - 1, target);
         }
         _allowSaving();
       } catch (error, stackTrace) {
