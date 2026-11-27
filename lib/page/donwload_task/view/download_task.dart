@@ -166,6 +166,8 @@ class DownloadTaskPage extends StatelessWidget {
               key,
               router: router,
               stringSelectCubit: stringSelectCubit,
+              isCurrent: () =>
+                  origin.mounted && ModalRoute.isCurrentOf(origin) == true,
             );
           } finally {
             openingChapter = false;
@@ -188,14 +190,16 @@ Future<void> _pushDownloadedComicChapter(
   String chapterKey, {
   required StackRouter router,
   required StringSelectCubit stringSelectCubit,
+  required bool Function() isCurrent,
 }) async {
   if (item.comicId == null) return;
-  final route = DownloadChapterReader.findRoute(
+  final route = await DownloadChapterReader.findRouteAsync(
     source: item.source,
     comicId: item.comicId!,
     chapterKey: chapterKey,
     stringSelectCubit: stringSelectCubit,
   );
+  if (!isCurrent()) return;
   if (route == null) {
     showErrorToast(t.download.fileUnavailable);
     return;
@@ -1832,6 +1836,7 @@ class _DownloadCenterState extends State<_DownloadCenter> {
       chapterKey,
       router: context.router.root,
       stringSelectCubit: _readerSelection,
+      isCurrent: () => origin.mounted && ModalRoute.isCurrentOf(origin) == true,
     ),
   );
 

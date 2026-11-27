@@ -41,7 +41,18 @@ DownloadChapter? findLocalDownloadChapterByKey(
 ) {
   final key = chapterKey.trim();
   if (key.isEmpty || download.deleted) return null;
-  final chapters = resolveDownloadChapters(download);
+  return _matchLocalDownloadChapter(
+    download,
+    resolveDownloadChapters(download),
+    key,
+  );
+}
+
+DownloadChapter? _matchLocalDownloadChapter(
+  UnifiedComicDownload download,
+  List<DownloadChapter> chapters,
+  String key,
+) {
   DownloadChapter? unique(Iterable<DownloadChapter> values) {
     final matches = values.toList();
     return matches.length == 1 ? matches.single : null;
@@ -87,20 +98,8 @@ Iterable<String> localDownloadChapterHistoryKeys(
   yield* aliases;
 }
 
-void _logLocalInfo(
-  int epsId,
-  DownloadChapter chapter,
-  List<DownloadImage> images,
-) {
-  logger.d(
-    'getPluginInfoFromLocal: epsId=$epsId, '
-    'chapter.id=${chapter.id}, order=${chapter.order}, '
-    'requestId=${chapter.effectiveRequestId}, '
-    'storageId=${chapter.effectiveStorageId}, '
-    'imageCount=${images.length}, '
-    'firstPath=${images.isNotEmpty ? images.first.path : ''}',
-  );
-}
+typedef _LocalChapterRequest = ({String key, int order, String chapterKey});
+typedef _LocalChapterResult = ({NormalComicEpInfo? chapter, String? error});
 
 Future<NormalComicEpInfo> getPluginInfoFromLocal(
   String pluginId,
@@ -108,33 +107,48 @@ Future<NormalComicEpInfo> getPluginInfoFromLocal(
   int epsId, {
   String? chapterKey,
 }) async {
-  final resolvedPluginId = pluginId.trim();
-  if (resolvedPluginId.isEmpty) {
-    throw StateError('pluginId 不能为空');
-  }
+  final source = pluginId.trim();
+  if (source.isEmpty) throw StateError('pluginId 不能为空');
 
-  final download = _readDownload(resolvedPluginId, comicId);
-  if (download == null) {
-    throw StateError('本地下载信息不存在: $resolvedPluginId:$comicId');
-  }
-  final chapters = resolveDownloadChapters(download);
-  if (chapters.isEmpty) throw StateError('本地下载没有章节数据');
-  const matcher = DownloadChapterMatcher();
-  final key = chapterKey?.trim() ?? '';
-  final chapter = key.isEmpty
-      ? matcher.findByOrder(chapters, epsId) ??
-            matcher.find(chapters, epsId.toString()) ??
-            chapters.first
-      : findLocalDownloadChapterByKey(download, key);
-  if (chapter == null || chapter.images.isEmpty) {
-    throw StateError('本地下载章节不存在');
-  }
-  return _localReaderChapter(epsId, chapter);
+  final result = await objectbox.store.runAsync(_readLocalChapter, (
+    key: '$source:$comicId',
+    order: epsId,
+    chapterKey: chapterKey?.trim() ?? '',
+  ));
+  if (result.chapter == null) throw StateError(result.error!);
+  return result.chapter!;
 }
 
-UnifiedComicDownload? _readDownload(String source, String comicId) {
-  final query = objectbox.unifiedDownloadBox
-      .query(UnifiedComicDownload_.uniqueKey.equals('$source:$comicId'))
+_LocalChapterResult _readLocalChapter(
+  Store store,
+  _LocalChapterRequest request,
+) {
+  final download = _readDownload(store, request.key);
+  if (download == null) {
+    return (chapter: null, error: '本地下载信息不存在: ${request.key}');
+  }
+
+  final chapters = resolveDownloadChapters(download);
+  if (chapters.isEmpty) {
+    return (chapter: null, error: '本地下载没有章节数据: ${request.key}');
+  }
+
+  const matcher = DownloadChapterMatcher();
+  final chapter = request.chapterKey.isEmpty
+      ? matcher.findByOrder(chapters, request.order) ??
+            matcher.find(chapters, request.order.toString()) ??
+            chapters.first
+      : _matchLocalDownloadChapter(download, chapters, request.chapterKey);
+  if (chapter == null || chapter.images.isEmpty) {
+    return (chapter: null, error: '本地下载章节不存在');
+  }
+  return (chapter: _localReaderChapter(chapter), error: null);
+}
+
+UnifiedComicDownload? _readDownload(Store store, String key) {
+  final query = store
+      .box<UnifiedComicDownload>()
+      .query(UnifiedComicDownload_.uniqueKey.equals(key))
       .build();
   final UnifiedComicDownload? download;
   try {
@@ -145,7 +159,39 @@ UnifiedComicDownload? _readDownload(String source, String comicId) {
   return download == null || download.deleted ? null : download;
 }
 
-NormalComicEpInfo _localReaderChapter(int epsId, DownloadChapter chapter) {
+typedef DownloadedChapterLaunch = ({
+  UnifiedComicDownload record,
+  DownloadChapter chapter,
+  int chapterCount,
+});
+
+Future<DownloadedChapterLaunch?> readDownloadedChapterLaunch(
+  String downloadKey,
+  String chapterKey,
+) => objectbox.store.runAsync(_readDownloadedChapterLaunch, (
+  downloadKey,
+  chapterKey.trim(),
+));
+
+DownloadedChapterLaunch? _readDownloadedChapterLaunch(
+  Store store,
+  (String, String) request,
+) {
+  final (downloadKey, chapterKey) = request;
+  if (chapterKey.isEmpty) return null;
+  final record = _readDownload(store, downloadKey);
+  if (record == null) return null;
+  final chapters = resolveDownloadChapters(record);
+  final chapter = _matchLocalDownloadChapter(record, chapters, chapterKey);
+  if (chapter == null || chapter.images.isEmpty) return null;
+  return (
+    record: record,
+    chapter: chapter,
+    chapterCount: chapters.where((chapter) => chapter.images.isNotEmpty).length,
+  );
+}
+
+NormalComicEpInfo _localReaderChapter(DownloadChapter chapter) {
   final orderedDocs = chapter.images
       .map(
         (image) => Doc(
@@ -160,8 +206,6 @@ NormalComicEpInfo _localReaderChapter(int epsId, DownloadChapter chapter) {
         ),
       )
       .toList();
-
-  _logLocalInfo(epsId, chapter, chapter.images);
 
   return NormalComicEpInfo(
     length: orderedDocs.length,
