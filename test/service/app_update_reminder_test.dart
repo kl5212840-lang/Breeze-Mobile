@@ -68,6 +68,45 @@ void main() {
   );
 
   test(
+    'one-week pause suppresses reminders but keeps checking for updates',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await AppUpdateReminderPreferences.load();
+      final now = DateTime.utc(2026, 11, 28);
+      final version = AppUpdateVersion.parse('v3.0.40')!;
+      final next = AppUpdateVersion.parse('v3.0.41')!;
+      await prefs.markNotified(version, now: now);
+      expect(await prefs.snooze(now), isTrue);
+
+      final reopened = await AppUpdateReminderPreferences.load();
+      expect(await reopened.beginAutomaticCheck(now), isTrue);
+      expect(reopened.canNotify(version, now: now), isFalse);
+      expect(reopened.canNotify(next, now: now), isFalse);
+      final expiry = now.add(AppUpdateReminderPreferences.snoozeDuration);
+      expect(reopened.canNotify(version, now: expiry), isTrue);
+      await reopened.markNotified(version, now: expiry);
+      expect(reopened.canNotify(version, now: expiry), isFalse);
+    },
+  );
+
+  test('marking a changelog seen clears only the known update', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await AppUpdateReminderPreferences.load();
+    final installed = AppUpdateVersion.parse('v3.0.39')!;
+    final next = AppUpdateVersion.parse('v3.0.40')!;
+    final newer = AppUpdateVersion.parse('v3.0.41')!;
+    await prefs.recordAvailable(next);
+    expect(prefs.hasUnreadUpdate(installed), isTrue);
+    expect(prefs.hasUnreadUpdate(next), isFalse);
+    await prefs.markChangelogSeen();
+    expect(prefs.hasUnreadUpdate(installed), isFalse);
+    await prefs.recordAvailable(newer);
+    await prefs.recordAvailable(next);
+    expect(prefs.hasUnreadUpdate(next), isTrue);
+    expect(prefs.hasUnreadUpdate(newer), isFalse);
+  });
+
+  test(
     'accepts canonical upstream alias and enforces release and APK paths',
     () {
       const repo = 'deretame/Breeze';

@@ -43,6 +43,7 @@ class SourceSearchDetailList extends StatelessWidget {
     this.entryBuilder,
     this.pageBreaks = const {},
     this.itemsSliverKey,
+    this.onEntryLongPress,
   });
 
   final Widget Function(UnifiedComicListItem, Widget)? entryBuilder;
@@ -61,6 +62,7 @@ class SourceSearchDetailList extends StatelessWidget {
   final bool shrinkWrap;
   final bool collectionLayout, quietPaging;
   final VoidCallback? onReturned;
+  final ValueChanged<UnifiedComicListItem>? onEntryLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -78,6 +80,9 @@ class SourceSearchDetailList extends StatelessWidget {
               entry: entry,
               collectionLayout: collectionLayout,
               onReturned: onReturned,
+              onLongPress: onEntryLongPress == null
+                  ? null
+                  : () => onEntryLongPress!(entry),
               showMetadata: entryBuilder == null,
             );
             final inset = collectionLayout
@@ -148,6 +153,7 @@ class SourceSearchDetailTile extends StatelessWidget {
     this.showMetadata = true,
     this.horizontalInset,
     this.onReturned,
+    this.onLongPress,
   });
 
   final UnifiedComicListItem entry;
@@ -158,7 +164,7 @@ class SourceSearchDetailTile extends StatelessWidget {
   final bool collectionLayout;
   final bool showMetadata;
   final double? horizontalInset;
-  final VoidCallback? onReturned;
+  final VoidCallback? onReturned, onLongPress;
 
   void _returned(BuildContext context) {
     if (context.mounted && ModalRoute.of(context)?.isActive == true) {
@@ -200,6 +206,7 @@ class SourceSearchDetailTile extends StatelessWidget {
 
     return InkWell(
       key: ValueKey('detail-${entry.id}'),
+      onLongPress: onLongPress,
       onTap: () async {
         await context.pushRoute(
           ComicInfoRoute(comicId: entry.id, type: type, from: entry.from),

@@ -16,6 +16,7 @@ import 'package:zephyr/config/router/router.gr.dart';
 import 'package:zephyr/i18n/i18n_helper.dart';
 import 'package:zephyr/i18n/strings.g.dart';
 import 'package:zephyr/i18n/system_locale_service.dart';
+import 'package:zephyr/main.dart' show AppScrollBehavior;
 import 'package:zephyr/page/font_setting/view/font_setting_page.dart';
 import 'package:zephyr/page/setting/common/setting_ui.dart';
 import 'package:zephyr/widgets/interface_symbol.dart';
@@ -43,6 +44,9 @@ class AppearanceSettingPage extends StatelessWidget {
     final android = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
     final iOS = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
     final chinese = Localizations.localeOf(context).languageCode == 'zh';
+    final showScrollbars =
+        state.showScrollbars ??
+        AppScrollBehavior.defaultVisibility(defaultTargetPlatform);
 
     return SettingPageShell(
       grouped: true,
@@ -110,6 +114,108 @@ class AppearanceSettingPage extends StatelessWidget {
               _isAMOLED(state, cubit),
             ],
           ),
+          SettingSection(
+            title: t.settings.scrollbars,
+            children: [
+              _appearanceSwitch(
+                context,
+                title: t.settings.showScrollbars,
+                value: showScrollbars,
+                onChanged: (value) => cubit.updateState(
+                  (current) => current.copyWith(showScrollbars: value),
+                ),
+              ),
+              if (showScrollbars)
+                _appearanceSwitch(
+                  context,
+                  title: t.settings.alwaysShowScrollbars,
+                  value: state.alwaysShowScrollbars,
+                  onChanged: (value) => cubit.updateState(
+                    (current) => current.copyWith(alwaysShowScrollbars: value),
+                  ),
+                ),
+            ],
+          ),
+          SettingSection(
+            title: t.settings.comicDetailActions,
+            children: [
+              _appearanceSwitch(
+                context,
+                title: t.settings.showComicDetailLike,
+                value: state.showComicDetailLike,
+                onChanged: (value) => cubit.updateState(
+                  (current) => current.copyWith(showComicDetailLike: value),
+                ),
+              ),
+              _appearanceSwitch(
+                context,
+                title: t.settings.showComicDetailComments,
+                value: state.showComicDetailComments,
+                onChanged: (value) => cubit.updateState(
+                  (current) => current.copyWith(showComicDetailComments: value),
+                ),
+              ),
+              _appearanceSwitch(
+                context,
+                title: t.settings.showComicDetailLocalFavorite,
+                value: state.showComicDetailLocalFavorite,
+                onChanged: (value) => cubit.updateState(
+                  (current) =>
+                      current.copyWith(showComicDetailLocalFavorite: value),
+                ),
+              ),
+              _appearanceSwitch(
+                context,
+                title: t.settings.showComicDetailSiteFavorite,
+                value: state.showComicDetailSiteFavorite,
+                onChanged: (value) => cubit.updateState(
+                  (current) =>
+                      current.copyWith(showComicDetailSiteFavorite: value),
+                ),
+              ),
+            ],
+          ),
+          SettingSection(
+            title: t.settings.sourcePages,
+            children: [
+              _appearanceSwitch(
+                context,
+                title: t.settings.showSourceHome,
+                value: state.showSourceHome,
+                onChanged: (value) => cubit.updateState(
+                  (current) => current.copyWith(showSourceHome: value),
+                ),
+              ),
+              _appearanceSwitch(
+                context,
+                title: t.settings.showSourceSiteFavorites,
+                value: state.showSourceSiteFavorites,
+                onChanged: (value) => cubit.updateState(
+                  (current) => current.copyWith(showSourceSiteFavorites: value),
+                ),
+              ),
+              _appearanceSwitch(
+                context,
+                title: t.searchBookmark.show,
+                value: state.showSearchBookmarks,
+                onChanged: (value) => cubit.updateState(
+                  (current) => current.copyWith(showSearchBookmarks: value),
+                ),
+              ),
+              if (state.showSearchBookmarks)
+                SettingChoiceTile<int>(
+                  title: t.searchBookmark.probePages,
+                  value: state.searchBookmarkProbeCount,
+                  items: {
+                    for (final pages in [0, 1, 3, 5, 10]) pages: '$pages',
+                  },
+                  onChanged: (value) => cubit.updateState(
+                    (current) =>
+                        current.copyWith(searchBookmarkProbeCount: value),
+                  ),
+                ),
+            ],
+          ),
           CollectionCoverAppearanceSettings(
             fontSettings: android ? _fontSettings(context) : null,
           ),
@@ -117,6 +223,20 @@ class AppearanceSettingPage extends StatelessWidget {
       ),
     );
   }
+
+  Widget _appearanceSwitch(
+    BuildContext context, {
+    required String title,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) => BreezeSwitchListTile(
+    SwitchListTile.adaptive(
+      title: Text(title),
+      value: value,
+      thumbIcon: settingSwitchThumbIcon(context),
+      onChanged: onChanged,
+    ),
+  );
 
   Widget _languageTile(GlobalSettingState state, GlobalSettingCubit cubit) {
     final labels = {

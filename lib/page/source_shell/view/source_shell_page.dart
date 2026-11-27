@@ -16,7 +16,9 @@ import 'package:zephyr/network/source_network_policy.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, TargetPlatform;
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:zephyr/config/global/global_setting.dart';
 import 'package:zephyr/config/router/router.gr.dart' as app_routes;
 import 'package:zephyr/i18n/strings.g.dart';
 import 'package:zephyr/main.dart' show eventBus;
@@ -63,12 +65,20 @@ class SourceShellPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SourceExperienceBoundary(
     source: source,
-    builder: (_) {
+    builder: (context) {
+      final visibility = context.select(
+        (GlobalSettingCubit? cubit) => (
+          cubit?.state.showSourceHome ?? true,
+          cubit?.state.showSourceSiteFavorites ?? true,
+        ),
+      );
       final body = _SourceShellBody(
         source: source,
         sourceName: sourceName,
         sections: sections,
         initialSectionId: initialSectionId,
+        showHome: visibility.$1,
+        showSiteFavorites: visibility.$2,
       );
       return supportsBikaAccessLines(
             source,
@@ -86,9 +96,12 @@ class _SourceShellBody extends StatefulWidget {
     required this.sourceName,
     required this.sections,
     required this.initialSectionId,
+    required this.showHome,
+    required this.showSiteFavorites,
   });
   final String source, sourceName, initialSectionId;
   final List<SourceShellSection> sections;
+  final bool showHome, showSiteFavorites;
   @override
   State<_SourceShellBody> createState() => _SourceShellPageState();
 }
@@ -124,7 +137,7 @@ class _SourceShellPageState extends State<_SourceShellBody>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     BikaAccessLines.changes.addListener(_onAccessLineChanged);
-    _sections = List.of(widget.sections);
+    _sections = _visibleSections(widget.sections);
     _refreshBikaSections(notify: false);
     final initial = _sections.indexWhere(
       (section) => section.id == widget.initialSectionId,
@@ -195,7 +208,7 @@ class _SourceShellPageState extends State<_SourceShellBody>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.source != widget.source) {
       _searchSubmission++;
-      _sections = List.of(widget.sections);
+      _sections = _visibleSections(widget.sections);
       _bikaInfoKey = '';
       _selectedIndex = 0;
       _visitedIndexes.clear();
@@ -211,8 +224,24 @@ class _SourceShellPageState extends State<_SourceShellBody>
           ? null
           : '${plugin.version}|${plugin.originScript.hashCode}';
       _refreshSourceName();
+    } else if (oldWidget.showHome != widget.showHome ||
+        oldWidget.showSiteFavorites != widget.showSiteFavorites) {
+      _bikaInfoKey = '';
+      if (!_refreshBikaSections(notify: false)) {
+        _acceptSections(_visibleSections(widget.sections), notify: false);
+      }
     }
     _refreshLoginCapability();
+  }
+
+  List<SourceShellSection> _visibleSections(List<SourceShellSection> sections) {
+    final visible = sections
+        .where((section) {
+          return (widget.showHome || section.id != 'home') &&
+              (widget.showSiteFavorites || !section.cloudFavorite);
+        })
+        .toList(growable: false);
+    return visible.isEmpty ? List.of(sections) : visible;
   }
 
   // The route's section list is a launch snapshot. Reconcile only the exact
@@ -224,8 +253,15 @@ class _SourceShellPageState extends State<_SourceShellBody>
     final infoKey = jsonEncode(info);
     if (infoKey == _bikaInfoKey) return false;
     _bikaInfoKey = infoKey;
-    final next = SourceShellSection.fromPluginInfo(info!, widget.source);
+    final next = _visibleSections(
+      SourceShellSection.fromPluginInfo(info!, widget.source),
+    );
     if (next.isEmpty) return false;
+    _acceptSections(next, notify: notify);
+    return true;
+  }
+
+  void _acceptSections(List<SourceShellSection> next, {required bool notify}) {
     final old = _sections;
     final selected = old.isEmpty
         ? ''
@@ -291,7 +327,6 @@ class _SourceShellPageState extends State<_SourceShellBody>
     } else {
       accept();
     }
-    return true;
   }
 
   void _refreshLoginCapability() {

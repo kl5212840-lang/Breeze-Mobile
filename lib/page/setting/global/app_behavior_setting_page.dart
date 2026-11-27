@@ -99,6 +99,19 @@ class _AppBehaviorSettingPageState extends State<AppBehaviorSettingPage> {
               if (Platform.isAndroid) _backPressExit(state, cubit),
               _appLockSetting(state, cubit),
               _cloudFavoritePreferred(state, cubit),
+              BreezeSwitchListTile(
+                SwitchListTile.adaptive(
+                  secondary: const Icon(Icons.cloud_done_outlined),
+                  title: Text(t.settings.autoSiteFavoriteOnLocalAdd),
+                  subtitle: Text(t.settings.autoSiteFavoriteOnLocalAddSubtitle),
+                  value: state.autoSiteFavoriteOnLocalAdd,
+                  thumbIcon: settingSwitchThumbIcon(context),
+                  onChanged: (value) => cubit.updateState(
+                    (current) =>
+                        current.copyWith(autoSiteFavoriteOnLocalAdd: value),
+                  ),
+                ),
+              ),
               _autoFollowOnCollect(state, cubit),
               _leftHandMode(state, cubit),
               _clickCoverToStartReading(state, cubit),

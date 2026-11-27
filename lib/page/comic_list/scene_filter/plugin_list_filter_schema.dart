@@ -96,7 +96,10 @@ class PluginChoiceField {
     );
   }
 
-  bool get isChoiceField => kind == 'choice' && key.trim().isNotEmpty;
+  bool get isDropdown => kind == 'dropdown';
+
+  bool get isChoiceField =>
+      (kind == 'choice' || isDropdown) && key.trim().isNotEmpty;
 
   PluginChoiceOption? resolveOption({
     String? requestedValue,

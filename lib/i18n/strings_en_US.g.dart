@@ -66,6 +66,7 @@ class TranslationsEnUs extends Translations with BaseTranslations<AppLocale, Tra
 	@override late final _Translations$sourceNotices$en_US sourceNotices = _Translations$sourceNotices$en_US._(_root);
 	@override late final _Translations$sourceProfile$en_US sourceProfile = _Translations$sourceProfile$en_US._(_root);
 	@override late final _Translations$sourceShell$en_US sourceShell = _Translations$sourceShell$en_US._(_root);
+	@override late final _Translations$searchBookmark$en_US searchBookmark = _Translations$searchBookmark$en_US._(_root);
 	@override late final _Translations$searchResult$en_US searchResult = _Translations$searchResult$en_US._(_root);
 	@override late final _Translations$comicList$en_US comicList = _Translations$comicList$en_US._(_root);
 	@override late final _Translations$comicEntry$en_US comicEntry = _Translations$comicEntry$en_US._(_root);
@@ -461,6 +462,12 @@ class _Translations$settings$en_US extends Translations$settings$zh_CN {
 	@override String get syncServiceWebdav => 'WebDAV';
 	@override String get syncServiceS3 => 'S3';
 	@override String get autoSync => 'Auto sync';
+	@override String get autoSyncInterval => 'Auto-sync interval';
+	@override String get syncIntervalValue => 'Interval';
+	@override String get syncIntervalInvalid => 'Enter a valid positive whole number';
+	@override String get syncSeconds => 'sec';
+	@override String get syncMinutes => 'min';
+	@override String get syncHours => 'hr';
 	@override String get autoSyncSubtitle => 'Merges records while Breeze runs. With Sync plugins on, it also backs up accounts.';
 	@override String get syncNotify => 'Automatic sync progress';
 	@override String get syncNotifySubtitle => 'Notify when automatic sync starts and finishes';
@@ -495,6 +502,8 @@ class _Translations$settings$en_US extends Translations$settings$zh_CN {
 	@override String get cloudFavoritePreferred => 'Prefer site favorites';
 	@override String get cloudFavoritePreferredSubtitle => 'Use local favorites when the site does not support them';
 	@override String get autoFollowOnCollect => 'Auto-follow on collect';
+	@override String get autoSiteFavoriteOnLocalAdd => 'Also save to site favorites';
+	@override String get autoSiteFavoriteOnLocalAddSubtitle => 'After saving locally, also try to save to supported sites when signed in';
 	@override String get autoFollowOnCollectSubtitle => 'Follow newly saved comics';
 	@override String get leftHandMode => 'Actions on the left';
 	@override String get leftHandModeSubtitle => 'Applies to detail and floating controls';
@@ -669,6 +678,17 @@ class _Translations$settings$en_US extends Translations$settings$zh_CN {
 	@override String get syncScopeNote => 'Merges favorites, history, progress, and follows. Downloads stay on this device.';
 	@override String get syncMergeNote => 'Settings and images follow the selected direction.';
 	@override String get appearanceOptions => 'Display options';
+	@override String get scrollbars => 'Scrollbars';
+	@override String get showScrollbars => 'Show scrollbars';
+	@override String get alwaysShowScrollbars => 'Always show scrollbars';
+	@override String get comicDetailActions => 'Comic detail actions';
+	@override String get showComicDetailLike => 'Show likes';
+	@override String get showComicDetailComments => 'Show comments';
+	@override String get showComicDetailLocalFavorite => 'Show local favorite';
+	@override String get showComicDetailSiteFavorite => 'Show site favorite';
+	@override String get sourcePages => 'Source pages';
+	@override String get showSourceHome => 'Show source home';
+	@override String get showSourceSiteFavorites => 'Show site favorites page';
 	@override String get categoryGridFormat => 'Grid layout';
 	@override String get categoryGridGroup => 'Display';
 	@override String get categoryGridScope => 'Home categories';
@@ -972,6 +992,8 @@ class _Translations$comicInfo$en_US extends Translations$comicInfo$zh_CN {
 	@override String get unlikeSuccess => 'Unliked';
 	@override String get likeDisabled => 'This plugin does not support this feature';
 	@override String localCollectFailed({required Object error}) => 'Local favorite failed: ${error}';
+	@override String get autoSiteFavoriteLoginRequired => 'Saved locally. Sign in to add it to site favorites.';
+	@override String get autoSiteFavoriteIncomplete => 'Saved locally. Add it to site favorites manually.';
 	@override String likeFailed({required Object error}) => 'Like failed: ${error}';
 	@override String loadFailedWithError({required Object error}) => '${error}\nLoading failed, please retry.';
 	@override String get exportPermissionDenied => 'All files access permission not granted, export cancelled';
@@ -1059,6 +1081,10 @@ class _Translations$reader$en_US extends Translations$reader$zh_CN {
 	@override String get singlePageRtl => 'Single page (RTL)';
 	@override String get doublePage => 'Double page';
 	@override String get doublePageSubtitle => 'Enable double-page spread in current reading mode';
+	@override String get autoDoublePage => 'Automatic landscape spread';
+	@override String get autoDoublePageSubtitle => 'Switch to two pages in landscape and one in portrait';
+	@override String get zoomedContinuousScroll => 'Continue scrolling while zoomed';
+	@override String get zoomedContinuousScrollSubtitle => 'Drag vertically with one finger to continue into the next page while zoomed';
 	@override String get doublePageSeamless => 'Seamless double page';
 	@override String get doublePageSeamlessSubtitle => 'Give each page half the width, preserve its aspect ratio, and remove the gap between them';
 	@override String get doublePageLeadingBlank => 'Leading blank';
@@ -2062,6 +2088,25 @@ class _Translations$sourceShell$en_US extends Translations$sourceShell$zh_CN {
 	@override String collectionLoadedCount({required Object count}) => '${count} loaded';
 }
 
+// Path: searchBookmark
+class _Translations$searchBookmark$en_US extends Translations$searchBookmark$zh_CN {
+	_Translations$searchBookmark$en_US._(TranslationsEnUs root) : this._root = root, super.internal(root);
+
+	final TranslationsEnUs _root; // ignore: unused_field
+
+	// Translations
+	@override String get title => 'Search bookmarks';
+	@override String get save => 'Save search bookmark';
+	@override String get saved => 'Search bookmark saved';
+	@override String get show => 'Show search bookmarks';
+	@override String get probePages => 'Nearby pages to check for moved results';
+	@override String get empty => 'No search bookmarks yet. Touch and hold a result to save it.';
+	@override String get sourceUnavailable => 'This source is disabled or removed';
+	@override String get deleteTitle => 'Delete search bookmark?';
+	@override String get located => 'Found the bookmarked work';
+	@override String get notFound => 'The bookmarked work was not found';
+}
+
 // Path: searchResult
 class _Translations$searchResult$en_US extends Translations$searchResult$zh_CN {
 	_Translations$searchResult$en_US._(TranslationsEnUs root) : this._root = root, super.internal(root);
@@ -2571,6 +2616,12 @@ class _Translations$login$en_US extends Translations$login$zh_CN {
 	@override String get captchaTapToRefresh => 'Can\'t see? Tap to refresh';
 	@override String get captchaLoading => 'Loading captcha...';
 	@override String get captchaLoadFailed => 'Failed to load captcha, tap to retry';
+	@override String get sliderTitle => 'Complete the puzzle';
+	@override String get sliderHint => 'Drag the slider to complete the puzzle';
+	@override String get sliderLoading => 'Loading challenge';
+	@override String get sliderLoadFailed => 'Couldn\'t load the challenge. Try again.';
+	@override String get sliderVerifying => 'Verifying';
+	@override String get sliderFailed => 'Verification failed. Try again.';
 }
 
 // Path: fontSetting
@@ -2816,6 +2867,9 @@ class _Translations$update$en_US extends Translations$update$zh_CN {
 	@override String get downloadInstall => 'Download & install';
 	@override String get apkDownloadFailed => 'Download failed, please try again later';
 	@override String get installPermissionRequired => 'Please grant install app permission';
+	@override String get snoozeOneWeek => 'Remind me in a week';
+	@override String get snoozedOneWeek => 'Update reminders paused for one week';
+	@override String get snoozeFailed => 'Couldn\'t pause update reminders. Try again.';
 	@override String get unknownArch => 'Unknown';
 }
 
@@ -4340,6 +4394,12 @@ extension on TranslationsEnUs {
 			'settings.syncServiceWebdav' => 'WebDAV',
 			'settings.syncServiceS3' => 'S3',
 			'settings.autoSync' => 'Auto sync',
+			'settings.autoSyncInterval' => 'Auto-sync interval',
+			'settings.syncIntervalValue' => 'Interval',
+			'settings.syncIntervalInvalid' => 'Enter a valid positive whole number',
+			'settings.syncSeconds' => 'sec',
+			'settings.syncMinutes' => 'min',
+			'settings.syncHours' => 'hr',
 			'settings.autoSyncSubtitle' => 'Merges records while Breeze runs. With Sync plugins on, it also backs up accounts.',
 			'settings.syncNotify' => 'Automatic sync progress',
 			'settings.syncNotifySubtitle' => 'Notify when automatic sync starts and finishes',
@@ -4374,6 +4434,8 @@ extension on TranslationsEnUs {
 			'settings.cloudFavoritePreferred' => 'Prefer site favorites',
 			'settings.cloudFavoritePreferredSubtitle' => 'Use local favorites when the site does not support them',
 			'settings.autoFollowOnCollect' => 'Auto-follow on collect',
+			'settings.autoSiteFavoriteOnLocalAdd' => 'Also save to site favorites',
+			'settings.autoSiteFavoriteOnLocalAddSubtitle' => 'After saving locally, also try to save to supported sites when signed in',
 			'settings.autoFollowOnCollectSubtitle' => 'Follow newly saved comics',
 			'settings.leftHandMode' => 'Actions on the left',
 			'settings.leftHandModeSubtitle' => 'Applies to detail and floating controls',
@@ -4537,6 +4599,8 @@ extension on TranslationsEnUs {
 			'settings.syncNoCloudBackup' => 'No cloud backup yet. Upload from the device that has your data first.',
 			'settings.syncWorking' => 'Syncing…',
 			'settings.syncTaskPreparing' => 'Checking cloud data',
+			_ => null,
+		} ?? switch (path) {
 			'settings.syncStorageWaiting' => 'Local data is being processed. Sync will be available shortly.',
 			'settings.syncTaskAccounts' => 'Checking account data',
 			'settings.syncTaskArtwork' => 'Syncing images',
@@ -4545,8 +4609,6 @@ extension on TranslationsEnUs {
 			'settings.syncTaskFinishing' => 'Finishing and verifying',
 			'settings.syncTaskWaiting' => 'Choose images to keep',
 			'settings.syncTaskFinished' => 'Sync complete',
-			_ => null,
-		} ?? switch (path) {
 			'settings.syncTaskCancelled' => 'Sync stopped. You can retry.',
 			'settings.syncTaskImagePrepare' => 'Preparing images',
 			'settings.syncTaskImageUpload' => 'Uploading and verifying images',
@@ -4560,6 +4622,17 @@ extension on TranslationsEnUs {
 			'settings.syncScopeNote' => 'Merges favorites, history, progress, and follows. Downloads stay on this device.',
 			'settings.syncMergeNote' => 'Settings and images follow the selected direction.',
 			'settings.appearanceOptions' => 'Display options',
+			'settings.scrollbars' => 'Scrollbars',
+			'settings.showScrollbars' => 'Show scrollbars',
+			'settings.alwaysShowScrollbars' => 'Always show scrollbars',
+			'settings.comicDetailActions' => 'Comic detail actions',
+			'settings.showComicDetailLike' => 'Show likes',
+			'settings.showComicDetailComments' => 'Show comments',
+			'settings.showComicDetailLocalFavorite' => 'Show local favorite',
+			'settings.showComicDetailSiteFavorite' => 'Show site favorite',
+			'settings.sourcePages' => 'Source pages',
+			'settings.showSourceHome' => 'Show source home',
+			'settings.showSourceSiteFavorites' => 'Show site favorites page',
 			'settings.categoryGridFormat' => 'Grid layout',
 			'settings.categoryGridGroup' => 'Display',
 			'settings.categoryGridScope' => 'Home categories',
@@ -4884,6 +4957,8 @@ extension on TranslationsEnUs {
 			'comicInfo.unlikeSuccess' => 'Unliked',
 			'comicInfo.likeDisabled' => 'This plugin does not support this feature',
 			'comicInfo.localCollectFailed' => ({required Object error}) => 'Local favorite failed: ${error}',
+			'comicInfo.autoSiteFavoriteLoginRequired' => 'Saved locally. Sign in to add it to site favorites.',
+			'comicInfo.autoSiteFavoriteIncomplete' => 'Saved locally. Add it to site favorites manually.',
 			'comicInfo.likeFailed' => ({required Object error}) => 'Like failed: ${error}',
 			'comicInfo.loadFailedWithError' => ({required Object error}) => '${error}\nLoading failed, please retry.',
 			'comicInfo.exportPermissionDenied' => 'All files access permission not granted, export cancelled',
@@ -4962,6 +5037,10 @@ extension on TranslationsEnUs {
 			'reader.singlePageRtl' => 'Single page (RTL)',
 			'reader.doublePage' => 'Double page',
 			'reader.doublePageSubtitle' => 'Enable double-page spread in current reading mode',
+			'reader.autoDoublePage' => 'Automatic landscape spread',
+			'reader.autoDoublePageSubtitle' => 'Switch to two pages in landscape and one in portrait',
+			'reader.zoomedContinuousScroll' => 'Continue scrolling while zoomed',
+			'reader.zoomedContinuousScrollSubtitle' => 'Drag vertically with one finger to continue into the next page while zoomed',
 			'reader.doublePageSeamless' => 'Seamless double page',
 			'reader.doublePageSeamlessSubtitle' => 'Give each page half the width, preserve its aspect ratio, and remove the gap between them',
 			'reader.doublePageLeadingBlank' => 'Leading blank',
@@ -5034,6 +5113,8 @@ extension on TranslationsEnUs {
 			'reader.chapterNotDownloaded' => 'Chapter not downloaded',
 			'reader.loadFailedWithResult' => ({required Object result}) => '${result}\nLoad failed',
 			'reader.chapterOrder' => ({required Object order}) => 'Chapter ${order}',
+			_ => null,
+		} ?? switch (path) {
 			'reader.doubleTapAction' => 'Double-tap action',
 			'reader.doubleTapZoom' => 'Double-tap zoom',
 			'reader.doubleTapZoomAnimation' => 'Double-tap zoom animation',
@@ -5059,8 +5140,6 @@ extension on TranslationsEnUs {
 			'reader.imageSaveFailedWithError' => ({required Object error}) => 'Save failed: ${error}',
 			'plugin.routeOptionInUse' => 'In use',
 			'plugin.routeAutomatic' => 'Automatic',
-			_ => null,
-		} ?? switch (path) {
 			'plugin.routeUnknown' => 'Untested',
 			'plugin.routeAvailable' => 'Available',
 			'plugin.routeUnavailable' => 'Unavailable',
@@ -5548,6 +5627,8 @@ extension on TranslationsEnUs {
 			'search.aggregateHistory' => 'Combined search',
 			'search.deleteHistoryConfirm' => ({required Object count}) => 'Delete ${count} selected searches?',
 			'search.deleteSingleHistoryConfirm' => 'Delete this search?',
+			_ => null,
+		} ?? switch (path) {
 			'search.clearScopedHistoryConfirm' => 'Clear search history in this scope?',
 			'search.historyActionFailed' => 'Could not update search history. Try again.',
 			'search.moreHistory' => 'View all history',
@@ -5573,8 +5654,6 @@ extension on TranslationsEnUs {
 			'discover.customOrder' => 'Custom plugin order',
 			'discover.resetOrder' => 'Reset order',
 			'discover.noPlugins' => 'No plugins available. Go to the plugin store to install one~',
-			_ => null,
-		} ?? switch (path) {
 			'discover.pluginStore' => 'Plugin Store',
 			'discover.browseInstall' => 'Browse & Install',
 			'discover.noPluginForSearch' => 'No plugins available, cannot search',
@@ -5865,6 +5944,16 @@ extension on TranslationsEnUs {
 			'sourceShell.bikaFirstLineNotice' => 'Choose an available route. Your selection will be remembered.',
 			'sourceShell.bikaLineStateFailed' => 'Could not read the current route. Please retry.',
 			'sourceShell.collectionLoadedCount' => ({required Object count}) => '${count} loaded',
+			'searchBookmark.title' => 'Search bookmarks',
+			'searchBookmark.save' => 'Save search bookmark',
+			'searchBookmark.saved' => 'Search bookmark saved',
+			'searchBookmark.show' => 'Show search bookmarks',
+			'searchBookmark.probePages' => 'Nearby pages to check for moved results',
+			'searchBookmark.empty' => 'No search bookmarks yet. Touch and hold a result to save it.',
+			'searchBookmark.sourceUnavailable' => 'This source is disabled or removed',
+			'searchBookmark.deleteTitle' => 'Delete search bookmark?',
+			'searchBookmark.located' => 'Found the bookmarked work',
+			'searchBookmark.notFound' => 'The bookmarked work was not found',
 			'searchResult.blockCategories' => 'Hide categories',
 			'searchResult.categories' => 'Categories',
 			'searchResult.bikaContentBlocking' => 'Content blocking',
@@ -6052,6 +6141,8 @@ extension on TranslationsEnUs {
 			'videoPlayback.nextPlaylistEntry' => 'Next video',
 			'videoPlayback.playlistCurrentMissing' => 'This video is absent from the playlist. Choose a video manually.',
 			'videoPlayback.nextSource' => 'Try next source',
+			_ => null,
+		} ?? switch (path) {
 			'videoPlayback.fastForward' => 'Hold for 2× speed',
 			'videoPlayback.source' => 'Choose source',
 			'videoPlayback.pause' => 'Pause',
@@ -6087,8 +6178,6 @@ extension on TranslationsEnUs {
 			'videoPlayback.search' => 'Search',
 			'videoPlayback.websiteToggle' => 'Display mode',
 			'videoPlayback.nativeMode' => 'Native',
-			_ => null,
-		} ?? switch (path) {
 			'videoPlayback.catalogRefreshFailed' => 'Could not refresh. Showing previously loaded content.',
 			'videoPlayback.playbackSettings' => 'Video settings',
 			'videoPlayback.hostSettingsScope' => 'Playback preferences are shared. Source settings are saved separately.',
@@ -6297,6 +6386,12 @@ extension on TranslationsEnUs {
 			'login.captchaTapToRefresh' => 'Can\'t see? Tap to refresh',
 			'login.captchaLoading' => 'Loading captcha...',
 			'login.captchaLoadFailed' => 'Failed to load captcha, tap to retry',
+			'login.sliderTitle' => 'Complete the puzzle',
+			'login.sliderHint' => 'Drag the slider to complete the puzzle',
+			'login.sliderLoading' => 'Loading challenge',
+			'login.sliderLoadFailed' => 'Couldn\'t load the challenge. Try again.',
+			'login.sliderVerifying' => 'Verifying',
+			'login.sliderFailed' => 'Verification failed. Try again.',
 			'fontSetting.title' => 'Font Settings',
 			'fontSetting.clear' => 'Clear',
 			'fontSetting.hint' => 'Select font files for each weight.',
@@ -6497,6 +6592,9 @@ extension on TranslationsEnUs {
 			'update.downloadInstall' => 'Download & install',
 			'update.apkDownloadFailed' => 'Download failed, please try again later',
 			'update.installPermissionRequired' => 'Please grant install app permission',
+			'update.snoozeOneWeek' => 'Remind me in a week',
+			'update.snoozedOneWeek' => 'Update reminders paused for one week',
+			'update.snoozeFailed' => 'Couldn\'t pause update reminders. Try again.',
 			'update.unknownArch' => 'Unknown',
 			'videoDownload.title' => 'Download video',
 			'videoDownload.chooseQuality' => 'Choose a quality to download',
@@ -6557,6 +6655,8 @@ extension on TranslationsEnUs {
 			'videoCommunity.busy' => 'Another operation is in progress. Try again shortly.',
 			'videoCommunity.rejected' => 'The site did not accept this operation. Check your details and try again.',
 			'videoCommunity.network' => 'Unable to load right now. Check your connection and retry.',
+			_ => null,
+		} ?? switch (path) {
 			'videoCommunity.like' => 'Like',
 			'videoCommunity.liked' => 'Liked',
 			'videoCommunity.follow' => 'Follow creator',
@@ -6601,8 +6701,6 @@ extension on TranslationsEnUs {
 			'videoCommunity.checkStatus' => 'Check result',
 			'videoCommunity.createdNotAdded' => 'The playlist was created. This video has not been added.',
 			'videoCommunity.addToCreatedPlaylist' => 'Add to this playlist',
-			_ => null,
-		} ?? switch (path) {
 			'videoCommunity.uploader' => 'Uploader',
 			'videoCommunity.creatorUnavailable' => 'The author’s real profile could not be identified. Retry, or view all works separately.',
 			'videoCommunity.unassignedSubscriptionUpdates' => 'Updates without a confirmed author',
@@ -7071,6 +7169,8 @@ extension on TranslationsEnUs {
 			'routingRules.toolHowTo' => 'Instructions',
 			'routingRules.toolAddHelp' => 'Add the rules to the active profile in your proxy app and enable rule-based routing.',
 			'routingRules.toolUpdateHelp' => 'To update, find the plugin by name and replace its entire block, including the BEGIN and END comments.',
+			_ => null,
+		} ?? switch (path) {
 			'routingRules.toolRemoveHelp' => 'To stop routing a plugin, delete its entire rule block from the proxy app.',
 			'routingRules.toolMergeHint' => 'Add selected rules to a .conf profile and save a copy',
 			'routingRules.outputActivation' => 'Takes effect after adding the rules and enabling rule-based routing.',
@@ -7115,8 +7215,6 @@ extension on TranslationsEnUs {
 			'imageEditor.zoom' => 'Zoom',
 			'imageEditor.rotate' => 'Rotate',
 			'imageEditor.reset' => 'Reset',
-			_ => null,
-		} ?? switch (path) {
 			'imageEditor.cropHint' => 'Drag to position, pinch to zoom',
 			'imageEditor.processing' => 'Processing image…',
 			'imageEditor.confirm' => 'Use image',

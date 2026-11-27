@@ -71,6 +71,7 @@ class Translations with BaseTranslations<AppLocale, Translations> {
 	late final Translations$sourceNotices$zh_CN sourceNotices = Translations$sourceNotices$zh_CN.internal(_root);
 	late final Translations$sourceProfile$zh_CN sourceProfile = Translations$sourceProfile$zh_CN.internal(_root);
 	late final Translations$sourceShell$zh_CN sourceShell = Translations$sourceShell$zh_CN.internal(_root);
+	late final Translations$searchBookmark$zh_CN searchBookmark = Translations$searchBookmark$zh_CN.internal(_root);
 	late final Translations$searchResult$zh_CN searchResult = Translations$searchResult$zh_CN.internal(_root);
 	late final Translations$comicList$zh_CN comicList = Translations$comicList$zh_CN.internal(_root);
 	late final Translations$comicEntry$zh_CN comicEntry = Translations$comicEntry$zh_CN.internal(_root);
@@ -1063,6 +1064,24 @@ class Translations$settings$zh_CN {
 	/// zh-CN: '自动同步'
 	String get autoSync => '自动同步';
 
+	/// zh-CN: '自动同步间隔'
+	String get autoSyncInterval => '自动同步间隔';
+
+	/// zh-CN: '时间间隔'
+	String get syncIntervalValue => '时间间隔';
+
+	/// zh-CN: '请输入有效的正整数'
+	String get syncIntervalInvalid => '请输入有效的正整数';
+
+	/// zh-CN: '秒'
+	String get syncSeconds => '秒';
+
+	/// zh-CN: '分钟'
+	String get syncMinutes => '分钟';
+
+	/// zh-CN: '小时'
+	String get syncHours => '小时';
+
 	/// zh-CN: '自动合并记录。账号备份随「同步插件」上传。'
 	String get autoSyncSubtitle => '自动合并记录。账号备份随「同步插件」上传。';
 
@@ -1164,6 +1183,12 @@ class Translations$settings$zh_CN {
 
 	/// zh-CN: '收藏自动追更'
 	String get autoFollowOnCollect => '收藏自动追更';
+
+	/// zh-CN: '本地收藏后加入站点收藏'
+	String get autoSiteFavoriteOnLocalAdd => '本地收藏后加入站点收藏';
+
+	/// zh-CN: '已登录且支持收藏的站点会在本地收藏成功后尝试加入站点收藏'
+	String get autoSiteFavoriteOnLocalAddSubtitle => '已登录且支持收藏的站点会在本地收藏成功后尝试加入站点收藏';
 
 	/// zh-CN: '将新收藏的漫画加入追更'
 	String get autoFollowOnCollectSubtitle => '将新收藏的漫画加入追更';
@@ -1685,6 +1710,39 @@ class Translations$settings$zh_CN {
 
 	/// zh-CN: '显示选项'
 	String get appearanceOptions => '显示选项';
+
+	/// zh-CN: '滚动条'
+	String get scrollbars => '滚动条';
+
+	/// zh-CN: '显示滚动条'
+	String get showScrollbars => '显示滚动条';
+
+	/// zh-CN: '常驻滚动条'
+	String get alwaysShowScrollbars => '常驻滚动条';
+
+	/// zh-CN: '漫画详情操作'
+	String get comicDetailActions => '漫画详情操作';
+
+	/// zh-CN: '显示点赞'
+	String get showComicDetailLike => '显示点赞';
+
+	/// zh-CN: '显示评论'
+	String get showComicDetailComments => '显示评论';
+
+	/// zh-CN: '显示本地收藏'
+	String get showComicDetailLocalFavorite => '显示本地收藏';
+
+	/// zh-CN: '显示站点收藏'
+	String get showComicDetailSiteFavorite => '显示站点收藏';
+
+	/// zh-CN: '来源页面'
+	String get sourcePages => '来源页面';
+
+	/// zh-CN: '显示来源首页'
+	String get showSourceHome => '显示来源首页';
+
+	/// zh-CN: '显示来源的站点收藏页'
+	String get showSourceSiteFavorites => '显示来源的站点收藏页';
 
 	/// zh-CN: '格式设置'
 	String get categoryGridFormat => '格式设置';
@@ -2540,6 +2598,12 @@ class Translations$comicInfo$zh_CN {
 	/// zh-CN: '本地收藏失败: $error'
 	String localCollectFailed({required Object error}) => '本地收藏失败: ${error}';
 
+	/// zh-CN: '已加入本地收藏。登录后可再加入站点收藏。'
+	String get autoSiteFavoriteLoginRequired => '已加入本地收藏。登录后可再加入站点收藏。';
+
+	/// zh-CN: '已加入本地收藏。站点收藏需要手动完成。'
+	String get autoSiteFavoriteIncomplete => '已加入本地收藏。站点收藏需要手动完成。';
+
 	/// zh-CN: '点赞失败: $error'
 	String likeFailed({required Object error}) => '点赞失败: ${error}';
 
@@ -2782,6 +2846,18 @@ class Translations$reader$zh_CN {
 
 	/// zh-CN: '在当前阅读模式中启用双页并排'
 	String get doublePageSubtitle => '在当前阅读模式中启用双页并排';
+
+	/// zh-CN: '横屏自动双页'
+	String get autoDoublePage => '横屏自动双页';
+
+	/// zh-CN: '横屏时自动切换为双页，竖屏时自动切换回单页'
+	String get autoDoublePageSubtitle => '横屏时自动切换为双页，竖屏时自动切换回单页';
+
+	/// zh-CN: '条漫放大后连续滚动'
+	String get zoomedContinuousScroll => '条漫放大后连续滚动';
+
+	/// zh-CN: '放大后，单指上下拖动可继续滚动至下一页'
+	String get zoomedContinuousScrollSubtitle => '放大后，单指上下拖动可继续滚动至下一页';
 
 	/// zh-CN: '双页无缝'
 	String get doublePageSeamless => '双页无缝';
@@ -5498,6 +5574,45 @@ class Translations$sourceShell$zh_CN {
 	String collectionLoadedCount({required Object count}) => '已加载 ${count} 部';
 }
 
+// Path: searchBookmark
+class Translations$searchBookmark$zh_CN {
+	Translations$searchBookmark$zh_CN.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// zh-CN: '搜索书签'
+	String get title => '搜索书签';
+
+	/// zh-CN: '保存搜索书签'
+	String get save => '保存搜索书签';
+
+	/// zh-CN: '已保存搜索书签'
+	String get saved => '已保存搜索书签';
+
+	/// zh-CN: '显示搜索书签'
+	String get show => '显示搜索书签';
+
+	/// zh-CN: '作品移位时查找的邻页数'
+	String get probePages => '作品移位时查找的邻页数';
+
+	/// zh-CN: '还没有搜索书签。长按搜索结果可保存。'
+	String get empty => '还没有搜索书签。长按搜索结果可保存。';
+
+	/// zh-CN: '该来源已停用或移除'
+	String get sourceUnavailable => '该来源已停用或移除';
+
+	/// zh-CN: '删除搜索书签？'
+	String get deleteTitle => '删除搜索书签？';
+
+	/// zh-CN: '已找到书签中的作品'
+	String get located => '已找到书签中的作品';
+
+	/// zh-CN: '当前搜索中未找到书签作品'
+	String get notFound => '当前搜索中未找到书签作品';
+}
+
 // Path: searchResult
 class Translations$searchResult$zh_CN {
 	Translations$searchResult$zh_CN.internal(this._root);
@@ -6867,6 +6982,24 @@ class Translations$login$zh_CN {
 
 	/// zh-CN: '验证码加载失败，点击重试'
 	String get captchaLoadFailed => '验证码加载失败，点击重试';
+
+	/// zh-CN: '请完成拼图验证'
+	String get sliderTitle => '请完成拼图验证';
+
+	/// zh-CN: '拖动滑块完成拼图'
+	String get sliderHint => '拖动滑块完成拼图';
+
+	/// zh-CN: '正在加载拼图'
+	String get sliderLoading => '正在加载拼图';
+
+	/// zh-CN: '拼图加载失败，请重试'
+	String get sliderLoadFailed => '拼图加载失败，请重试';
+
+	/// zh-CN: '正在验证'
+	String get sliderVerifying => '正在验证';
+
+	/// zh-CN: '验证失败，请重试'
+	String get sliderFailed => '验证失败，请重试';
 }
 
 // Path: fontSetting
@@ -7512,6 +7645,15 @@ class Translations$update$zh_CN {
 
 	/// zh-CN: '请授予安装应用权限！'
 	String get installPermissionRequired => '请授予安装应用权限！';
+
+	/// zh-CN: '一周内不再提醒'
+	String get snoozeOneWeek => '一周内不再提醒';
+
+	/// zh-CN: '已暂停更新提醒一周'
+	String get snoozedOneWeek => '已暂停更新提醒一周';
+
+	/// zh-CN: '未能暂停更新提醒，请重试'
+	String get snoozeFailed => '未能暂停更新提醒，请重试';
 
 	/// zh-CN: '未知'
 	String get unknownArch => '未知';
@@ -10982,6 +11124,12 @@ extension on Translations {
 			'settings.syncServiceWebdav' => 'WebDAV',
 			'settings.syncServiceS3' => 'S3',
 			'settings.autoSync' => '自动同步',
+			'settings.autoSyncInterval' => '自动同步间隔',
+			'settings.syncIntervalValue' => '时间间隔',
+			'settings.syncIntervalInvalid' => '请输入有效的正整数',
+			'settings.syncSeconds' => '秒',
+			'settings.syncMinutes' => '分钟',
+			'settings.syncHours' => '小时',
 			'settings.autoSyncSubtitle' => '自动合并记录。账号备份随「同步插件」上传。',
 			'settings.syncNotify' => '自动同步进度提醒',
 			'settings.syncNotifySubtitle' => '自动同步开始和完成时提醒',
@@ -11016,6 +11164,8 @@ extension on Translations {
 			'settings.cloudFavoritePreferred' => '优先收藏到站点',
 			'settings.cloudFavoritePreferredSubtitle' => '站点不支持时使用本机收藏',
 			'settings.autoFollowOnCollect' => '收藏自动追更',
+			'settings.autoSiteFavoriteOnLocalAdd' => '本地收藏后加入站点收藏',
+			'settings.autoSiteFavoriteOnLocalAddSubtitle' => '已登录且支持收藏的站点会在本地收藏成功后尝试加入站点收藏',
 			'settings.autoFollowOnCollectSubtitle' => '将新收藏的漫画加入追更',
 			'settings.leftHandMode' => '操作按钮靠左',
 			'settings.leftHandModeSubtitle' => '适用于详情和悬浮按钮',
@@ -11179,6 +11329,8 @@ extension on Translations {
 			'settings.syncNoCloudBackup' => '云端还没有备份，请先从保存有资料的设备上传。',
 			'settings.syncWorking' => '正在同步…',
 			'settings.syncTaskPreparing' => '正在检查云端资料',
+			_ => null,
+		} ?? switch (path) {
 			'settings.syncStorageWaiting' => '正在处理本机数据，请稍后开始同步。',
 			'settings.syncTaskAccounts' => '正在核对账号资料',
 			'settings.syncTaskArtwork' => '正在同步图片',
@@ -11187,8 +11339,6 @@ extension on Translations {
 			'settings.syncTaskFinishing' => '正在完成并核对',
 			'settings.syncTaskWaiting' => '等待选择要保留的图片',
 			'settings.syncTaskFinished' => '同步完成',
-			_ => null,
-		} ?? switch (path) {
 			'settings.syncTaskCancelled' => '同步已停止，可重试',
 			'settings.syncTaskImagePrepare' => '准备图片',
 			'settings.syncTaskImageUpload' => '上传并核对图片',
@@ -11202,6 +11352,17 @@ extension on Translations {
 			'settings.syncScopeNote' => '合并收藏、历史、进度和追更。下载文件留在本机。',
 			'settings.syncMergeNote' => '设置与图片随所选方向同步。',
 			'settings.appearanceOptions' => '显示选项',
+			'settings.scrollbars' => '滚动条',
+			'settings.showScrollbars' => '显示滚动条',
+			'settings.alwaysShowScrollbars' => '常驻滚动条',
+			'settings.comicDetailActions' => '漫画详情操作',
+			'settings.showComicDetailLike' => '显示点赞',
+			'settings.showComicDetailComments' => '显示评论',
+			'settings.showComicDetailLocalFavorite' => '显示本地收藏',
+			'settings.showComicDetailSiteFavorite' => '显示站点收藏',
+			'settings.sourcePages' => '来源页面',
+			'settings.showSourceHome' => '显示来源首页',
+			'settings.showSourceSiteFavorites' => '显示来源的站点收藏页',
 			'settings.categoryGridFormat' => '格式设置',
 			'settings.categoryGridGroup' => '界面显示',
 			'settings.categoryGridScope' => '首页分类',
@@ -11527,6 +11688,8 @@ extension on Translations {
 			'comicInfo.unlikeSuccess' => '已取消点赞',
 			'comicInfo.likeDisabled' => '该插件暂不支持此功能',
 			'comicInfo.localCollectFailed' => ({required Object error}) => '本地收藏失败: ${error}',
+			'comicInfo.autoSiteFavoriteLoginRequired' => '已加入本地收藏。登录后可再加入站点收藏。',
+			'comicInfo.autoSiteFavoriteIncomplete' => '已加入本地收藏。站点收藏需要手动完成。',
 			'comicInfo.likeFailed' => ({required Object error}) => '点赞失败: ${error}',
 			'comicInfo.loadFailedWithError' => ({required Object error}) => '${error}\n加载失败，请重试。',
 			'comicInfo.exportPermissionDenied' => '未授予所有文件访问权限，导出已取消',
@@ -11605,6 +11768,10 @@ extension on Translations {
 			'reader.singlePageRtl' => '单页式（从右到左）',
 			'reader.doublePage' => '双页阅读',
 			'reader.doublePageSubtitle' => '在当前阅读模式中启用双页并排',
+			'reader.autoDoublePage' => '横屏自动双页',
+			'reader.autoDoublePageSubtitle' => '横屏时自动切换为双页，竖屏时自动切换回单页',
+			'reader.zoomedContinuousScroll' => '条漫放大后连续滚动',
+			'reader.zoomedContinuousScrollSubtitle' => '放大后，单指上下拖动可继续滚动至下一页',
 			'reader.doublePageSeamless' => '双页无缝',
 			'reader.doublePageSeamlessSubtitle' => '左右各占一半宽度，按图片比例独立显示并消除中间留白',
 			'reader.doublePageLeadingBlank' => '首页留白',
@@ -11676,6 +11843,8 @@ extension on Translations {
 			'reader.releaseToLoadNextChapter' => '松手加载到下一章',
 			'reader.chapterNotDownloaded' => '章节未下载',
 			'reader.loadFailedWithResult' => ({required Object result}) => '${result}\n加载失败',
+			_ => null,
+		} ?? switch (path) {
 			'reader.chapterOrder' => ({required Object order}) => '章节 ${order}',
 			'reader.doubleTapAction' => '双击操作',
 			'reader.doubleTapZoom' => '双击缩放',
@@ -11701,8 +11870,6 @@ extension on Translations {
 			'reader.saveImagePermissionDenied' => '保存失败: 请在系统设置中授予相册访问权限',
 			'reader.imageSaveFailedWithError' => ({required Object error}) => '保存失败: ${error}',
 			'plugin.routeOptionInUse' => '使用中',
-			_ => null,
-		} ?? switch (path) {
 			'plugin.routeAutomatic' => '自动',
 			'plugin.routeUnknown' => '未测速',
 			'plugin.routeAvailable' => '可用',
@@ -12190,6 +12357,8 @@ extension on Translations {
 			'search.currentSourceHistory' => '仅此来源',
 			'search.aggregateHistory' => '综合搜索',
 			'search.deleteHistoryConfirm' => ({required Object count}) => '删除选中的 ${count} 条搜索记录？',
+			_ => null,
+		} ?? switch (path) {
 			'search.deleteSingleHistoryConfirm' => '删除这条搜索记录？',
 			'search.clearScopedHistoryConfirm' => '清空当前范围的搜索记录？',
 			'search.historyActionFailed' => '未能更新搜索记录，请重试。',
@@ -12215,8 +12384,6 @@ extension on Translations {
 			'discover.disablePlugin' => '停用插件',
 			'discover.customOrder' => '自定义插件顺序',
 			'discover.resetOrder' => '恢复默认顺序',
-			_ => null,
-		} ?? switch (path) {
 			'discover.noPlugins' => '暂无可用插件，去插件商店安装一个吧~',
 			'discover.pluginStore' => '插件商店',
 			'discover.browseInstall' => '浏览安装',
@@ -12508,6 +12675,16 @@ extension on Translations {
 			'sourceShell.bikaFirstLineNotice' => '选择可访问的线路，之后会记住本次选择。',
 			'sourceShell.bikaLineStateFailed' => '无法读取当前线路，请重试。',
 			'sourceShell.collectionLoadedCount' => ({required Object count}) => '已加载 ${count} 部',
+			'searchBookmark.title' => '搜索书签',
+			'searchBookmark.save' => '保存搜索书签',
+			'searchBookmark.saved' => '已保存搜索书签',
+			'searchBookmark.show' => '显示搜索书签',
+			'searchBookmark.probePages' => '作品移位时查找的邻页数',
+			'searchBookmark.empty' => '还没有搜索书签。长按搜索结果可保存。',
+			'searchBookmark.sourceUnavailable' => '该来源已停用或移除',
+			'searchBookmark.deleteTitle' => '删除搜索书签？',
+			'searchBookmark.located' => '已找到书签中的作品',
+			'searchBookmark.notFound' => '当前搜索中未找到书签作品',
 			'searchResult.enterPageNumber' => '输入页数',
 			'searchResult.pleaseEnterNumber' => '请输入数字',
 			'searchResult.returnToTop' => '返回顶部',
@@ -12694,6 +12871,8 @@ extension on Translations {
 			'videoPlayback.previousPlaylistEntry' => '上一条',
 			'videoPlayback.nextPlaylistEntry' => '下一条',
 			'videoPlayback.playlistCurrentMissing' => '当前视频不在此列表中，请手动选择',
+			_ => null,
+		} ?? switch (path) {
 			'videoPlayback.nextSource' => '试下一线路',
 			'videoPlayback.fastForward' => '长按 2 倍速',
 			'videoPlayback.source' => '选择线路',
@@ -12729,8 +12908,6 @@ extension on Translations {
 			'videoPlayback.closeSearch' => '关闭搜索',
 			'videoPlayback.search' => '搜索',
 			'videoPlayback.websiteToggle' => '切换显示模式',
-			_ => null,
-		} ?? switch (path) {
 			'videoPlayback.nativeMode' => '原生',
 			'videoPlayback.catalogRefreshFailed' => '更新暂未成功，显示上次加载的内容',
 			'videoPlayback.playbackSettings' => '视频设置',
@@ -12940,6 +13117,12 @@ extension on Translations {
 			'login.captchaTapToRefresh' => '看不清？点击刷新',
 			'login.captchaLoading' => '验证码加载中...',
 			'login.captchaLoadFailed' => '验证码加载失败，点击重试',
+			'login.sliderTitle' => '请完成拼图验证',
+			'login.sliderHint' => '拖动滑块完成拼图',
+			'login.sliderLoading' => '正在加载拼图',
+			'login.sliderLoadFailed' => '拼图加载失败，请重试',
+			'login.sliderVerifying' => '正在验证',
+			'login.sliderFailed' => '验证失败，请重试',
 			'fontSetting.title' => '字体设置',
 			'fontSetting.clear' => '清空',
 			'fontSetting.hint' => '按字重分别选择字体文件。',
@@ -13140,6 +13323,9 @@ extension on Translations {
 			'update.downloadInstall' => '下载安装',
 			'update.apkDownloadFailed' => '下载失败，请稍后再试！',
 			'update.installPermissionRequired' => '请授予安装应用权限！',
+			'update.snoozeOneWeek' => '一周内不再提醒',
+			'update.snoozedOneWeek' => '已暂停更新提醒一周',
+			'update.snoozeFailed' => '未能暂停更新提醒，请重试',
 			'update.unknownArch' => '未知',
 			'videoDownload.title' => '下载视频',
 			'videoDownload.chooseQuality' => '选择清晰度后下载',
@@ -13199,6 +13385,8 @@ extension on Translations {
 			'videoCommunity.unsupported' => '此页面暂未提供可用的站点操作，可在网页继续。',
 			'videoCommunity.busy' => '正在处理上一项操作，请稍后再试。',
 			'videoCommunity.rejected' => '站点未接受此操作，请核对后重试。',
+			_ => null,
+		} ?? switch (path) {
 			'videoCommunity.network' => '暂时无法加载，请检查连接后重试。',
 			'videoCommunity.like' => '点赞',
 			'videoCommunity.liked' => '已点赞',
@@ -13243,8 +13431,6 @@ extension on Translations {
 			'videoCommunity.publishingUnavailable' => '当前可阅读评论，发表请在网页继续。',
 			'videoCommunity.checkStatus' => '核对结果',
 			'videoCommunity.createdNotAdded' => '清单已创建，当前视频尚未加入。',
-			_ => null,
-		} ?? switch (path) {
 			'videoCommunity.addToCreatedPlaylist' => '加入此清单',
 			'videoCommunity.uploader' => '上传者',
 			'videoCommunity.creatorUnavailable' => '尚未识别此作者的真实资料页，请重试；全部作品仍可单独查看。',
@@ -13713,6 +13899,8 @@ extension on Translations {
 			'routingRules.copyPluginRules' => '复制此插件规则',
 			'routingRules.toolHowTo' => '使用说明',
 			'routingRules.toolAddHelp' => '在代理软件的当前配置中添加规则，并启用按规则分流。',
+			_ => null,
+		} ?? switch (path) {
 			'routingRules.toolUpdateHelp' => '更新时，按插件名找到对应规则，替换包含 BEGIN、END 注释的完整一段。',
 			'routingRules.toolRemoveHelp' => '停用分流时，在代理软件中删除该插件的完整规则段。',
 			'routingRules.toolMergeHint' => '将所选规则加入 .conf 配置，另存副本',
@@ -13757,8 +13945,6 @@ extension on Translations {
 			'imageEditor.title' => '编辑图片',
 			'imageEditor.zoom' => '缩放',
 			'imageEditor.rotate' => '旋转',
-			_ => null,
-		} ?? switch (path) {
 			'imageEditor.reset' => '重置',
 			'imageEditor.cropHint' => '拖动调整位置，双指缩放',
 			'imageEditor.processing' => '正在处理图片…',

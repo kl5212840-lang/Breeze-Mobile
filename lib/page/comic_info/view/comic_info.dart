@@ -37,6 +37,7 @@ import 'package:zephyr/page/download/models/download_chapter.dart';
 import 'package:zephyr/page/donwload_task/view/download_task.dart';
 import 'package:zephyr/service/reader/comic_chapter_reading_progress.dart';
 import 'package:zephyr/service/reader/reader_history_service.dart';
+import 'package:zephyr/service/plugin_account_identity.dart';
 import 'package:zephyr/type/enum.dart';
 import 'package:zephyr/type/pipe.dart';
 import 'package:zephyr/util/context/context_extensions.dart';
@@ -880,13 +881,11 @@ class _ComicInfoState extends State<_ComicInfo>
 
   Widget _buildLibraryActions() {
     final info = _currentInfo;
+    final preferences = context.watch<GlobalSettingCubit>().state;
     final preferCloud =
         info != null &&
         preferCloudComicFavorite(
-          preferred: context
-              .watch<GlobalSettingCubit>()
-              .state
-              .cloudFavoritePreferred,
+          preferred: preferences.cloudFavoritePreferred,
           info: info,
           isCloudCollected: _isCloudCollected,
         );
@@ -938,6 +937,10 @@ class _ComicInfoState extends State<_ComicInfo>
           selected: _isCloudCollected,
           onPressed: _cloudFavoriteBusy ? null : _toggleCloudCollectFromMenu,
         );
+        final favorites = [
+          if (preferences.showComicDetailLocalFavorite) localAction,
+          if (preferences.showComicDetailSiteFavorite) cloudAction,
+        ];
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -949,10 +952,11 @@ class _ComicInfoState extends State<_ComicInfo>
               selected: isFollowing,
               onPressed: () => _toggleFollow(isFollowing),
             ),
-            const SizedBox(height: 8),
-            preferCloud ? cloudAction : localAction,
-            const SizedBox(height: 8),
-            preferCloud ? localAction : cloudAction,
+            for (final favorite
+                in preferCloud ? favorites.reversed : favorites) ...[
+              const SizedBox(height: 8),
+              favorite,
+            ],
           ],
         );
       },
@@ -1311,7 +1315,8 @@ class _ComicInfoState extends State<_ComicInfo>
         identical(_currentInfo, info) &&
         widget.from == source &&
         pluginSessionWriteFence.generation(source.trim()) == session;
-    final shouldCollect = chooseFolder || !_isLocalCollected;
+    final wasLocalCollected = _isLocalCollected;
+    final shouldCollect = chooseFolder || !wasLocalCollected;
     setState(() => _localFavoriteBusy = true);
     try {
       final folderPath = chooseFolder ? await _pickLocalFavoriteFolder() : null;
@@ -1346,6 +1351,12 @@ class _ComicInfoState extends State<_ComicInfo>
             ? t.comicInfo.addedToCollection
             : t.comicInfo.removedFromCollection,
       );
+      if (next &&
+          !wasLocalCollected &&
+          result.changed &&
+          context.read<GlobalSettingCubit>().state.autoSiteFavoriteOnLocalAdd) {
+        unawaited(_toggleCloudCollectFromMenu(automatic: true));
+      }
     } catch (e) {
       if (!isCurrent()) {
         return;
@@ -1384,7 +1395,7 @@ class _ComicInfoState extends State<_ComicInfo>
     return result == true;
   }
 
-  Future<void> _toggleCloudCollectFromMenu() async {
+  Future<void> _toggleCloudCollectFromMenu({bool automatic = false}) async {
     if (_cloudFavoriteBusy) return;
     final info = _currentInfo;
     if (info == null) {
@@ -1393,6 +1404,12 @@ class _ComicInfoState extends State<_ComicInfo>
     }
     final source = widget.from;
     final wasCollected = _isCloudCollected;
+    if (automatic &&
+        (wasCollected ||
+            !info.allowCollected ||
+            PluginAccountIdentities.current(source.trim()) == null)) {
+      return;
+    }
     final session = pluginSessionWriteFence.generation(source.trim());
     bool isCurrent() =>
         mounted &&
@@ -1416,6 +1433,7 @@ class _ComicInfoState extends State<_ComicInfo>
         legacyAllowCollectedReason: info.allowCollectedReason,
         collectionTargetId: widget.collectionTargetId,
         collectionTargetName: widget.collectionTargetName,
+        allowUserInput: !automatic,
       );
       if (!isCurrent()) {
         return;
@@ -1435,6 +1453,10 @@ class _ComicInfoState extends State<_ComicInfo>
       );
     } on PluginLoginRequiredException {
       if (isCurrent()) {
+        if (automatic) {
+          showInfoToast(t.comicInfo.autoSiteFavoriteLoginRequired);
+          return;
+        }
         await requestPluginActionLogin(
           context,
           source: widget.from,
@@ -1450,7 +1472,11 @@ class _ComicInfoState extends State<_ComicInfo>
       }
     } on FavoriteWorkflowIncompleteException catch (error) {
       if (isCurrent()) {
-        showInfoToast(error.result.message ?? '云端收藏操作未完成');
+        showInfoToast(
+          automatic
+              ? t.comicInfo.autoSiteFavoriteIncomplete
+              : error.result.message ?? '云端收藏操作未完成',
+        );
       }
     } catch (e) {
       if (!isCurrent()) return;

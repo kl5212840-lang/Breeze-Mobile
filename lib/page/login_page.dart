@@ -20,6 +20,7 @@ import 'package:zephyr/plugin/bridge/plugin_config_bridge.dart';
 import 'package:zephyr/i18n/strings.g.dart';
 import 'package:zephyr/page/login/registration_link.dart';
 import 'package:zephyr/page/login/login_error_message.dart';
+import 'package:zephyr/page/login/slider_captcha_dialog.dart';
 import 'package:zephyr/page/video/video_page_route.dart';
 import 'package:zephyr/widgets/native_view_occlusion.dart';
 import 'package:zephyr/widgets/toast.dart';
@@ -120,6 +121,9 @@ class _LoginFieldSpec {
     this.help = '',
     this.captchaFetchFnPath = '',
     this.captchaRefreshText = '',
+    this.sliderCreateFnPath = '',
+    this.sliderVerifyFnPath = '',
+    this.sliderRefreshText = '',
   });
 
   final String key;
@@ -134,12 +138,18 @@ class _LoginFieldSpec {
 
   /// 验证码图下方刷新提示文案，空时用默认文案。
   final String captchaRefreshText;
+  final String sliderCreateFnPath;
+  final String sliderVerifyFnPath;
+  final String sliderRefreshText;
 
   bool get obscure => kind == 'password';
 
   bool get multiline => kind == 'multiline';
 
   bool get isCaptchaImage => kind == 'captcha-image';
+  bool get isSliderCaptcha => kind == 'slider-captcha';
+  bool get hasValidSlider =>
+      sliderCreateFnPath.isNotEmpty && sliderVerifyFnPath.isNotEmpty;
 }
 
 class _LoginPageState extends State<_SourceLoginBody> {
@@ -262,6 +272,7 @@ class _LoginPageState extends State<_SourceLoginBody> {
         continue;
       }
       final captcha = asJsonMap(field['captcha']);
+      final slider = asJsonMap(field['slider']);
       specs.add(
         _LoginFieldSpec(
           key: key,
@@ -276,10 +287,15 @@ class _LoginPageState extends State<_SourceLoginBody> {
           help: field['help']?.toString() ?? '',
           captchaFetchFnPath: captcha['fetchFnPath']?.toString().trim() ?? '',
           captchaRefreshText: captcha['refreshText']?.toString() ?? '',
+          sliderCreateFnPath: slider['createFnPath']?.toString().trim() ?? '',
+          sliderVerifyFnPath: slider['verifyFnPath']?.toString().trim() ?? '',
+          sliderRefreshText: slider['refreshText']?.toString() ?? '',
         ),
       );
     }
-    if (specs.isEmpty || submitFnPath.isEmpty) {
+    if (specs.isEmpty ||
+        submitFnPath.isEmpty ||
+        specs.any((spec) => spec.isSliderCaptcha && !spec.hasValidSlider)) {
       if (mounted) {
         setState(() {
           _schemeError = t.login.insufficientFields;
@@ -328,6 +344,7 @@ class _LoginPageState extends State<_SourceLoginBody> {
         seed?.values[accountField] == savedAccount;
     _prefillGeneration = prefillPassword ? recoveryGeneration : null;
     for (final spec in specs) {
+      if (spec.isSliderCaptcha) continue;
       final saved = selected != null && spec.key == 'password'
           ? selectedPassword
           : values[spec.key];
@@ -357,7 +374,7 @@ class _LoginPageState extends State<_SourceLoginBody> {
         _canRememberLogin =
             !PluginAccountAuthenticationService(from).hasApiVerification &&
             accountField != null &&
-            specs.length == 2 &&
+            specs.where((spec) => !spec.isSliderCaptcha).length == 2 &&
             specs.any((spec) => spec.key == 'password' && spec.obscure);
         _rememberLogin =
             _canRememberLogin &&
@@ -476,6 +493,7 @@ class _LoginPageState extends State<_SourceLoginBody> {
     }
     final values = <String, dynamic>{};
     for (final spec in _fields) {
+      if (spec.isSliderCaptcha) continue;
       final text = _controllers[spec.key]?.text ?? '';
       if (spec.required && text.trim().isEmpty) {
         showErrorToast(t.login.requiredFieldEmpty(label: spec.label));
@@ -487,9 +505,36 @@ class _LoginPageState extends State<_SourceLoginBody> {
       _submitting = true;
       _submitError = null;
     });
-    showInfoToast(t.login.loggingIn);
-
     try {
+      final challengeGeneration = pluginSessionWriteFence.generation(source);
+      final challengeScope = _formScope;
+      final installation = LocalPluginInstallationState.instance;
+      bool canUseChallenge() =>
+          mounted &&
+          challengeScope?.installation ==
+              installation.installationEpoch(source) &&
+          challengeScope?.endpoint == pluginEndpointRevision(source) &&
+          !installation.isInstalling(source) &&
+          !installation.isRemoved(source) &&
+          !isPluginEndpointUpdating(source) &&
+          !pluginSessionWriteFence.isChanging(source) &&
+          pluginSessionWriteFence.generation(source) == challengeGeneration;
+      for (final spec in _fields.where((field) => field.isSliderCaptcha)) {
+        if (!canUseChallenge()) throw const PluginSessionChanged();
+        final pass = await SliderCaptchaDialog.show(
+          context,
+          from: source,
+          createFnPath: spec.sliderCreateFnPath,
+          verifyFnPath: spec.sliderVerifyFnPath,
+          refreshText: spec.sliderRefreshText,
+          isCurrent: canUseChallenge,
+          values: Map.unmodifiable(values),
+        );
+        if (pass == null || !mounted) return;
+        if (!canUseChallenge()) throw const PluginSessionChanged();
+        values[spec.key] = pass;
+      }
+      showInfoToast(t.login.loggingIn);
       final authentication = PluginAccountAuthenticationService(from);
       final account = values[_loginIdentityField]?.toString().trim() ?? '';
       final remember = _canRememberLogin && account.isNotEmpty
@@ -667,6 +712,9 @@ class _LoginPageState extends State<_SourceLoginBody> {
     final submitLabel = _submitLabel.isEmpty
         ? t.login.loginButton
         : _submitLabel;
+    final visibleFields = _fields
+        .where((spec) => !spec.isSliderCaptcha)
+        .toList();
     return Scaffold(
       appBar: sourceSecondaryAppBar(
         context,
@@ -703,9 +751,9 @@ class _LoginPageState extends State<_SourceLoginBody> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                for (var i = 0; i < _fields.length; i++) ...[
+                for (var i = 0; i < visibleFields.length; i++) ...[
                   if (i > 0) const SizedBox(height: 20),
-                  _buildField(_fields[i]),
+                  _buildField(visibleFields[i]),
                 ],
                 if (_canRememberLogin)
                   CheckboxListTile(

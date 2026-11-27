@@ -248,6 +248,7 @@ Future<bool> toggleCloudComicFavorite({
   String legacyAllowCollectedReason = '',
   String? collectionTargetId,
   String? collectionTargetName,
+  bool allowUserInput = true,
 }) async {
   final result = await executeCloudFavoriteWorkflow(
     context: context,
@@ -266,6 +267,7 @@ Future<bool> toggleCloudComicFavorite({
     legacyAllowCollectedReason: legacyAllowCollectedReason,
     collectionTargetId: collectionTargetId,
     collectionTargetName: collectionTargetName,
+    allowUserInput: allowUserInput,
   );
   if (result.status != FavoriteWorkflowStatus.completed) {
     throw FavoriteWorkflowIncompleteException(result);
@@ -361,6 +363,7 @@ Future<FavoriteWorkflowExecutionResult> executeCloudFavoriteWorkflow({
   String? collectionTargetId,
   String? collectionTargetName,
   FavoriteWorkflowPluginCall? invokePlugin,
+  bool allowUserInput = true,
 }) {
   final source = (pluginId?.trim().isNotEmpty ?? false)
       ? pluginId!.trim()
@@ -403,6 +406,7 @@ Future<FavoriteWorkflowExecutionResult> executeCloudFavoriteWorkflow({
       collectionTargetId: collectionTargetId,
       collectionTargetName: collectionTargetName,
       invokePlugin: invokePlugin,
+      allowUserInput: allowUserInput,
     );
   }
 
@@ -435,6 +439,7 @@ Future<FavoriteWorkflowExecutionResult> _executeCloudFavoriteWorkflow({
   String? collectionTargetId,
   String? collectionTargetName,
   FavoriteWorkflowPluginCall? invokePlugin,
+  required bool allowUserInput,
 }) async {
   final resolvedPluginId = (pluginId?.trim().isNotEmpty ?? false)
       ? pluginId!.trim()
@@ -491,6 +496,7 @@ Future<FavoriteWorkflowExecutionResult> _executeCloudFavoriteWorkflow({
       currentStatus: currentStatus,
       collectionTargetId: collectionTargetId,
       collectionTargetName: collectionTargetName,
+      allowUserInput: allowUserInput,
       onCommitted: (next) => record(
         next,
         currentStatus,
@@ -530,6 +536,7 @@ Future<FavoriteWorkflowExecutionResult> _executeCloudFavoriteWorkflow({
       action: action,
       currentStatus: currentStatus,
       recordSnapshot: record,
+      allowUserInput: allowUserInput,
     );
   }
 }
@@ -542,6 +549,7 @@ Future<FavoriteWorkflowExecutionResult> _runFavoriteWorkflow({
   required FavoriteWorkflowAction action,
   required bool currentStatus,
   required Future<void> Function(bool) onCommitted,
+  required bool allowUserInput,
   String? collectionTargetId,
   String? collectionTargetName,
 }) async {
@@ -611,7 +619,9 @@ Future<FavoriteWorkflowExecutionResult> _runFavoriteWorkflow({
             ),
           );
         }
-        final userInput = await showFavoriteWorkflowInput(context, input);
+        final userInput = allowUserInput
+            ? await showFavoriteWorkflowInput(context, input)
+            : null;
         response = await invokePlugin(
           pluginId: pluginId,
           fnPath: 'continueFavoriteAction',
@@ -646,6 +656,7 @@ Future<FavoriteWorkflowExecutionResult> _runLegacyFavoriteWorkflow({
   required String comicId,
   required FavoriteWorkflowAction action,
   required bool currentStatus,
+  required bool allowUserInput,
   required Future<void> Function(
     bool next,
     bool previous,
@@ -669,6 +680,7 @@ Future<FavoriteWorkflowExecutionResult> _runLegacyFavoriteWorkflow({
   if (action != FavoriteWorkflowAction.add ||
       !favorited ||
       nextStep != 'selectFolder' ||
+      !allowUserInput ||
       !context.mounted) {
     return FavoriteWorkflowExecutionResult(
       status: FavoriteWorkflowStatus.completed,

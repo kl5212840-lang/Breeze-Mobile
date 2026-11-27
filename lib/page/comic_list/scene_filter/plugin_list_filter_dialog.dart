@@ -10,6 +10,7 @@ import 'package:zephyr/i18n/strings.g.dart';
 import 'package:zephyr/page/video/video_interaction.dart';
 import 'package:zephyr/widgets/year_filter_picker.dart';
 import 'package:zephyr/widgets/filter_option_favorites.dart';
+import 'package:zephyr/widgets/fluent_dropdown.dart';
 import 'package:zephyr/widgets/selection_choice_grid.dart';
 
 /// A draft-only task sheet. Only Apply returns a new filter selection.
@@ -213,9 +214,12 @@ class _PluginListFilterDialogState extends State<PluginListFilterDialog> {
   }
 
   Widget _buildField(BuildContext context, PluginChoiceField field) {
+    if (field.options.isEmpty) return const SizedBox.shrink();
     final selectedPath =
         field.findPathByValue(_selections[field.key]) ?? const [];
-    final levels = field.buildVisibleLevels(_selections[field.key]);
+    final levels = field.isDropdown
+        ? const <PluginChoiceLevel>[]
+        : field.buildVisibleLevels(_selections[field.key]);
     if (levels.length == 1 && levels.first.options.length <= 1) {
       return const SizedBox.shrink();
     }
@@ -229,9 +233,42 @@ class _PluginListFilterDialogState extends State<PluginListFilterDialog> {
             Text(field.label, style: Theme.of(context).textTheme.titleSmall),
             const SizedBox(height: 8),
           ],
-          for (final level in levels)
-            _buildLevel(context, field, level, selectedPath),
+          if (field.isDropdown)
+            _buildDropdown(field)
+          else
+            for (final level in levels)
+              _buildLevel(context, field, level, selectedPath),
         ],
+      ),
+    );
+  }
+
+  Widget _buildDropdown(PluginChoiceField field) {
+    final labels = <String, String>{};
+    void append(List<PluginChoiceOption> options, String indent) {
+      for (final option in options) {
+        labels.putIfAbsent(
+          option.value,
+          () => '$indent${_optionLabel(option)}',
+        );
+        append(option.children, '$indent  ');
+      }
+    }
+
+    append(field.options, '');
+    final selected = field.resolveOption(
+      requestedValue: _selections[field.key],
+      fallbackValue: widget.defaultSelections[field.key],
+    )!;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 320),
+      child: FluentDropdown<String>(
+        value: selected.value,
+        displayValue: _optionLabel(selected),
+        items: labels,
+        onChanged: labels.length > 1
+            ? (value) => setState(() => _selections[field.key] = value)
+            : null,
       ),
     );
   }

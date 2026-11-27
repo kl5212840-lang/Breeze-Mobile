@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/services.dart';
 import 'package:objectbox/objectbox.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -501,7 +502,7 @@ Future<String> _exportBreezeBackup({
     }
     await File(
       p.join(tempDir.path, 'objectbox.json'),
-    ).writeAsString(jsonEncode(database));
+    ).writeAsString(await compute(jsonEncode, database));
 
     // read() waits for queued library mutations before taking the snapshot.
     final library = await VideoLibraryStore.shared.read();
@@ -515,7 +516,7 @@ Future<String> _exportBreezeBackup({
     }
     await File(
       p.join(tempDir.path, 'sync-settings.json'),
-    ).writeAsString(jsonEncode(settingsMetadata));
+    ).writeAsString(await compute(jsonEncode, settingsMetadata));
     final preferences = await PortablePreferences.capture();
     await File(p.join(tempDir.path, 'portable-data.json')).writeAsString(
       jsonEncode({
@@ -871,7 +872,8 @@ Future<bool> _importExtractedBreezeData(
   final incomingChapters = await readBackupChapterProgress(
     Directory(extractDir),
   );
-  final raw = _decodeBackupJson(
+  final raw = await compute(
+    _decodeBackupJson,
     await File(p.join(extractDir, 'objectbox.json')).readAsString(),
   );
   const entityNames = {
@@ -904,7 +906,10 @@ Future<bool> _importExtractedBreezeData(
   VideoLibrarySnapshot? incomingLibrary;
   final portableFile = File(p.join(extractDir, 'portable-data.json'));
   if (await portableFile.exists()) {
-    final portable = _decodeBackupJson(await portableFile.readAsString());
+    final portable = await compute(
+      _decodeBackupJson,
+      await portableFile.readAsString(),
+    );
     if (portable is! Map<String, dynamic> ||
         portable['format'] != 'breeze-portable-data' ||
         portable['version'] != 1 ||

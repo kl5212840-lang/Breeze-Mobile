@@ -154,7 +154,41 @@ Future<void> _initializeCollectionAppearance() async {
 }
 
 class AppScrollBehavior extends MaterialScrollBehavior {
-  const AppScrollBehavior();
+  const AppScrollBehavior({
+    this.showScrollbars,
+    this.alwaysShowScrollbars = false,
+  });
+
+  final bool? showScrollbars;
+  final bool alwaysShowScrollbars;
+
+  static bool defaultVisibility(TargetPlatform platform) => switch (platform) {
+    TargetPlatform.linux ||
+    TargetPlatform.macOS ||
+    TargetPlatform.windows => true,
+    _ => false,
+  };
+
+  @override
+  Widget buildScrollbar(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) {
+    if (showScrollbars == null && !alwaysShowScrollbars) {
+      return super.buildScrollbar(context, child, details);
+    }
+    if (!(showScrollbars ?? defaultVisibility(getPlatform(context))) ||
+        axisDirectionToAxis(details.direction) == Axis.horizontal) {
+      return child;
+    }
+    final controller = details.controller;
+    return Scrollbar(
+      controller: controller,
+      thumbVisibility: alwaysShowScrollbars && controller != null,
+      child: child,
+    );
+  }
 
   @override
   Set<PointerDeviceKind> get dragDevices => {
@@ -979,7 +1013,10 @@ class _MyAppState extends State<MyApp>
                     ),
                   ],
                 ),
-                scrollBehavior: const AppScrollBehavior(),
+                scrollBehavior: AppScrollBehavior(
+                  showScrollbars: globalSettingState.showScrollbars,
+                  alwaysShowScrollbars: globalSettingState.alwaysShowScrollbars,
+                ),
                 builder: (context, child) {
                   Widget content = Actions(
                     actions: <Type, Action<Intent>>{

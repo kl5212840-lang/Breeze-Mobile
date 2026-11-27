@@ -8,6 +8,7 @@ import 'package:zephyr/service/read_recovery.dart';
 import 'package:zephyr/widgets/read_recovery_scope.dart';
 import 'package:zephyr/widgets/pull_refresh_feedback.dart';
 import 'dart:async';
+import 'package:zephyr/config/global/global_setting.dart';
 import 'package:zephyr/config/router/router.gr.dart';
 import 'package:zephyr/page/comic_list/models/comic_list_scene.dart';
 import 'package:zephyr/page/comic_list/cubit/jm_collection_snapshots.dart';
@@ -147,6 +148,10 @@ class SourceProfileContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final showSiteFavorites = context.select(
+      (GlobalSettingCubit? cubit) =>
+          cubit?.state.showSourceSiteFavorites ?? true,
+    );
     final search = SearchStatusState(
       sources: {source, ...legacySources}.toList(),
     );
@@ -162,12 +167,13 @@ class SourceProfileContent extends StatelessWidget {
         sourceName: sourceName,
         videoModules: videoModules,
         accountSettingsEnabled: accountSettingsEnabled,
+        showSiteFavorites: showSiteFavorites,
         cloudFavoriteFunction: cloudFavoriteFunction,
         sources: search.sources,
         avatarUploadFunction: avatarUploadFunction,
         bioUpdateFunction: bioUpdateFunction,
         profileKind: profileKind,
-        jmAccountCollections: jmAccountCollections,
+        jmAccountCollections: jmAccountCollections && showSiteFavorites,
         jmSiteWatchHistory: jmSiteWatchHistory,
         checkinFunction: checkinFunction,
         notificationsFunction: notificationsFunction,
@@ -248,6 +254,7 @@ class _ProfileBody extends StatefulWidget {
     required this.sourceName,
     required this.videoModules,
     required this.accountSettingsEnabled,
+    required this.showSiteFavorites,
     required this.cloudFavoriteFunction,
     required this.sources,
     required this.avatarUploadFunction,
@@ -271,6 +278,7 @@ class _ProfileBody extends StatefulWidget {
   final String sourceName;
   final List<SourceVideoModule> videoModules;
   final bool accountSettingsEnabled;
+  final bool showSiteFavorites;
   final String cloudFavoriteFunction;
   final List<String> sources;
   final String avatarUploadFunction;
@@ -598,6 +606,14 @@ class _ProfileBodyState extends State<_ProfileBody> {
   @override
   void didUpdateWidget(covariant _ProfileBody oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.showSiteFavorites != widget.showSiteFavorites) {
+      if (widget.showSiteFavorites) {
+        unawaited(_loadCloudFavorites());
+      } else {
+        _cloudEpoch++;
+        _cloudLoading = false;
+      }
+    }
     if (oldWidget.backController != widget.backController) {
       oldWidget.backController?.update();
       _syncBackController();
@@ -700,7 +716,7 @@ class _ProfileBodyState extends State<_ProfileBody> {
   }
 
   Future<void> _loadCloudFavorites({bool automatic = false}) {
-    if (!mounted) return Future.value();
+    if (!mounted || !widget.showSiteFavorites) return Future.value();
     if (!_cloudReadActive) {
       _cloudRecovery.invalidate();
       return Future.value();
@@ -1383,7 +1399,7 @@ class _ProfileBodyState extends State<_ProfileBody> {
               (widget.jmAccountCollections || widget.jmSiteWatchHistory))
             _jmAccountCollections(colors),
           SizedBox(height: _brandHero ? 18 : 8),
-          if (!_accountSignedOut) _cloudPreview(),
+          if (!_accountSignedOut && widget.showSiteFavorites) _cloudPreview(),
           _sectionLabel(t.videoSource.localHistory),
           if (widget.videoModules.isNotEmpty)
             Padding(

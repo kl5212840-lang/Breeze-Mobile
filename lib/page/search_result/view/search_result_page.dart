@@ -1,6 +1,7 @@
 import 'package:zephyr/page/source_shell/source_loading_indicator.dart';
 import 'package:zephyr/page/source_shell/source_experience_scope.dart';
 import 'package:zephyr/page/search/method/search_history_entries.dart';
+import 'package:zephyr/page/search/method/search_bookmarks.dart';
 import 'package:zephyr/page/search/method/keyword_search_scope.dart';
 import 'package:zephyr/page/search/method/copy_search_topic.dart';
 import 'package:zephyr/page/search/widget/jm_search_date_chip.dart';
@@ -39,6 +40,9 @@ import 'package:zephyr/widgets/collection_toolbar_metrics.dart';
 import 'package:zephyr/widgets/image_recovery_region.dart';
 import 'package:zephyr/widgets/source_page_divider.dart';
 import 'package:zephyr/widgets/toast.dart';
+import 'package:zephyr/widgets/short_alert.dart';
+import 'package:zephyr/config/router/router.gr.dart' show ComicInfoRoute;
+import 'package:zephyr/type/enum.dart' show ComicEntryType;
 
 SearchEvent searchRetryEvent(
   SearchEvent lastSuccessful,
@@ -58,11 +62,13 @@ SearchEvent searchRetryEvent(
 class SearchResultPage extends StatelessWidget implements AutoRouteWrapper {
   final SearchEvent searchEvent;
   final SearchCubit? searchCubit;
+  final ComicSearchBookmark? bookmark;
 
   const SearchResultPage({
     super.key,
     required this.searchEvent,
     this.searchCubit,
+    this.bookmark,
   });
 
   @override
@@ -94,6 +100,7 @@ class SearchResultPage extends StatelessWidget implements AutoRouteWrapper {
           source: source,
           builder: (_, rules) => _SearchResultPage(
             searchEvent: searchEvent,
+            bookmark: bookmark,
             sourceBlockedCategories: blocked,
             bikaContentRules: rules,
           ),
@@ -107,11 +114,13 @@ class _SearchResultPage extends StatefulWidget {
   final SearchEvent searchEvent;
   final Set<String> sourceBlockedCategories;
   final BikaContentBlockRules bikaContentRules;
+  final ComicSearchBookmark? bookmark;
 
   const _SearchResultPage({
     required this.searchEvent,
     required this.sourceBlockedCategories,
     required this.bikaContentRules,
+    required this.bookmark,
   });
 
   @override
@@ -138,6 +147,9 @@ class _SearchResultPageState extends State<_SearchResultPage>
   bool _filteredPaging = false;
   (String, String, int)? _topicLookupKey;
   Future<CopySearchTopic?>? _topicLookup;
+  final _probedBookmarkPages = <int>{};
+  bool _bookmarkHandled = false;
+  UnifiedComicListItem? _restoredWork;
 
   @override
   void initState() {
@@ -158,6 +170,7 @@ class _SearchResultPageState extends State<_SearchResultPage>
         );
 
     searchEvent = widget.searchEvent;
+    _probedBookmarkPages.add(searchEvent.page);
     _scrollPositions.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final keyword = widget.searchEvent.searchStates.searchKeyword.trim();
@@ -348,6 +361,10 @@ class _SearchResultPageState extends State<_SearchResultPage>
         Column(
           children: [
             controls,
+            if (_bookmarkHandled &&
+                widget.bookmark != null &&
+                _matchesSearchOwner(widget.bookmark!.query, search))
+              _bookmarkMatchTile(),
             if (jmSearchDiscoveryFunction(search.from) != null)
               Padding(
                 padding: const EdgeInsetsDirectional.symmetric(
@@ -674,6 +691,7 @@ class _SearchResultPageState extends State<_SearchResultPage>
         (matchesTitle == null
             ? visible
             : visible.where((entry) => matchesTitle([entry.title])).toList());
+    _locateBookmark(state, entries);
     if (random && entries.isEmpty && state.status == SearchStatus.success) {
       return Center(child: Text(t.searchResult.noVisibleRandomWorks));
     }
@@ -808,6 +826,9 @@ class _SearchResultPageState extends State<_SearchResultPage>
         if (row.sourcePage case final page?)
           (row.comic.source, row.comic.id): page,
     };
+    final canBookmark =
+        !random &&
+        context.watch<GlobalSettingCubit>().state.showSearchBookmarks;
     _presentedPages = random
         ? const []
         : [for (final row in entries) confirmedPages[(row.source, row.id)]];
@@ -829,6 +850,15 @@ class _SearchResultPageState extends State<_SearchResultPage>
         loadMoreFailed: state.status == SearchStatus.getMoreFailure,
         onRetryLoadMore: () => _refresh(SearchStatus.loadingMore),
         onLoadMore: _fetchSearchResult,
+        onEntryLongPress: canBookmark
+            ? (entry) => _promptBookmark(
+                state,
+                entry.from,
+                entry.id,
+                entry.title,
+                confirmedPages[(entry.source, entry.id)],
+              )
+            : null,
       );
     }
     return PluginComicGridSliver(
@@ -843,7 +873,129 @@ class _SearchResultPageState extends State<_SearchResultPage>
       loadMoreFailed: state.status == SearchStatus.getMoreFailure,
       onRetryLoadMore: () => _refresh(SearchStatus.loadingMore),
       onLoadMore: _fetchSearchResult,
+      onEntryLongPress: canBookmark
+          ? (entry, _) => _promptBookmark(
+              state,
+              entry.from,
+              entry.id,
+              entry.title,
+              confirmedPages[(entry.source, entry.id)],
+            )
+          : null,
     );
+  }
+
+  Future<void> _promptBookmark(
+    SearchState state,
+    String source,
+    String comicId,
+    String title,
+    int? page,
+  ) async {
+    final query = state.searchEvent.searchStates;
+    if (query.from.isEmpty ||
+        source.isEmpty ||
+        comicId.isEmpty ||
+        page == null) {
+      return;
+    }
+    final confirmed = await confirmShortAlert(
+      context: context,
+      title: Text(t.searchBookmark.save),
+      content: Text(title),
+      confirmLabel: t.common.save,
+      adaptiveRoute: true,
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      if (!await ComicSearchBookmarks.save(
+        ComicSearchBookmark(
+          query: query,
+          source: source,
+          comicId: comicId,
+          title: title,
+          page: page,
+        ),
+      )) {
+        throw StateError('Could not save bookmark');
+      }
+      if (mounted) showSuccessToast(t.searchBookmark.saved, context: context);
+    } catch (_) {
+      if (mounted) showErrorToast(t.error.saveFailed, context: context);
+    }
+  }
+
+  Widget _bookmarkMatchTile() {
+    final found = _restoredWork;
+    return ListTile(
+      leading: const Icon(Icons.bookmark_outline),
+      title: Text(found?.title ?? t.searchBookmark.notFound),
+      subtitle: found == null ? null : Text(t.searchBookmark.located),
+      trailing: found == null ? null : const Icon(Icons.chevron_right),
+      onTap: found == null
+          ? null
+          : () => context.pushRoute(
+              ComicInfoRoute(
+                comicId: found.id,
+                type: ComicEntryType.normal,
+                from: found.from,
+              ),
+            ),
+    );
+  }
+
+  bool get _bookmarkPending {
+    final bookmark = widget.bookmark;
+    return bookmark != null &&
+        !_bookmarkHandled &&
+        _matchesSearchOwner(bookmark.query, context.read<SearchCubit>().state);
+  }
+
+  void _locateBookmark(SearchState state, List<UnifiedComicListItem> entries) {
+    final bookmark = widget.bookmark;
+    if (bookmark == null ||
+        !_bookmarkPending ||
+        state.status != SearchStatus.success ||
+        !_matchesSearchOwner(bookmark.query, state.searchEvent.searchStates)) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !_bookmarkPending ||
+          !identical(context.read<SearchBloc>().state, state)) {
+        return;
+      }
+      final found = entries.where(
+        (entry) => bookmark.matches(entry.from, entry.id),
+      );
+      if (found.isNotEmpty) {
+        setState(() {
+          _bookmarkHandled = true;
+          _restoredWork = found.first;
+        });
+        return;
+      }
+      final limit = context
+          .read<GlobalSettingCubit>()
+          .state
+          .searchBookmarkProbeCount;
+      final candidates = bookmark.nearbyPages(
+        limit,
+        lastPage: state.totalPages > 0 ? state.totalPages : null,
+      );
+      final untried = candidates.where(
+        (page) => !_probedBookmarkPages.contains(page),
+      );
+      if (untried.isEmpty) {
+        setState(() => _bookmarkHandled = true);
+      } else {
+        final next = untried.first;
+        _probedBookmarkPages.add(next);
+        context.read<SearchBloc>().add(
+          SearchEvent(searchStates: bookmark.query, page: next),
+        );
+      }
+    });
   }
 
   void _refresh(SearchStatus status) {
@@ -852,7 +1004,8 @@ class _SearchResultPageState extends State<_SearchResultPage>
   }
 
   void _fillShortViewport(SearchState state) {
-    if (state.status != SearchStatus.success ||
+    if (_bookmarkPending ||
+        state.status != SearchStatus.success ||
         state.currentPage != context.read<SearchBloc>().firstLoadedPage ||
         state.hasReachedMax ||
         identical(_viewportFillRequestedFor, state)) {
@@ -919,7 +1072,8 @@ class _SearchResultPageState extends State<_SearchResultPage>
       }
     }
 
-    if (!_filteredPaging &&
+    if (!_bookmarkPending &&
+        !_filteredPaging &&
         _isBottom &&
         ModalRoute.isCurrentOf(context) != false) {
       _fetchSearchResult();
