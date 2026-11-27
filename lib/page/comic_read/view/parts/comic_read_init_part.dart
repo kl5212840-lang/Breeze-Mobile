@@ -94,6 +94,8 @@ extension _ComicReadInitPart on _ComicReadPageState {
       return;
     }
     if (previous.readMode != setting.readMode) {
+      _layoutRevision++;
+      _changingLayout = false;
       _layoutPageAnchor = null;
       return;
     }

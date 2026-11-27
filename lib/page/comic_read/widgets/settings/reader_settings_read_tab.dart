@@ -62,12 +62,21 @@ class _ReadModeSection extends StatelessWidget {
     // 点选即写覆盖（点当前高亮的值 = 再确认一次，无变化不写库）。
     final effective = context.watchTargetReadSetting();
     final readMode = effective.readMode;
-    final showDeviceOptions = isMobilePlatform && !context.isEditingPerComic;
-    final autoDoublePage =
-        showDeviceOptions && effective.autoDoublePageInLandscape;
-    final canUseDoublePage =
-        effective.doublePageMode ||
-        (isMobilePlatform && effective.autoDoublePageInLandscape);
+    final editingPerComic = context.isEditingPerComic;
+    final showDeviceOptions = isMobilePlatform && !editingPerComic;
+    final automaticLayout =
+        isMobilePlatform && effective.autoDoublePageInLandscape;
+    final overrideKeys = editingPerComic
+        ? context.watch<ComicReadPreferenceCubit>().state.override?.keys
+        : null;
+    final doublePage = resolveReaderViewportLayout(
+      effective,
+      orientation: automaticLayout && editingPerComic
+          ? MediaQuery.orientationOf(context)
+          : null,
+      overrideKeys: overrideKeys,
+    ).doublePageMode;
+    final canUseDoublePage = doublePage || automaticLayout;
 
     Future<void> selectReadMode(int mode) async {
       HapticFeedback.selectionClick();
@@ -127,14 +136,17 @@ class _ReadModeSection extends StatelessWidget {
             ),
           ],
         ),
-        if (!autoDoublePage)
+        if (!showDeviceOptions || !automaticLayout)
           _SettingsSwitchTile(
             title: t.reader.doublePage,
-            value: effective.doublePageMode,
+            value: doublePage,
             onChanged: (value) {
               HapticFeedback.selectionClick();
               context.updateEffectiveReadSetting(
                 (current) => current.copyWith(doublePageMode: value),
+                includeKeys: automaticLayout
+                    ? const {'doublePageMode'}
+                    : const {},
               );
             },
           ),

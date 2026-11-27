@@ -287,6 +287,19 @@ void main() {
       await rotate(const Size(844 * 3, 390 * 3));
       expect(reader.state.totalSlots, 3);
       expect(pager.page, 2);
+      // A single-page override must be storable even when false already
+      // equals the underlying global manual value.
+      await preference.clearOverride();
+      await tester.pump(const Duration(milliseconds: 100));
+      await preference.updateField(
+        global.state.readSetting,
+        (setting) => setting.copyWith(doublePageMode: false),
+        includeKeys: const {'doublePageMode'},
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(reader.state.totalSlots, 5);
+      expect(preference.state.override?.keys, contains('doublePageMode'));
+      expect(global.state.readSetting.doublePageMode, isFalse);
       expect(release.isCompleted, isFalse);
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());

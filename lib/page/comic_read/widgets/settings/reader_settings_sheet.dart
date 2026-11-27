@@ -351,13 +351,15 @@ extension EffectiveReadSettingX on BuildContext {
 
   /// 按编辑目标写入：本漫→patch（只含变化 key），全局→全局设置。
   Future<Set<String>> updateEffectiveReadSetting(
-    ReadSettingState Function(ReadSettingState current) fn,
-  ) {
+    ReadSettingState Function(ReadSettingState current) fn, {
+    Set<String> includeKeys = const {},
+  }) {
     final global = read<GlobalSettingCubit>();
     if (isEditingPerComic) {
       return read<ComicReadPreferenceCubit>().updateField(
         global.state.readSetting,
         fn,
+        includeKeys: includeKeys,
       );
     }
     global.updateReadSetting(fn);

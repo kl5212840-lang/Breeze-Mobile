@@ -34,7 +34,11 @@ class ReaderOrientationController {
             DeviceOrientation.landscapeRight,
           ]
         : allowRotation
-        ? DeviceOrientation.values
+        ? const [
+            DeviceOrientation.portraitUp,
+            DeviceOrientation.landscapeLeft,
+            DeviceOrientation.landscapeRight,
+          ]
         : const [DeviceOrientation.portraitUp, DeviceOrientation.portraitDown];
     final previousRequest = _pendingRequest;
     final request = _applyAfter(previousRequest, orientations);

@@ -92,14 +92,16 @@ class ComicReadPreferenceCubit extends Cubit<ComicReadPreferenceState> {
   /// 返回实际变化的 key（为空表示值没变化，什么都没写）。
   Future<Set<String>> updateField(
     ReadSettingState global,
-    ReadSettingState Function(ReadSettingState current) updates,
-  ) async {
+    ReadSettingState Function(ReadSettingState current) updates, {
+    Set<String> includeKeys = const {},
+  }) async {
     if (state.uniqueKey.isEmpty) return const {};
     final result = ComicReadPreferenceService.upsertOverride(
       state.source,
       state.comicId,
       global,
       updates,
+      includeKeys: includeKeys,
     );
     if (!_overrideEquals(result.override, state.override)) {
       emit(
