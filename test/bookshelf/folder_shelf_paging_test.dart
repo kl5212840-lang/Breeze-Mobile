@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:worker_manager/worker_manager.dart';
 import 'package:zephyr/main.dart';
@@ -7,6 +9,7 @@ import 'package:zephyr/page/bookshelf/bloc/folder_shelf_bloc.dart';
 import 'package:zephyr/page/bookshelf/cubit/search_status.dart';
 import 'package:zephyr/page/bookshelf/models/shelf_page_mode.dart';
 import 'package:zephyr/page/bookshelf/service/comic_folder_service.dart';
+import 'package:zephyr/src/rust/frb_generated.dart';
 
 import '../test_helper.dart';
 
@@ -47,7 +50,21 @@ ComicLink _link(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  // Cargo's host library can be outside FRB's default rust/target/release
+  // directory in Flutter hook builds. The FRB environment override also
+  // reaches both workers, which normalize every projected work.
+  final explicitNativeLibrary =
+      Platform
+          .environment['FRB_DART_LOAD_EXTERNAL_LIBRARY_NATIVE_LIB_DIR']
+          ?.isNotEmpty ==
+      true;
+  var nativeInitialized = false;
   setUpAll(() async {
+    if (explicitNativeLibrary) {
+      // Fail in setup if the override points at a stale or wrong-arch build.
+      await RustLib.init();
+      nativeInitialized = true;
+    }
     await TestObjectBoxHelper.setUpTestObjectBox();
     debugShelfDbRootPath = TestObjectBoxHelper.tempPath;
     await workerManager.init(isolatesCount: 2);
@@ -56,6 +73,7 @@ void main() {
     await workerManager.dispose();
     debugShelfDbRootPath = null;
     await TestObjectBoxHelper.tearDownTestObjectBox();
+    if (nativeInitialized) RustLib.dispose();
   });
   tearDown(TestObjectBoxHelper.cleanComicFolderBoxes);
 
