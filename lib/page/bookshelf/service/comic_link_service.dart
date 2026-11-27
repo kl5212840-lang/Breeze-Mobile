@@ -96,6 +96,7 @@ class ComicLinkService {
           ComicLink_.createdAt,
           flags: sortAscending ? 0 : Order.descending,
         )
+        .order(ComicLink_.id)
         .build();
     try {
       return query.find();

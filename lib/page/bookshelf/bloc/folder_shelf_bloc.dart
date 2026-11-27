@@ -3,8 +3,9 @@ import 'package:zephyr/service/known_comic_metadata.dart';
 import 'package:zephyr/util/text/public_search_text.dart';
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:developer' show Timeline;
 import 'package:flutter/services.dart';
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, setEquals;
 
 import 'package:bloc/bloc.dart';
 import 'package:zephyr/i18n/strings.g.dart';
@@ -33,6 +34,17 @@ export 'package:zephyr/page/bookshelf/bloc/folder_shelf_state.dart';
 /// Test-only worker database root; production keeps the normal app directory.
 String? debugShelfDbRootPath;
 
+const comicShelfPageSize = 48;
+
+typedef _ComicShelfRow = ({int id, String key});
+typedef _ShelfScope = (
+  ShelfPageMode,
+  String,
+  SearchStatusState?,
+  ShelfFacetSelection,
+  KeywordSearchScope?,
+);
+
 class _ShelfLoad {
   _ShelfLoad(this.scope);
   final Object scope;
@@ -55,6 +67,7 @@ class FolderShelfBloc extends Bloc<FolderShelfEvent, FolderShelfState> {
        _active = active,
        super(FolderShelfState(mode: mode)) {
     on<FolderShelfLoadRequested>(_onLoadRequested);
+    on<FolderShelfNextPage>(_onNextPage);
     on<FolderShelfSetFacets>((event, emit) {
       _advanceEpoch();
       emit(
@@ -103,7 +116,11 @@ class FolderShelfBloc extends Bloc<FolderShelfEvent, FolderShelfState> {
       ShelfPageMode.download => {UnifiedComicDownload, ComicLink, ComicFolder},
     };
     _storageWatch = objectbox.store.entityChanges.listen((types) {
-      if (!types.any(watched.contains)) return;
+      if (!types.any(watched.contains) &&
+          !(types.contains(UnifiedComicHistory) &&
+              _usesViewTime(_requestedSearch?.sort))) {
+        return;
+      }
       _storageRevision++;
       _storageDirty = true;
       _scheduleStorageReload();
@@ -115,8 +132,15 @@ class FolderShelfBloc extends Bloc<FolderShelfEvent, FolderShelfState> {
   bool _storageScheduled = false, _storageDirty = false, _closing = false;
   bool _active;
   int _storageRevision = 0;
+  int _loadedStorageRevision = -1;
+  List<_ComicShelfRow>? _loadedRows;
+  Set<String> _loadedComicKeys = const {};
+  final _loadedDepths = <_ShelfScope, int>{};
+  Object? _pageRequest;
+  int _activationRevision = 0;
 
   void setStorageActive(bool active) {
+    if (_active != active) _activationRevision++;
     _active = active;
     _scheduleStorageReload();
   }
@@ -153,14 +177,7 @@ class FolderShelfBloc extends Bloc<FolderShelfEvent, FolderShelfState> {
   // Committed rows keep state.search until the new snapshot is ready.
   SearchStatusState? _requestedSearch;
   KeywordSearchScope _keywordScope;
-  (
-    ShelfPageMode,
-    String,
-    SearchStatusState?,
-    ShelfFacetSelection,
-    KeywordSearchScope?,
-  )?
-  _loadedScope;
+  _ShelfScope? _loadedScope;
 
   /// A source chip changes membership inside the current viewport.
   Object? get loadedViewportScope => switch (_loadedScope) {
@@ -168,9 +185,11 @@ class FolderShelfBloc extends Bloc<FolderShelfEvent, FolderShelfState> {
       (mode, path, search?.copyWith(sources: const []), facets, keywordScope),
     null => null,
   };
+  int get resultComicKeyCount => _loadedComicKeys.length;
+
   bool get hasCurrentSnapshot => _loadedScope == _scope;
 
-  Object get _scope => (
+  _ShelfScope get _scope => (
     state.mode,
     state.currentPath,
     _requestedSearch,
@@ -191,6 +210,7 @@ class FolderShelfBloc extends Bloc<FolderShelfEvent, FolderShelfState> {
     for (final load in [..._preparedLoads.values, ..._activeLoads]) {
       if (!identical(load, keep)) load.finish(false);
     }
+    _pageRequest = null;
     return ++_loadEpoch;
   }
 
@@ -258,15 +278,26 @@ class FolderShelfBloc extends Bloc<FolderShelfEvent, FolderShelfState> {
         _ShelfLoad((currentMode, currentPath, search, facets, keywordScope));
     _activeLoads.add(load);
     final epoch = _advanceEpoch(keep: load);
-    if (!quiet)
-      emit(state.copyWith(isLoading: true, error: null, facets: facets));
+    if (!quiet || state.isLoadingPage || state.pageFailed) {
+      emit(
+        state.copyWith(
+          isLoading: quiet ? state.isLoading : true,
+          isLoadingPage: false,
+          pageFailed: false,
+          error: quiet ? state.error : null,
+          facets: facets,
+        ),
+      );
+    }
     try {
       if (!quiet && !load.manual && loadTask == null) {
         await restoreKnownComicMetadata(kind: currentMode.name);
       }
       if (emit.isDone || epoch != _loadEpoch) return;
       final token = captureWorkerIsolateToken();
+      final scope = (currentMode, currentPath, search, facets, keywordScope);
       final payload = {
+        'limit': _loadedDepths[scope] ?? comicShelfPageSize,
         'mode': currentMode.name,
         'currentPath': currentPath,
         'dbRootPath': debugShelfDbRootPath,
@@ -285,8 +316,9 @@ class FolderShelfBloc extends Bloc<FolderShelfEvent, FolderShelfState> {
               ));
       if (emit.isDone ||
           epoch != _loadEpoch ||
-          storageRevision != _storageRevision)
+          storageRevision != _storageRevision) {
         return;
+      }
 
       final error = result['error']?.toString() ?? '';
       if (error.isNotEmpty) {
@@ -294,9 +326,10 @@ class FolderShelfBloc extends Bloc<FolderShelfEvent, FolderShelfState> {
       }
 
       final comics = result['comics'] as List<ComicSimplifyEntryInfo>;
-      final visibleKeys = comics
-          .map((comic) => '${comic.from.trim()}:${comic.id}')
-          .toSet();
+      final rows = (result['rows'] as List?)?.cast<_ComicShelfRow>();
+      final visibleKeys = rows != null
+          ? {for (final row in rows) row.key}
+          : {for (final comic in comics) '${comic.from.trim()}:${comic.id}'};
       final folders = result['folders'] as List<ComicFolder>;
       final syncIdMap = _buildSyncIdMap(_folderType);
       final visibleFolderPaths = folders
@@ -306,7 +339,10 @@ class FolderShelfBloc extends Bloc<FolderShelfEvent, FolderShelfState> {
           )
           .toSet();
 
-      _loadedScope = (currentMode, currentPath, search, facets, keywordScope);
+      _loadedScope = scope;
+      _loadedRows = rows;
+      _loadedComicKeys = visibleKeys;
+      _loadedStorageRevision = storageRevision;
       emit(
         state.copyWith(
           folders: folders,
@@ -315,6 +351,7 @@ class FolderShelfBloc extends Bloc<FolderShelfEvent, FolderShelfState> {
                   ?.cast<String, ComicShelfFolderCount>() ??
               const {},
           comics: comics,
+          comicTotal: rows?.length,
           selectedComicKeys: state.selectedComicKeys.intersection(visibleKeys),
           selectedFolderPaths: state.selectedFolderPaths.intersection(
             visibleFolderPaths,
@@ -344,6 +381,134 @@ class FolderShelfBloc extends Bloc<FolderShelfEvent, FolderShelfState> {
     }
   }
 
+  bool _usesViewTime(String? sort) =>
+      !_isHistoryMode && (sort == 'vd' || sort == 'va');
+
+  Future<void> _onNextPage(
+    FolderShelfNextPage event,
+    Emitter<FolderShelfState> emit,
+  ) async {
+    final scope = _loadedScope;
+    final rows = _loadedRows;
+    if (!_active ||
+        _closing ||
+        _pageRequest != null ||
+        _activeLoads.isNotEmpty ||
+        _loadedStorageRevision != _storageRevision ||
+        scope == null ||
+        !hasCurrentSnapshot ||
+        rows == null ||
+        !state.hasMoreComics ||
+        state.isLoading ||
+        state.pageFailed && !event.retry) {
+      return;
+    }
+
+    final request = _pageRequest = Object();
+    final activation = _activationRevision;
+    final epoch = _loadEpoch;
+    final revision = _storageRevision;
+    final offset = state.comics.length;
+    final page = rows.skip(offset).take(comicShelfPageSize).toList();
+    final type = _folderType;
+    final token = captureWorkerIsolateToken();
+    final dbRootPath = debugShelfDbRootPath;
+    emit(state.copyWith(isLoadingPage: true, pageFailed: false));
+    bool isCurrent() =>
+        !emit.isDone &&
+        _active &&
+        activation == _activationRevision &&
+        identical(_pageRequest, request) &&
+        epoch == _loadEpoch &&
+        revision == _storageRevision;
+    try {
+      final result = await _executeComicShelfPage(
+        page,
+        type,
+        dbRootPath,
+        token,
+      );
+      if (!isCurrent()) return;
+      final comics = result['comics'] as List<ComicSimplifyEntryInfo>;
+      _loadedDepths[scope] = offset + comics.length;
+      emit(
+        state.copyWith(
+          comics: [...state.comics, ...comics],
+          comicSearchTexts: {
+            ...state.comicSearchTexts,
+            ...(result['comicSearchTexts'] as Map<String, String>),
+          },
+          isLoadingPage: false,
+        ),
+      );
+    } catch (_) {
+      if (isCurrent()) {
+        emit(state.copyWith(isLoadingPage: false, pageFailed: true));
+      }
+    } finally {
+      if (identical(_pageRequest, request)) {
+        _pageRequest = null;
+        if (!emit.isDone && state.isLoadingPage) {
+          emit(state.copyWith(isLoadingPage: false));
+        }
+      }
+    }
+  }
+
+  /// Downloads export uses the exact ordered rows represented by selection,
+  /// including works whose cards have never been on screen.
+  Future<List<ComicSimplifyEntryInfo>> selectedComicsForExport(
+    FolderShelfState snapshot,
+  ) async {
+    if (!_active ||
+        _closing ||
+        !hasCurrentSnapshot ||
+        state.isLoading ||
+        state.currentPath != snapshot.currentPath ||
+        state.search != snapshot.search ||
+        state.facets != snapshot.facets ||
+        !setEquals(state.selectedComicKeys, snapshot.selectedComicKeys)) {
+      return [];
+    }
+    final rows = _loadedRows;
+    if (rows == null) {
+      return [
+        for (final comic in snapshot.comics)
+          if (snapshot.selectedComicKeys.contains(
+            '${comic.from.trim()}:${comic.id}',
+          ))
+            comic,
+      ];
+    }
+    final selection = snapshot.selectedComicKeys;
+    if (selection.isEmpty) return [];
+    final selected = [
+      for (final row in rows)
+        if (selection.contains(row.key)) row,
+    ];
+    final epoch = _loadEpoch;
+    final revision = _storageRevision;
+    final activation = _activationRevision;
+    final type = _folderType;
+    final token = captureWorkerIsolateToken();
+    final dbRootPath = debugShelfDbRootPath;
+    final result = await _executeComicShelfPage(
+      selected,
+      type,
+      dbRootPath,
+      token,
+    );
+    if (!(hasCurrentSnapshot &&
+        _active &&
+        activation == _activationRevision &&
+        epoch == _loadEpoch &&
+        revision == _storageRevision &&
+        setEquals(state.selectedComicKeys, selection))) {
+      return [];
+    }
+    return result['comics'] as List<ComicSimplifyEntryInfo>;
+  }
+
   /// 历史无文件夹：导航/文件夹变更事件直接忽略（历史恒为根目录）。
   bool get _isHistoryMode => state.mode == ShelfPageMode.history;
 
@@ -355,10 +520,9 @@ class FolderShelfBloc extends Bloc<FolderShelfEvent, FolderShelfState> {
       ? state.facets
       : const ShelfFacetSelection(scope: ShelfFacetScope.all);
 
-  Set<String> get _selectedVisibleComics =>
-      state.selectedComicKeys.intersection({
-        for (final comic in state.comics) '${comic.from.trim()}:${comic.id}',
-      });
+  Set<String> get _selectedVisibleComics => hasCurrentSnapshot
+      ? state.selectedComicKeys.intersection(_loadedComicKeys)
+      : <String>{};
 
   Set<String> get _visibleFolderPaths {
     final syncIdMap = _buildSyncIdMap(_folderType);
@@ -555,10 +719,8 @@ class FolderShelfBloc extends Bloc<FolderShelfEvent, FolderShelfState> {
     FolderShelfSelectAll event,
     Emitter<FolderShelfState> emit,
   ) async {
-    if (state.isLoading) return;
-    final allComics = state.comics
-        .map((c) => '${c.from.trim()}:${c.id}')
-        .toSet();
+    if (state.isLoading || !hasCurrentSnapshot) return;
+    final allComics = _loadedComicKeys;
     // 历史无文件夹，全选只选中漫画。
     final allFolders = _isHistoryMode
         ? <String>{}
@@ -766,6 +928,20 @@ Future<Map<String, dynamic>> _runFolderShelfLoadTask(
     final sortByViewTime =
         (mode == ShelfPageMode.favorite || mode == ShelfPageMode.download) &&
         (sort == 'vd' || sort == 'va');
+    final facets =
+        payload['facets'] as ShelfFacetSelection? ??
+        const ShelfFacetSelection();
+    final sourceFilter = _sourceFilterFromSearch(search);
+    if (!sortByViewTime && !facets.isActive && keyword.trim().isEmpty) {
+      return _loadOrdinaryComicShelf(
+        type: folderType,
+        currentPath: currentPath,
+        ascending: sortAscending,
+        sources: sourceFilter,
+        limit: payload['limit'] as int,
+      );
+    }
+
     final viewTimes = <String, DateTime>{
       if (sortByViewTime)
         for (final history in objectbox.unifiedHistoryBox.getAll().where(
@@ -789,11 +965,6 @@ Future<Map<String, dynamic>> _runFolderShelfLoadTask(
         }
       }
     }
-    final sourceFilter = _sourceFilterFromSearch(search);
-
-    final facets =
-        payload['facets'] as ShelfFacetSelection? ??
-        const ShelfFacetSelection();
     if (facets.isActive || keyword.trim().isNotEmpty) {
       // Keyword-only lookup has always spanned all folders. Use the same
       // public-metadata snapshot and scope for its display and management.
@@ -869,15 +1040,6 @@ Future<Map<String, dynamic>> _runFolderShelfLoadTask(
       };
     }
 
-    // 历史无文件夹体系：直读历史表，按更新时间排序。
-    if (mode == ShelfPageMode.history) {
-      return _loadHistoryShelf(
-        sortAscending: sortAscending,
-        keyword: keyword,
-        sourceFilter: sourceFilter,
-      );
-    }
-
     return objectbox.store.runInTransaction<Map<String, dynamic>>(
       TxMode.read,
       () {
@@ -933,6 +1095,211 @@ Future<Map<String, dynamic>> _runFolderShelfLoadTask(
       'comicSearchTexts': <String, String>{},
     };
   }
+}
+
+// Build the ordered identity snapshot once. Full ObjectBox records are read
+// in batches for legacy keys/source aliases, but only the requested prefix is
+// mapped to cards or parsed for public metadata.
+Map<String, dynamic> _loadOrdinaryComicShelf({
+  required ComicFolderType type,
+  required String currentPath,
+  required bool ascending,
+  required Set<String>? sources,
+  required int limit,
+}) => objectbox.store.runInTransaction(TxMode.read, () {
+  final folders = type == ComicFolderType.history
+      ? <ComicFolder>[]
+      : ComicFolderService.listChildFolders(
+          currentPath,
+          type,
+          sortAscending: ascending,
+        );
+  final rows = switch (type) {
+    ComicFolderType.history => _historyShelfRows(ascending, sources),
+    ComicFolderType.favorite => _linkedShelfRows(
+      type,
+      currentPath,
+      ascending,
+      sources,
+      objectbox.unifiedFavoriteBox,
+      UnifiedComicFavorite_.deleted.equals(false),
+      UnifiedComicFavorite_.uniqueKey,
+      (row) => (row.id, row.uniqueKey, row.source, row.comicId),
+    ),
+    ComicFolderType.download => _linkedShelfRows(
+      type,
+      currentPath,
+      ascending,
+      sources,
+      objectbox.unifiedDownloadBox,
+      UnifiedComicDownload_.deleted.equals(false),
+      UnifiedComicDownload_.uniqueKey,
+      (row) => (row.id, row.uniqueKey, row.source, row.comicId),
+    ),
+  };
+  return {
+    'folders': folders,
+    if (type == ComicFolderType.favorite)
+      'folderCounts': _favoriteFolderCounts(folders, sources),
+    'rows': rows,
+    ..._projectComicShelfCards(rows.take(limit).toList(), type),
+  };
+});
+
+const _shelfScanBatchSize = 256;
+
+List<_ComicShelfRow> _historyShelfRows(bool ascending, Set<String>? sources) {
+  final box = objectbox.unifiedHistoryBox;
+  final query = box
+      .query(UnifiedComicHistory_.deleted.equals(false))
+      .order(
+        UnifiedComicHistory_.updatedAt,
+        flags: ascending ? 0 : Order.descending,
+      )
+      .order(UnifiedComicHistory_.id)
+      .build();
+  final List<int> ids;
+  try {
+    ids = query.findIds();
+  } finally {
+    query.close();
+  }
+  return [
+    for (var start = 0; start < ids.length; start += _shelfScanBatchSize)
+      for (final row in Timeline.timeSync(
+        'Comic shelf history identities',
+        () => box.getMany(ids.skip(start).take(_shelfScanBatchSize).toList()),
+      ))
+        if (row != null &&
+            (sources == null || sources.contains(row.source.trim())))
+          (id: row.id, key: '${row.source.trim()}:${row.comicId}'),
+  ];
+}
+
+List<_ComicShelfRow> _linkedShelfRows<T>(
+  ComicFolderType type,
+  String currentPath,
+  bool ascending,
+  Set<String>? sources,
+  Box<T> box,
+  Condition<T> live,
+  QueryStringProperty<T> keyProperty,
+  (int, String, String, String) Function(T) identity,
+) {
+  final links = ComicLinkService.listLinks(
+    currentPath.isEmpty ? null : currentPath,
+    type,
+    sortAscending: ascending,
+  );
+  final refsByStoredKey = <String, _ComicShelfRow>{};
+  final uniqueKeys = {for (final link in links) link.comicUniqueKey}.toList();
+  for (var start = 0; start < uniqueKeys.length; start += _shelfScanBatchSize) {
+    final keys = uniqueKeys.skip(start).take(_shelfScanBatchSize).toList();
+    final query = box.query(live.and(keyProperty.oneOf(keys))).build();
+    try {
+      final records = Timeline.timeSync(
+        'Comic shelf linked identities',
+        query.find,
+        arguments: {'keys': keys.length},
+      );
+      for (final row in records) {
+        final (id, storedKey, rawSource, comicId) = identity(row);
+        final source = rawSource.trim();
+        if (sources == null || sources.contains(source)) {
+          refsByStoredKey[storedKey] = (id: id, key: '$source:$comicId');
+        }
+      }
+    } finally {
+      query.close();
+    }
+  }
+  final seen = <String>{};
+  return [
+    for (final link in links)
+      if (refsByStoredKey[link.comicUniqueKey] case final row?)
+        if (seen.add(row.key)) row,
+  ];
+}
+
+Future<Map<String, dynamic>> _executeComicShelfPage(
+  List<_ComicShelfRow> rows,
+  ComicFolderType type,
+  String? dbRootPath,
+  RootIsolateToken? token,
+) => workerManager.execute(
+  () => _runComicShelfPageTask(rows, type, dbRootPath, token),
+);
+
+Future<Map<String, dynamic>> _runComicShelfPageTask(
+  List<_ComicShelfRow> rows,
+  ComicFolderType type,
+  String? dbRootPath,
+  RootIsolateToken? token,
+) async {
+  ensureWorkerIsolateInitialized(token);
+  objectbox = await ObjectBox.create(dbRootPath: dbRootPath);
+  return objectbox.store.runInTransaction(
+    TxMode.read,
+    () => _projectComicShelfCards(rows, type),
+  );
+}
+
+Map<String, dynamic> _projectComicShelfCards(
+  List<_ComicShelfRow> rows,
+  ComicFolderType type,
+) => Timeline.timeSync(
+  'Comic shelf card projection',
+  () => _readComicShelfCards(rows, type),
+  arguments: {'count': rows.length, 'kind': type.name},
+);
+
+Map<String, dynamic> _readComicShelfCards(
+  List<_ComicShelfRow> rows,
+  ComicFolderType type,
+) {
+  final ids = [for (final row in rows) row.id];
+  final comics = <ComicSimplifyEntryInfo>[];
+  final searchTexts = <String, String>{};
+  void read<T>(
+    List<T?> records,
+    UnifiedComicListItem Function(T) map,
+    bool Function(T) isDeleted,
+  ) {
+    for (final (index, row) in records.indexed) {
+      if (row == null || isDeleted(row)) {
+        throw StateError('Comic shelf snapshot changed');
+      }
+      final comic = map(row).toSimplifyEntryInfo();
+      final key = '${comic.from.trim()}:${comic.id}';
+      if (rows[index].key != key) {
+        throw StateError('Comic shelf snapshot changed');
+      }
+      comics.add(comic);
+      searchTexts[key] = _buildComicSearchText(row);
+    }
+  }
+
+  switch (type) {
+    case ComicFolderType.favorite:
+      read(
+        objectbox.unifiedFavoriteBox.getMany(ids),
+        unifiedComicFromUnifiedFavorite,
+        (row) => row.deleted,
+      );
+    case ComicFolderType.history:
+      read(
+        objectbox.unifiedHistoryBox.getMany(ids),
+        unifiedComicFromUnifiedHistory,
+        (row) => row.deleted,
+      );
+    case ComicFolderType.download:
+      read(
+        objectbox.unifiedDownloadBox.getMany(ids),
+        unifiedComicFromUnifiedDownload,
+        (row) => row.deleted,
+      );
+  }
+  return {'comics': comics, 'comicSearchTexts': searchTexts};
 }
 
 /// Direct memberships only, from the same database snapshot as the visible
@@ -1011,51 +1378,6 @@ Map<String, ComicShelfFolderCount> _favoriteFolderCounts(
         subfolders: childCounts[id] ?? 0,
       ),
   };
-}
-
-/// 历史无文件夹体系：直接查询历史表，按 updatedAt 排序（与旧 LocalShelfPage 一致）。
-Map<String, dynamic> _loadHistoryShelf({
-  required bool sortAscending,
-  required String keyword,
-  required Set<String>? sourceFilter,
-}) {
-  final condition = UnifiedComicHistory_.deleted.equals(false);
-  final query = objectbox.unifiedHistoryBox
-      .query(condition)
-      .order(
-        UnifiedComicHistory_.updatedAt,
-        flags: sortAscending ? 0 : Order.descending,
-      )
-      .build();
-  try {
-    final isSearching = keyword.trim().isNotEmpty;
-    final normalizedKeyword = isSearching ? _normalizeSearchText(keyword) : '';
-    final comics = <ComicSimplifyEntryInfo>[];
-    final comicSearchTexts = <String, String>{};
-    for (final history in query.find()) {
-      if (sourceFilter != null &&
-          !sourceFilter.contains(history.source.trim())) {
-        continue;
-      }
-      final info = unifiedComicFromUnifiedHistory(
-        history,
-      ).toSimplifyEntryInfo();
-      final key = '${info.from.trim()}:${info.id}';
-      final searchText = _buildComicSearchText(history);
-      if (isSearching && !searchText.contains(normalizedKeyword)) {
-        continue;
-      }
-      comics.add(info);
-      comicSearchTexts[key] = searchText;
-    }
-    return {
-      'folders': <ComicFolder>[],
-      'comics': comics,
-      'comicSearchTexts': comicSearchTexts,
-    };
-  } finally {
-    query.close();
-  }
 }
 
 void _sortShelfItemsByViewTime(

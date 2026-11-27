@@ -66,6 +66,26 @@ class JmCollectionMetadata {
     }
   });
 
+  Future<void> restoreStored(
+    String account,
+    String source,
+    Set<String> ids, {
+    required bool Function() canApply,
+  }) async {
+    await _load(account);
+    if (!canApply()) return;
+    final values = _values[account]!;
+    try {
+      ComicPublicMetadata.apply(source, {
+        for (final id in ids)
+          if (values[id] case final metadata?)
+            id: metadata.map((row) => row.toJson()).toList(),
+      });
+    } catch (_) {
+      /* Let other sources restore their independent caches. */
+    }
+  }
+
   Future<List<UnifiedComicListItem>> hydrate(
     String account,
     List<UnifiedComicListItem> rows, {

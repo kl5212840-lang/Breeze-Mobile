@@ -3,12 +3,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:zephyr/main.dart' show objectbox;
 import 'package:zephyr/page/comic_list/cubit/jm_collection_metadata.dart';
 import 'package:zephyr/page/comic_list/cubit/jm_collection_snapshots.dart';
 import 'package:zephyr/page/comic_list/cubit/plugin_paged_comic_list_cubit.dart';
 import 'package:zephyr/plugin/bridge/plugin_config_bridge.dart';
 import 'package:zephyr/plugin/bridge/plugin_session_write_fence.dart';
 import 'package:zephyr/widgets/comic_entry/models/models.dart';
+import 'package:zephyr/service/known_comic_metadata.dart';
 import 'package:zephyr/page/search_result/view/source_loaded_result_filter.dart';
 import '../test_helper.dart';
 
@@ -95,6 +97,45 @@ void main() {
   tearDown(() async {
     await JmCollectionMetadata.instance.settle();
     await JmCollectionSnapshots.instance.flush();
+  });
+
+  test('cached shelf restoration updates exact live record IDs', () async {
+    final account = JmCollectionSnapshots.instance.accountScope(source)!;
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setString(
+      '${JmCollectionMetadata.prefix}$account',
+      jsonEncode({
+        'version': 1,
+        'works': {
+          for (final id in ['live', 'deleted', 'wrong-source'])
+            id: [
+              {
+                'type': 'tags',
+                'name': '标签',
+                'value': ['tag-$id'],
+              },
+            ],
+        },
+      }),
+    );
+    final box = objectbox.unifiedFavoriteBox;
+    final live = createTestFavorite('$source:live')
+      ..source = source
+      ..comicId = 'live';
+    final deleted = createTestFavorite('$source:deleted', deleted: true)
+      ..source = source
+      ..comicId = 'deleted';
+    final wrongSource = createTestFavorite('other:wrong-source')
+      ..source = 'other'
+      ..comicId = 'wrong-source';
+    final ids = box.putMany([live, deleted, wrongSource]);
+    addTearDown(() => box.removeMany(ids));
+
+    await restoreKnownComicMetadata(kind: 'favorite');
+
+    expect(box.get(live.id)?.metadata, contains('tag-live'));
+    expect(box.get(deleted.id)?.metadata, isEmpty);
+    expect(box.get(wrongSource.id)?.metadata, isEmpty);
   });
 
   test(

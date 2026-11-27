@@ -224,7 +224,9 @@ class _FolderShelfPageContentState extends State<_FolderShelfPageContent>
       if (!hadSnapshot || !_sameShelfRows(before, after)) {
         return PullRefreshResult.updated;
       }
-      return PullRefreshResult.unchanged;
+      return after.hasMoreComics
+          ? PullRefreshResult.checked
+          : PullRefreshResult.unchanged;
     } finally {
       if (mounted && _pullScope == scope) setState(() => _pullScope = null);
     }
@@ -342,10 +344,29 @@ class _FolderShelfPageContentState extends State<_FolderShelfPageContent>
     }
   }
 
+  void _requestPageNearEnd() {
+    if (!mounted ||
+        !widget.isActive ||
+        _batchWorking ||
+        _scroll.positions.length != 1) {
+      return;
+    }
+    final position = _scroll.position;
+    if (!position.hasContentDimensions ||
+        position.extentAfter > position.viewportDimension / 2) {
+      return;
+    }
+    final bloc = context.read<FolderShelfBloc>();
+    if (bloc.state.hasMoreComics && !bloc.state.isLoadingPage) {
+      bloc.add(const FolderShelfNextPage());
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     CollectionViewPreferences.changes.addListener(_restoreView);
+    _scroll.addListener(_requestPageNearEnd);
     unawaited(_restoreView());
     widget.backController?.attach(
       () => _handleShelfBack(context.read<FolderShelfBloc>().state),
@@ -519,7 +540,7 @@ class _FolderShelfPageContentState extends State<_FolderShelfPageContent>
         final content = Column(
           children: [
             _buildShelfToolbar(context, state),
-            if (state.error?.isNotEmpty == true)
+            if (state.error?.isNotEmpty == true || state.pageFailed)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Row(
@@ -541,6 +562,10 @@ class _FolderShelfPageContentState extends State<_FolderShelfPageContent>
                       key: const ValueKey('comic-shelf.refresh-retry'),
                       onPressed: state.isLoading || _pullRefreshing
                           ? null
+                          : state.pageFailed && state.error == null
+                          ? () => context.read<FolderShelfBloc>().add(
+                              const FolderShelfNextPage(retry: true),
+                            )
                           : () => _refreshIndicator.currentState?.show(),
                       icon: const Icon(Icons.refresh),
                       label: Text(t.common.retry),
@@ -610,7 +635,7 @@ class _FolderShelfPageContentState extends State<_FolderShelfPageContent>
           ? t.bookshelf.history
           : '',
       subtitle: state.isRoot && hasSnapshot
-          ? t.videoLibrary.results(count: state.comics.length)
+          ? t.videoLibrary.results(count: state.totalComics)
           : '',
       view: _view,
       privacyAction: const CollectionCoverPrivacyButton(
@@ -695,6 +720,11 @@ class _FolderShelfPageContentState extends State<_FolderShelfPageContent>
         final filteredFolders = state.folders;
         final filteredComics = state.comics;
         final totalCount = filteredFolders.length + filteredComics.length;
+        if (state.hasMoreComics) {
+          WidgetsBinding.instance.addPostFrameCallback(
+            (_) => _requestPageNearEnd(),
+          );
+        }
         if (totalCount == 0 &&
             (state.isLoading && !_pullRefreshing ||
                 !bloc.hasCurrentSnapshot && state.error == null)) {
@@ -995,7 +1025,7 @@ class _FolderShelfPageContentState extends State<_FolderShelfPageContent>
                         );
                 },
               ),
-              if (state.isLoading && !_pullRefreshing)
+              if ((state.isLoading || state.isLoadingPage) && !_pullRefreshing)
                 const Positioned(
                   top: 0,
                   left: 0,
@@ -1017,9 +1047,7 @@ class _FolderShelfPageContentState extends State<_FolderShelfPageContent>
     final syncIds = _buildSyncIdMap(state.mode);
     final allSelected =
         (state.comics.isNotEmpty || state.folders.isNotEmpty) &&
-        state.comics.every(
-          (c) => state.selectedComicKeys.contains('${c.from.trim()}:${c.id}'),
-        ) &&
+        state.selectedComicKeys.length == bloc.resultComicKeyCount &&
         state.folders.every(
           (f) => state.selectedFolderPaths.contains(
             ComicFolderService.folderPath(f, syncIdMap: syncIds),
@@ -1774,20 +1802,17 @@ Future<void> _batchExportSelected(
   BuildContext context,
   FolderShelfState state,
 ) async {
-  final selectedComics = state.comics
-      .where(
-        (c) => state.selectedComicKeys.contains('${c.from.trim()}:${c.id}'),
-      )
-      .toList();
-
-  if (selectedComics.isEmpty) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(t.bookshelf.noExportableComics)));
-    return;
-  }
-
   try {
+    final selectedComics = await context
+        .read<FolderShelfBloc>()
+        .selectedComicsForExport(state);
+    if (!context.mounted) return;
+    if (selectedComics.isEmpty) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(t.bookshelf.noExportableComics)));
+      return;
+    }
     final success = await batchExportComics(
       context: context,
       comics: selectedComics,
@@ -1870,6 +1895,9 @@ bool _shelfStructureChanged(
     previous.folders != current.folders ||
     previous.folderCounts != current.folderCounts ||
     previous.comics != current.comics ||
+    previous.comicTotal != current.comicTotal ||
+    previous.isLoadingPage != current.isLoadingPage ||
+    previous.pageFailed != current.pageFailed ||
     previous.comicSearchTexts != current.comicSearchTexts ||
     previous.facets != current.facets ||
     previous.comicFolderLabels != current.comicFolderLabels ||
@@ -1881,7 +1909,8 @@ bool _shelfStructureChanged(
 
 bool _sameShelfRows(FolderShelfState before, FolderShelfState after) {
   const equality = DeepCollectionEquality();
-  return equality.equals(before.comics, after.comics) &&
+  return before.totalComics == after.totalComics &&
+      equality.equals(before.comics, after.comics) &&
       equality.equals(before.folderCounts, after.folderCounts) &&
       equality.equals(before.comicSearchTexts, after.comicSearchTexts) &&
       equality.equals(before.comicFolderLabels, after.comicFolderLabels) &&

@@ -21,6 +21,9 @@ abstract class FolderShelfState with _$FolderShelfState {
     @Default(<String, ComicShelfFolderCount>{})
     Map<String, ComicShelfFolderCount> folderCounts,
     @Default(<ComicSimplifyEntryInfo>[]) List<ComicSimplifyEntryInfo> comics,
+    int? comicTotal,
+    @Default(false) bool isLoadingPage,
+    @Default(false) bool pageFailed,
     @Default(<String, String>{}) Map<String, String> comicSearchTexts,
     @Default(ShelfFacetSelection()) ShelfFacetSelection facets,
     @Default(<String, String>{}) Map<String, String> comicFolderLabels,
@@ -36,6 +39,10 @@ abstract class FolderShelfState with _$FolderShelfState {
   }) = _FolderShelfState;
 
   const FolderShelfState._();
+
+  int get totalComics => comicTotal ?? comics.length;
+
+  bool get hasMoreComics => comics.length < totalComics;
 
   bool get isRoot => currentPath == kFolderShelfRootPath;
 

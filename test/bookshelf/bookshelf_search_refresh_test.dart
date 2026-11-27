@@ -123,6 +123,33 @@ void main() {
   });
   tearDown(TestObjectBoxHelper.cleanComicFolderBoxes);
 
+  testWidgets('comic viewport loads the next page without resetting scroll', (
+    tester,
+  ) async {
+    for (var i = 0; i < 105; i++) {
+      final row = createTestFavorite('unregistered-source:page-$i')
+        ..source = 'unregistered-source'
+        ..comicId = 'page-$i';
+      objectbox.unifiedFavoriteBox.put(row);
+      ComicLinkService.addComic(row.uniqueKey, null, ComicFolderType.favorite);
+    }
+    await _mount(tester);
+    final bloc = _comicBloc(tester);
+    expect(bloc.state.totalComics, 108);
+    expect(bloc.state.comics.length, comicShelfPageSize);
+    expect(find.text(t.videoLibrary.results(count: 108)), findsOneWidget);
+
+    final grid = find.byType(GridView).hitTestable();
+    final controller = tester.widget<GridView>(grid).controller!;
+    final firstExtent = controller.position.maxScrollExtent;
+    controller.jumpTo(firstExtent);
+    await _localReads(tester);
+
+    expect(bloc.state.comics.length, comicShelfPageSize * 2);
+    expect(controller.position.pixels, closeTo(firstExtent, 1));
+    expect(controller.position.maxScrollExtent, greaterThan(firstExtent));
+  });
+
   testWidgets(
     'comic debounce filters the real host without submitting and clear retains facets',
     (tester) async {
