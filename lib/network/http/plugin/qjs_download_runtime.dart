@@ -19,7 +19,18 @@ import 'package:zephyr/src/rust/qjs.dart';
 final _trackedRuntimesByGroup = QjsTaskRuntimeReferences();
 final _networkRoutes = QjsNetworkRouteStore();
 final Set<String> _runtimeInitDone = <String>{};
-final _runtimePreparation = <String, Future<void>>{};
+typedef _RuntimeBundleRevision = ({
+  String version,
+  String script,
+  bool debug,
+  String? debugUrl,
+});
+
+final _runtimePreparation =
+    <
+      String,
+      ({Future<void> work, bool forcedReload, _RuntimeBundleRevision? revision})
+    >{};
 final _runtimeInitialization = <String, Future<void>>{};
 int _runtimeInitSequence = 0;
 const _runtimeInitTimeout = Duration(seconds: 20);
@@ -123,10 +134,14 @@ Future<T> runWithPluginSessionRuntimeCall<T>(
 void invalidateQjsRuntimeForPluginReplacement(String pluginId) {
   final source = normalizePluginId(pluginId);
   pluginSessionWriteFence.advance(source);
+  _sessionRuntimes.putIfAbsent(source, () => {}).add(source);
   _sessionRetirementPending.add(source);
   // Preparing the new VM (or explicit drop) retires old runtimes. Starting
   // disposal here would race the same lifecycle's initialize:false drop.
 }
+
+Future<void> retireInvalidatedQjsRuntimes(String pluginId) =>
+    _retireSessionRuntimes(normalizePluginId(pluginId));
 
 Future<T> runPluginSessionChange<T>(
   String source,
@@ -225,11 +240,30 @@ Future<String> ensureQjsRuntimeReady({
     snapshot?.runtimeName ?? runtimeName ?? source,
   );
   _sessionRuntimes.putIfAbsent(source, () => {}).add(actual);
+  final installed = PluginRegistryService.I.getByUuid(source);
+  final _RuntimeBundleRevision? revision = installed == null
+      ? null
+      : (
+          version: installed.version,
+          script: installed.originScript,
+          debug: installed.debug,
+          debugUrl: installed.debugUrl,
+        );
   final existing = _runtimePreparation[actual];
   if (existing != null) {
-    await existing;
-    _requireSessionOwner(source, owner);
-    if (forceReload) {
+    if (existing.revision == revision) {
+      await existing.work;
+      _requireSessionOwner(source, owner);
+    } else {
+      // A different revision must prepare itself even when its predecessor
+      // was interrupted. An identical waiter receives the original failure.
+      try {
+        await existing.work;
+      } catch (_) {}
+      _requireSessionOwner(source, owner);
+    }
+    if (existing.revision != revision ||
+        (forceReload && !existing.forcedReload)) {
       return ensureQjsRuntimeReady(
         pluginId: source,
         runtimeName: runtimeName,
@@ -276,12 +310,16 @@ Future<String> ensureQjsRuntimeReady({
       _runtimeInitDone.remove(actual);
     }
   }();
-  _runtimePreparation[actual] = operation;
+  _runtimePreparation[actual] = (
+    work: operation,
+    forcedReload: forceReload,
+    revision: revision,
+  );
   try {
     await operation;
     _requireSessionOwner(source, owner);
   } finally {
-    if (identical(_runtimePreparation[actual], operation)) {
+    if (identical(_runtimePreparation[actual]?.work, operation)) {
       _runtimePreparation.remove(actual);
       unawaited(_retireSessionRuntimes(source));
     }
@@ -308,7 +346,7 @@ Future<void> dropQjsRuntimesForPlugin(String pluginId) async {
     final preparing = _runtimePreparation[runtime];
     if (preparing != null) {
       try {
-        await preparing;
+        await preparing.work;
       } catch (_) {}
     }
     if (await isQjsRuntimeInitialized(name: runtime)) {

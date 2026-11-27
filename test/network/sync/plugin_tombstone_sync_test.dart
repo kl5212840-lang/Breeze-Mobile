@@ -118,6 +118,86 @@ void main() {
   List<dynamic> rows(SettingsArchiveImportPlan plan) =>
       plan.compatibilityPayload['pluginInfos'] as List;
 
+  test('newer reorder does not replace a separately updated script', () async {
+    final reordered = _info(6000)
+      ..version = '1.0.0'
+      ..originScript = 'old-script'
+      ..getInfoJson = '{"name":"old"}'
+      ..scriptUpdatedAt = DateTime.fromMillisecondsSinceEpoch(1000, isUtc: true)
+      ..sortOrder = 4
+      ..isEnabled = false;
+    objectbox.pluginInfoBox.put(reordered);
+    final updated = _info(3000)
+      ..version = '2.0.0'
+      ..originScript = 'new-script'
+      ..getInfoJson = '{"name":"new"}'
+      ..sortOrder = 9;
+    // Upstream snapshots may use milliseconds while this host writes UTC ISO.
+    final portable = PluginInfo.fromJson({
+      ...updated.toJson(),
+      'scriptUpdatedAt': 3000,
+    });
+    final plan = await incoming(portable);
+    expect(rows(plan).single, containsPair('sortOrder', 4));
+    expect(rows(plan).single, containsPair('originScript', 'new-script'));
+    objectbox.store.runInTransaction(TxMode.write, plan.persistDatabase);
+    expect(current().version, '2.0.0');
+    expect(current().getInfoJson, '{"name":"new"}');
+    expect(current().scriptUpdatedAt?.millisecondsSinceEpoch, 3000);
+    expect(current().updatedAt.millisecondsSinceEpoch, 6000);
+    expect(current().sortOrder, 4);
+    expect(current().isEnabled, isFalse);
+  });
+
+  test(
+    'older-reader projection keeps a usable whole-row update time',
+    () async {
+      final installed = _info(1000)
+        ..scriptUpdatedAt = DateTime.fromMillisecondsSinceEpoch(
+          3000,
+          isUtc: true,
+        );
+      objectbox.pluginInfoBox.put(installed);
+      final plan = await prepareSettingsArchiveImport(
+        null,
+        state: _enabled,
+        includeAll: true,
+      );
+      final old = rows(plan).single as Map;
+      expect(old.containsKey('scriptUpdatedAt'), isFalse);
+      expect(DateTime.parse(old['updatedAt']).millisecondsSinceEpoch, 3000);
+      final blocks = plan.compatibilityPayload['blocks'] as Map;
+      final current = (blocks['plugins']['data']['pluginInfos'] as List).single;
+      expect(
+        DateTime.parse(current['scriptUpdatedAt']).millisecondsSinceEpoch,
+        3000,
+      );
+      expect(DateTime.parse(current['updatedAt']).millisecondsSinceEpoch, 1000);
+    },
+  );
+
+  test(
+    'legacy metadata on the same script keeps its published clock',
+    () async {
+      final local = _info(1000)
+        ..getInfoJson = '{"name":"installed"}'
+        ..scriptUpdatedAt = DateTime.fromMillisecondsSinceEpoch(
+          1000,
+          isUtc: true,
+        );
+      objectbox.pluginInfoBox.put(local);
+      final remote = _info(4000)
+        ..originScript = local.originScript
+        ..version = local.version
+        ..sortOrder = 7;
+      final plan = await incoming(remote, legacy: true);
+      objectbox.store.runInTransaction(TxMode.write, plan.persistDatabase);
+      expect(current().sortOrder, 7);
+      expect(current().getInfoJson, local.getInfoJson);
+      expect(current().scriptUpdatedAt?.millisecondsSinceEpoch, 1000);
+    },
+  );
+
   test(
     'local deletion remains in exported payload, not only hidden in UI',
     () async {

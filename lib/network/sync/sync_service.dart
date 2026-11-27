@@ -304,6 +304,7 @@ List<PluginInfo> planMissingPluginRestore(
           uuid: uuid,
           version: info.version,
           originScript: info.originScript,
+          scriptUpdatedAt: info.scriptUpdatedAt ?? info.updatedAt,
           insertedAt: info.insertedAt,
           updatedAt: info.updatedAt,
           isEnabled: info.isEnabled,
@@ -1175,6 +1176,21 @@ Map<String, dynamic> _portablePluginInfo(Map<String, dynamic> row) => {
   if (row.containsKey('lastLoadError')) 'lastLoadError': null,
 };
 
+Map<String, dynamic> _legacyPortablePluginInfo(Map<String, dynamic> row) {
+  final projected = Map<String, dynamic>.from(row);
+  final scriptUpdatedAt = parsePluginScriptTimestamp(
+    projected.remove('scriptUpdatedAt'),
+  );
+  // Legacy readers have a single row clock. Let them see executable updates
+  // while modern readers retain the independent clocks inside the block.
+  if (row['isDeleted'] != true &&
+      scriptUpdatedAt != null &&
+      scriptUpdatedAt.millisecondsSinceEpoch > _pluginInfoUpdatedAtMs(row)) {
+    projected['updatedAt'] = scriptUpdatedAt.toIso8601String();
+  }
+  return projected;
+}
+
 Map<String, dynamic> _buildSettingsPayload(_SettingsSnapshot snapshot) {
   // This older-reader projection must describe the selected/retained snapshot,
   // never preferences excluded from it by this device's sync choices.
@@ -1220,7 +1236,7 @@ Map<String, dynamic> _buildSettingsPayload(_SettingsSnapshot snapshot) {
     'syncTime': snapshot.syncTime,
     'globalSetting': globalSettingJson,
     'pluginConfigs': pluginConfigs,
-    'pluginInfos': pluginInfos,
+    'pluginInfos': pluginInfos.map(_legacyPortablePluginInfo).toList(),
     'blocks': {
       for (final entry in snapshot.blocks.entries)
         if (entry.key != _navigationBlockName || includeNavigation)
@@ -1865,6 +1881,15 @@ Map<String, dynamic> _buildPluginBlockData({
         json['insertedAt'] = item.insertedAt.toUtc().toIso8601String();
         json['updatedAt'] = item.updatedAt.toUtc().toIso8601String();
         json['deletedAt'] = item.deletedAt?.toUtc().toIso8601String();
+        // Emit the effective legacy clock from the first read as well as
+        // after persistence, and keep the optional field at a stable position
+        // for unchanged archive hashes.
+        json.remove('scriptUpdatedAt');
+        if (!item.isDeleted && item.originScript.trim().isNotEmpty) {
+          json['scriptUpdatedAt'] = (item.scriptUpdatedAt ?? item.updatedAt)
+              .toUtc()
+              .toIso8601String();
+        }
         return json;
       })
       .toList();
@@ -2029,6 +2054,7 @@ void _persistPluginBlockData(
           uuid: uuid,
           version: parsed.version,
           originScript: parsed.isDeleted ? '' : parsed.originScript,
+          scriptUpdatedAt: parsed.isDeleted ? null : parsed.scriptUpdatedAt,
           insertedAt: parsed.insertedAt.toUtc(),
           updatedAt: parsed.updatedAt.toUtc(),
           isEnabled: !parsed.isDeleted && parsed.isEnabled,
@@ -2070,53 +2096,84 @@ void _persistPluginBlockData(
 
   final infoUpserts = <PluginInfo>[];
   var skippedDeletedLocal = 0;
-  for (final incoming in remotePluginInfos) {
-    final uuid = incoming.uuid.trim();
+  for (final remote in remotePluginInfos) {
+    final uuid = remote.uuid.trim();
     final existing = localPluginByUuid[uuid];
-    if (participatingSources != null && incoming.isDeleted) continue;
-    if (existing != null &&
-        !_shouldApplyIncomingPluginInfo(existing, incoming)) {
-      if (existing.isDeleted) skippedDeletedLocal++;
-      if (configDirection == SyncDirection.restore &&
-          !existing.isDeleted &&
-          !incoming.isDeleted) {
-        // Restore preferences without downgrading the installed executable,
-        // changing identity, or treating an older lifecycle record as reinstall.
-        infoUpserts.add(
-          PluginInfo.fromJson({
-            ...existing.toJson(),
-            ...directedInfoPreferences(existing, incoming),
-          }),
-        );
-      }
+    if (participatingSources != null && remote.isDeleted) continue;
+    if (PluginHostCompatibility.reportSkippedPluginInfo(remote.toJson())) {
       continue;
     }
-    if (PluginHostCompatibility.reportSkippedPluginInfo(incoming.toJson()))
+    final bothLive =
+        existing != null && !existing.isDeleted && !remote.isDeleted;
+    final remoteMetadataWins =
+        existing == null || _shouldApplyIncomingPluginInfo(existing, remote);
+    final incoming = bothLive
+        ? PluginInfo.fromJson(
+            _mergeLivePluginScript(
+              existing.toJson(),
+              remote.toJson(),
+              useRemoteMetadata: remoteMetadataWins,
+              preferRemoteScriptOnTie: remoteMetadataWins,
+            ),
+          )
+        : remote;
+    if (!bothLive &&
+        existing != null &&
+        !_shouldApplyIncomingPluginInfo(existing, incoming)) {
+      if (existing.isDeleted) skippedDeletedLocal++;
       continue;
+    }
+    final preferences =
+        bothLive &&
+            !remoteMetadataWins &&
+            configDirection == SyncDirection.restore
+        ? directedInfoPreferences(existing, remote)
+        : null;
     final upsert = PluginInfo(
       id: existing?.id ?? 0,
       uuid: uuid,
       version: incoming.version,
       originScript: incoming.isDeleted ? '' : incoming.originScript,
+      scriptUpdatedAt:
+          incoming.isDeleted || incoming.originScript.trim().isEmpty
+          ? null
+          : incoming.scriptUpdatedAt ?? incoming.updatedAt,
       insertedAt:
           existing == null || incoming.insertedAt.isAfter(existing.insertedAt)
           ? incoming.insertedAt
           : existing.insertedAt,
       updatedAt: incoming.updatedAt,
-      isEnabled: !incoming.isDeleted && incoming.isEnabled,
+      isEnabled:
+          !incoming.isDeleted &&
+          (preferences?['isEnabled'] as bool? ?? incoming.isEnabled),
       isDeleted: incoming.isDeleted,
       deletedAt: incoming.isDeleted
           ? incoming.deletedAt ?? incoming.updatedAt
           : null,
       lastLoadSuccess: !incoming.isDeleted && incoming.lastLoadSuccess,
       lastLoadError: existing?.lastLoadError,
-      sortOrder: incoming.sortOrder ?? existing?.sortOrder,
+      sortOrder: preferences == null
+          ? incoming.sortOrder ?? existing?.sortOrder
+          : preferences['sortOrder'] as int?,
       debug: existing?.debug ?? false,
       debugUrl: existing?.debugUrl,
       getInfoJson: incoming.getInfoJson.isNotEmpty
           ? incoming.getInfoJson
-          : (existing?.getInfoJson ?? ''),
+          : (existing?.originScript == incoming.originScript &&
+                    existing?.version == incoming.version
+                ? existing!.getInfoJson
+                : ''),
     );
+    if (existing != null &&
+        !remoteMetadataWins &&
+        preferences == null &&
+        existing.version == upsert.version &&
+        existing.originScript == upsert.originScript &&
+        existing.getInfoJson == upsert.getInfoJson &&
+        existing.scriptUpdatedAt?.millisecondsSinceEpoch ==
+            upsert.scriptUpdatedAt?.millisecondsSinceEpoch) {
+      continue;
+    }
     infoUpserts.add(upsert);
     localPluginByUuid[uuid] = upsert;
   }
@@ -2594,10 +2651,14 @@ int _derivePluginBlockTimestamp(
   var latest = 0;
 
   for (final item in pluginInfos) {
-    final candidate = _pluginInfoUpdatedAtMs(item);
-    if (candidate > latest) {
-      latest = candidate;
-    }
+    final metadata = _pluginInfoUpdatedAtMs(item);
+    final script =
+        parsePluginScriptTimestamp(
+          item['scriptUpdatedAt'],
+        )?.millisecondsSinceEpoch ??
+        0;
+    if (metadata > latest) latest = metadata;
+    if (script > latest) latest = script;
   }
 
   return latest > 0 ? latest : fallback;
@@ -2698,12 +2759,20 @@ Map<String, dynamic> _mergePluginBlockData(
       mergedInfoByUuid[uuid] = remote;
       continue;
     }
-    if (_preferIncomingPluginInfo(
+    final remoteMetadataWins = _preferIncomingPluginInfo(
       local,
       remote,
       allowReinstall: allowRemotePluginReinstall,
       preferIncomingOnTie: preferRemoteOnConflict,
-    )) {
+    );
+    if (local['isDeleted'] != true && remote['isDeleted'] != true) {
+      mergedInfoByUuid[uuid] = _mergeLivePluginScript(
+        local,
+        remote,
+        useRemoteMetadata: remoteMetadataWins,
+        preferRemoteScriptOnTie: preferRemoteOnConflict,
+      );
+    } else if (remoteMetadataWins) {
       mergedInfoByUuid[uuid] = remote;
     }
     if (direction == SyncDirection.upload ||
@@ -2778,6 +2847,66 @@ Map<String, dynamic> _mergePluginBlockData(
   return <String, dynamic>{
     'pluginConfigs': mergedConfigs,
     'pluginInfos': mergedInfos,
+  };
+}
+
+// Deletions and explicit reinstalls must be resolved before merging script
+// fields. Treat version, bundle and published capabilities as one value.
+Map<String, dynamic> _mergeLivePluginScript(
+  Map<String, dynamic> local,
+  Map<String, dynamic> remote, {
+  required bool useRemoteMetadata,
+  required bool preferRemoteScriptOnTie,
+}) {
+  final localHasScript =
+      local['originScript']?.toString().trim().isNotEmpty ?? false;
+  final remoteHasScript =
+      remote['originScript']?.toString().trim().isNotEmpty ?? false;
+  final sameScript =
+      local['originScript'] == remote['originScript'] &&
+      local['version'] == remote['version'];
+  final localExplicit = parsePluginScriptTimestamp(
+    local['scriptUpdatedAt'],
+  )?.millisecondsSinceEpoch;
+  final remoteExplicit = parsePluginScriptTimestamp(
+    remote['scriptUpdatedAt'],
+  )?.millisecondsSinceEpoch;
+  // For identical scripts an explicit clock can repair a legacy row without
+  // interpreting its unrelated preference update as a script replacement.
+  final localClock =
+      localExplicit ??
+      (sameScript ? remoteExplicit : null) ??
+      _pluginInfoUpdatedAtMs(local);
+  final remoteClock =
+      remoteExplicit ??
+      (sameScript ? localExplicit : null) ??
+      _pluginInfoUpdatedAtMs(remote);
+  final useRemoteScript = localHasScript != remoteHasScript
+      ? remoteHasScript
+      : remoteClock == localClock
+      ? preferRemoteScriptOnTie
+      : remoteClock > localClock;
+  final script = useRemoteScript ? remote : local;
+  final alternate = useRemoteScript ? local : remote;
+  final info = script['getInfoJson']?.toString() ?? '';
+  final hasScript = localHasScript || remoteHasScript;
+  final clock = useRemoteScript ? remoteClock : localClock;
+  final metadata = Map<String, dynamic>.from(useRemoteMetadata ? remote : local)
+    ..remove('scriptUpdatedAt');
+  return {
+    ...metadata,
+    'version': script['version'],
+    'originScript': script['originScript'],
+    if (hasScript && clock > 0 && clock <= 8640000000000000)
+      'scriptUpdatedAt': DateTime.fromMillisecondsSinceEpoch(
+        clock,
+        isUtc: true,
+      ).toIso8601String(),
+    'getInfoJson': info.isNotEmpty
+        ? info
+        : sameScript
+        ? alternate['getInfoJson'] ?? ''
+        : '',
   };
 }
 

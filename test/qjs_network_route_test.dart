@@ -235,6 +235,30 @@ void main() {
     await seed(_omo);
   });
 
+  test('overlapping forced preparation shares one runtime build', () async {
+    const source = 'forced-preparation-fixture';
+    await seed(source);
+    final started = Completer<void>();
+    final release = Completer<void>();
+    api.beforeRuntimeReady = (_) async {
+      if (!started.isCompleted) started.complete();
+      await release.future;
+    };
+    addTearDown(() => api.beforeRuntimeReady = null);
+    Future<String> prepare() => ensureQjsRuntimeReady(
+      pluginId: source,
+      initialize: false,
+      forceReload: true,
+    );
+    final first = prepare();
+    await started.future;
+    final duplicate = prepare();
+    release.complete();
+    final runtimes = await Future.wait([first, duplicate]);
+    expect(runtimes.first, runtimes.last);
+    expect(api.builds, hasLength(1));
+  });
+
   test(
     'search retains only the latest replacement while a request is running',
     () async {

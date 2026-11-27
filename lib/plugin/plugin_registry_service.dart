@@ -128,6 +128,16 @@ class PluginRegistryService {
 
     await LocalPluginInstallationState.instance.load();
     final list = objectbox.pluginInfoBox.getAll();
+    final legacyScripts = [
+      for (final row in list)
+        if (!row.isDeleted &&
+            row.originScript.trim().isNotEmpty &&
+            row.scriptUpdatedAt == null)
+          row..scriptUpdatedAt = row.updatedAt.toUtc(),
+    ];
+    if (legacyScripts.isNotEmpty) {
+      objectbox.pluginInfoBox.putMany(legacyScripts);
+    }
     _states
       ..clear()
       ..addEntries(list.map((item) => MapEntry(item.uuid, _toState(item))));
@@ -392,7 +402,6 @@ class PluginRegistryService {
     found.getInfoJson = jsonEncode(decoded);
     found.lastLoadSuccess = true;
     found.lastLoadError = null;
-    found.updatedAt = DateTime.now().toUtc();
     _objectbox!.pluginInfoBox.put(found);
     _states[uuid] = _toState(found);
     _pluginInfoCache[uuid] = decoded;
@@ -438,11 +447,16 @@ class PluginRegistryService {
     if (objectbox == null) {
       return '';
     }
-    final found = objectbox.pluginInfoBox
+    final query = objectbox.pluginInfoBox
         .query(PluginInfo_.uuid.equals(uuid))
-        .build()
-        .findFirst();
-    return found?.getInfoJson.trim() ?? '';
+        .build();
+    final metadata = query.property(PluginInfo_.getInfoJson);
+    try {
+      return metadata.find().firstOrNull?.trim() ?? '';
+    } finally {
+      metadata.close();
+      query.close();
+    }
   }
 
   List<PluginRuntimeState> activePlugins() {
@@ -486,27 +500,42 @@ class PluginRegistryService {
       }
     }
 
-    final infos = objectbox.pluginInfoBox.getAll();
-    final infoByUuid = <String, PluginInfo>{
-      for (final info in infos)
-        if (!info.isDeleted && info.uuid.trim().isNotEmpty) info.uuid: info,
+    if (normalizedUuids.isEmpty) return;
+    final positions = {
+      for (var index = 0; index < normalizedUuids.length; index++)
+        normalizedUuids[index]: index,
     };
+    final changedRows = positions.entries
+        .map(
+          (entry) => PluginInfo_.uuid
+              .equals(entry.key)
+              .and(
+                PluginInfo_.sortOrder.isNull().or(
+                  PluginInfo_.sortOrder.notEquals(entry.value),
+                ),
+              ),
+        )
+        .reduce((left, right) => left.or(right));
+    final query = objectbox.pluginInfoBox
+        .query(PluginInfo_.isDeleted.equals(false).and(changedRows))
+        .build();
+    final List<PluginInfo> infos;
+    try {
+      infos = query.find();
+    } finally {
+      query.close();
+    }
+    if (infos.isEmpty) return;
     final now = DateTime.now().toUtc();
-    var changed = false;
-    for (var index = 0; index < normalizedUuids.length; index++) {
-      final info = infoByUuid[normalizedUuids[index]];
-      if (info == null || info.sortOrder == index) {
-        continue;
-      }
-      info.sortOrder = index;
+    for (final info in infos) {
+      info.sortOrder = positions[info.uuid];
       info.updatedAt = now;
-      objectbox.pluginInfoBox.put(info);
+    }
+    objectbox.pluginInfoBox.putMany(infos);
+    for (final info in infos) {
       _states[info.uuid] = _toState(info);
-      changed = true;
     }
-    if (changed) {
-      _emit();
-    }
+    _emit();
   }
 
   Future<void> resetPluginOrder() async {
@@ -515,13 +544,20 @@ class PluginRegistryService {
       return;
     }
 
-    final infos = objectbox.pluginInfoBox
-        .getAll()
-        .where((info) => !info.isDeleted && info.sortOrder != null)
-        .toList();
-    if (infos.isEmpty) {
-      return;
+    final query = objectbox.pluginInfoBox
+        .query(
+          PluginInfo_.isDeleted
+              .equals(false)
+              .and(PluginInfo_.sortOrder.notNull()),
+        )
+        .build();
+    final List<PluginInfo> infos;
+    try {
+      infos = query.find();
+    } finally {
+      query.close();
     }
+    if (infos.isEmpty) return;
 
     final now = DateTime.now().toUtc();
     for (final info in infos) {
@@ -571,6 +607,28 @@ class PluginRegistryService {
       return;
     }
 
+    if (!info.isDeleted && info.originScript.trim().isNotEmpty) {
+      final previous = info.id == 0
+          ? null
+          : objectbox.pluginInfoBox.get(info.id);
+      final previousClock = previous?.scriptUpdatedAt ?? previous?.updatedAt;
+      final sameScript =
+          previous?.originScript == info.originScript &&
+          previous?.version == info.version;
+      if (sameScript) {
+        info.scriptUpdatedAt ??= previousClock?.toUtc();
+      } else {
+        final next = info.scriptUpdatedAt?.isAfter(info.updatedAt) == true
+            ? info.scriptUpdatedAt!.toUtc()
+            : info.updatedAt.toUtc();
+        // Executable replacements remain monotonic after the device's wall
+        // clock is adjusted, including clients that edit an existing row.
+        info.scriptUpdatedAt =
+            previousClock != null && !next.isAfter(previousClock)
+            ? previousClock.toUtc().add(const Duration(milliseconds: 1))
+            : next;
+      }
+    }
     objectbox.pluginInfoBox.put(info);
     _states[info.uuid] = _toState(info);
     _pluginInfoCache.remove(info.uuid);
@@ -602,10 +660,7 @@ class PluginRegistryService {
       final box = _objectbox;
       if (box == null) throw StateError('Plugin registry is unavailable');
       final wasRemoved = isLocallyRemoved(info.uuid);
-      final previous = box.pluginInfoBox
-          .getAll()
-          .where((row) => row.uuid == info.uuid)
-          .firstOrNull;
+      final previous = _findStoredPlugin(box, info.uuid);
       // A silent update can replace the bundle without changing the install
       // epoch. Compare the candidate's original target inside the write queue.
       if (matchesCurrentInstallation?.call(previous) == false) {
@@ -625,19 +680,34 @@ class PluginRegistryService {
         }
       }
 
+      final scriptChanged =
+          previous != null &&
+          (previous.originScript != info.originScript ||
+              previous.version != info.version);
+      final metadataClock =
+          previous != null &&
+              !wasRemoved &&
+              !previous.isDeleted &&
+              !info.isDeleted &&
+              previous.isEnabled == info.isEnabled &&
+              previous.sortOrder == info.sortOrder
+          ? previous.updatedAt
+          : null;
       _holdPublication(info.uuid);
       try {
         if (wasRemoved && !explicitInstallation) {
           throw StateError('Plugin is not installed on this device');
         }
         if (explicitInstallation) _explicitInstallations.add(info.uuid);
-        if (previous != null &&
-            (previous.originScript != info.originScript ||
-                previous.version != info.version)) {
-          invalidateQjsRuntimeForPluginReplacement(info.uuid);
-        }
+        if (scriptChanged) invalidateQjsRuntimeForPluginReplacement(info.uuid);
         await upsert(info, notify: false);
-        await setEnabled(info.uuid, info.isEnabled, initialize: initialize);
+        await _setEnabled(
+          info.uuid,
+          info.isEnabled,
+          initialize: initialize,
+          replacedScript: scriptChanged,
+          metadataClock: metadataClock,
+        );
         if (explicitInstallation) {
           // Installation does not undo a separately confirmed personal-data
           // clear. Record/config tombstones and device data masks remain until
@@ -646,26 +716,15 @@ class PluginRegistryService {
             info.uuid,
             beforeWrite: beforePreferenceWrite,
           );
-          final current = box.pluginInfoBox
-              .getAll()
-              .where((row) => row.uuid == info.uuid)
-              .firstOrNull;
+          final current = _findStoredPlugin(box, info.uuid);
           if (current != null) _states[info.uuid] = _toState(current);
         }
       } catch (_) {
-        // Both store updates and explicit installs must restore the last
-        // published script/config when preparing the replacement fails.
-        try {
-          await dropQjsRuntimesForPlugin(info.uuid);
-        } catch (_) {}
+        // Roll back database and preferences before announcing the restored
+        // runtime generation. Retired calls can settle without writing into it.
         box.store.runInTransaction(TxMode.write, () {
-          box.pluginInfoBox.removeMany(
-            box.pluginInfoBox
-                .getAll()
-                .where((row) => row.uuid == info.uuid)
-                .map((row) => row.id)
-                .toList(),
-          );
+          final incomplete = _findStoredPlugin(box, info.uuid);
+          if (incomplete != null) box.pluginInfoBox.remove(incomplete.id);
           if (previous != null) box.pluginInfoBox.put(previous);
           box.pluginConfigBox.removeMany(
             box.pluginConfigBox
@@ -707,6 +766,8 @@ class PluginRegistryService {
         } else {
           _states.remove(info.uuid);
         }
+        invalidateQjsRuntimeForPluginReplacement(info.uuid);
+        unawaited(retireInvalidatedQjsRuntimes(info.uuid));
         rethrow;
       } finally {
         _explicitInstallations.remove(info.uuid);
@@ -729,6 +790,14 @@ class PluginRegistryService {
     String uuid,
     bool enabled, {
     bool initialize = true,
+  }) => _setEnabled(uuid, enabled, initialize: initialize);
+
+  Future<void> _setEnabled(
+    String uuid,
+    bool enabled, {
+    required bool initialize,
+    bool replacedScript = false,
+    DateTime? metadataClock,
   }) async {
     final objectbox = _objectbox;
     if (objectbox == null) {
@@ -746,8 +815,12 @@ class PluginRegistryService {
     }
     _holdPublication(uuid);
     try {
+      if (metadataClock != null) {
+        found.updatedAt = metadataClock;
+      } else if (found.isEnabled != enabled) {
+        found.updatedAt = DateTime.now().toUtc();
+      }
       found.isEnabled = enabled;
-      found.updatedAt = DateTime.now().toUtc();
       objectbox.pluginInfoBox.put(found);
       _states[uuid] = _toState(found);
       _pluginInitDone.remove(uuid);
@@ -763,6 +836,8 @@ class PluginRegistryService {
         } catch (e, st) {
           logger.w('启用插件后刷新 info 失败: $uuid', error: e, stackTrace: st);
         }
+      } else if (enabled && replacedScript) {
+        await retireInvalidatedQjsRuntimes(uuid);
       } else {
         Future<void> dropRuntime() async {
           try {
@@ -804,7 +879,6 @@ class PluginRegistryService {
     }
     found.lastLoadSuccess = success;
     found.lastLoadError = error;
-    found.updatedAt = DateTime.now().toUtc();
     objectbox.pluginInfoBox.put(found);
     _states[uuid] = _toState(found);
     _emit(uuid: uuid);
@@ -830,7 +904,6 @@ class PluginRegistryService {
     final scriptChanged = found.debug != debug || found.debugUrl != nextUrl;
     found.debug = debug;
     found.debugUrl = nextUrl;
-    found.updatedAt = DateTime.now().toUtc();
     objectbox.pluginInfoBox.put(found);
     _states[uuid] = _toState(found);
     _pluginInitDone.remove(uuid);
@@ -1044,6 +1117,17 @@ class PluginRegistryService {
     }).catchError((e) {
       logger.w('插件 init 异步执行失败: ${plugin.uuid}', error: e);
     });
+  }
+
+  PluginInfo? _findStoredPlugin(ObjectBox box, String uuid) {
+    final query = box.pluginInfoBox
+        .query(PluginInfo_.uuid.equals(uuid))
+        .build();
+    try {
+      return query.findFirst();
+    } finally {
+      query.close();
+    }
   }
 
   PluginRuntimeState _toState(PluginInfo item) {

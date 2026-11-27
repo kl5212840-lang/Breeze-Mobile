@@ -589,6 +589,7 @@ PluginInfo _$PluginInfoFromJson(Map<String, dynamic> json) => PluginInfo(
   uuid: json['uuid'] as String,
   version: json['version'] as String,
   originScript: json['originScript'] as String,
+  scriptUpdatedAt: parsePluginScriptTimestamp(json['scriptUpdatedAt']),
   insertedAt: DateTime.parse(json['insertedAt'] as String),
   updatedAt: DateTime.parse(json['updatedAt'] as String),
   isEnabled: json['isEnabled'] as bool,
@@ -610,6 +611,8 @@ Map<String, dynamic> _$PluginInfoToJson(PluginInfo instance) =>
       'uuid': instance.uuid,
       'version': instance.version,
       'originScript': instance.originScript,
+      if (instance.scriptUpdatedAt case final value?)
+        'scriptUpdatedAt': value.toIso8601String(),
       'lastLoadSuccess': instance.lastLoadSuccess,
       'lastLoadError': instance.lastLoadError,
       'insertedAt': instance.insertedAt.toIso8601String(),

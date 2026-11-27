@@ -321,6 +321,27 @@ void main() {
     expect((await next)['version'], 'current');
   });
 
+  test(
+    'metadata preparation and replacement preserve the preference clock',
+    () async {
+      final original = objectbox.pluginInfoBox.getAll().single;
+      final metadataClock = original.updatedAt;
+      final scriptClock = original.scriptUpdatedAt!;
+      final reading = service.readPluginInfo(_uuid);
+      await flush();
+      api.pendingInfos.single.complete(_info('old'));
+      await reading;
+      final replacement = objectbox.pluginInfoBox.getAll().single
+        ..version = 'new'
+        ..originScript = 'new bundle'
+        ..updatedAt = metadataClock.add(const Duration(seconds: 1));
+      await service.upsertAndSetEnabled(replacement, initialize: false);
+      final saved = objectbox.pluginInfoBox.getAll().single;
+      expect(saved.updatedAt, metadataClock);
+      expect(saved.scriptUpdatedAt!.isAfter(scriptClock), isTrue);
+    },
+  );
+
   for (final oldFails in [false, true]) {
     test(
       'replacement ignores late old ${oldFails ? 'error' : 'success'}',

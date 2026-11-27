@@ -942,7 +942,7 @@
     },
     {
       "id": "12:5269818584842768822",
-      "lastPropertyId": "20:3570601204741301622",
+      "lastPropertyId": "21:5623327813805103717",
       "name": "PluginInfo",
       "properties": [
         {
@@ -1022,6 +1022,11 @@
           "id": "20:3570601204741301622",
           "name": "sortOrder",
           "type": 6
+        },
+        {
+          "id": "21:5623327813805103717",
+          "name": "scriptUpdatedAt",
+          "type": 10
         }
       ],
       "relations": []
