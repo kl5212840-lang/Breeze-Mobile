@@ -161,6 +161,39 @@ void main() {
   });
 
   test(
+    'an approved replacement publishes a fresh cover cache identity',
+    () async {
+      final original = await _writeExport(pageBytes: [1], coverBytes: [2]);
+      final replacement = await _writeExport(pageBytes: [3], coverBytes: [4]);
+      await importComicFromDirectory(original.path);
+      final previous = (await cover.findExistingDownload())!.path;
+
+      await importComicFromDirectory(
+        replacement.path,
+        onConfirmOverwrite: (_) async => true,
+      );
+
+      final record = objectbox.unifiedDownloadBox.getAll().single;
+      final activePath = (jsonDecode(record.cover) as Map)['path'] as String;
+      expect(activePath, isNot(_coverPath));
+      final savedDetail =
+          (jsonDecode(record.detailJson) as Map)['comicInfo'] as Map;
+      expect((savedDetail['cover'] as Map)['path'], activePath);
+      final current = await DownloadAssetStore(
+        from: _source,
+        path: activePath,
+        cartoonId: _comicId,
+        chapterId: '',
+        pictureType: PictureType.cover,
+      ).findExistingDownload();
+      expect(current, isNotNull);
+      expect(current!.path, isNot(previous));
+      expect(await File(current.path).readAsBytes(), [4]);
+      expect(await File(previous).readAsBytes(), [2]);
+    },
+  );
+
+  test(
     'optional cover can be absent while the chapter remains readable',
     () async {
       final exported = await _writeExport(pageBytes: [1]);
