@@ -5,6 +5,8 @@ part 'get_comic_info_state.freezed.dart';
 
 enum GetComicInfoStatus { initial, success, failure }
 
+typedef ComicDetailLocalStatus = ({bool isFavorite, String historySummary});
+
 @freezed
 abstract class GetComicInfoState with _$GetComicInfoState {
   const factory GetComicInfoState({
@@ -13,6 +15,7 @@ abstract class GetComicInfoState with _$GetComicInfoState {
     // 用来存储漫画的原本的信息
     dynamic comicInfo,
     String? comicId,
+    ComicDetailLocalStatus? localStatus,
     @Default('') String result,
     @Default(false) bool recovering,
   }) = _GetComicInfoState;

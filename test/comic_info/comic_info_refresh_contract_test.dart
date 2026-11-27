@@ -16,6 +16,7 @@ import 'package:zephyr/type/enum.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:zephyr/service/image_recovery.dart';
 
+import '../service/reader_history_session_test.dart' as reader_fixture;
 import '../test_helper.dart';
 
 PluginComicDetail _detail(String id, String title, {bool isFavourite = false}) {
@@ -56,6 +57,52 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(TestObjectBoxHelper.setUpTestObjectBox);
   tearDownAll(TestObjectBoxHelper.tearDownTestObjectBox);
+
+  test(
+    'first detail success includes local state for its resolved work',
+    () async {
+      const canonical = 'canonical-detail-snapshot';
+      const alias = 'detail-snapshot-alias';
+      objectbox.unifiedFavoriteBox.put(
+        createTestFavorite('fixture:$canonical')
+          ..source = 'fixture'
+          ..comicId = canonical,
+      );
+      objectbox.unifiedHistoryBox.put(
+        reader_fixture.history(
+          source: 'fixture',
+          comicId: canonical,
+          pageIndex: 8,
+        ),
+      );
+
+      final pending = Completer<PluginComicDetail>();
+      final hub = ImageRecoveryHub(listenToPlatform: false);
+      final bloc = GetComicInfoBloc(
+        recoveryHub: hub,
+        readDetail: (event) => event.comicId == alias
+            ? pending.future
+            : Future.value(_detail(event.comicId, 'An empty local state')),
+      );
+      addTearDown(hub.dispose);
+      addTearDown(bloc.close);
+
+      final loaded = bloc.refresh(_event(alias));
+      final firstSuccess = bloc.stream.firstWhere(
+        (state) => state.status == GetComicInfoStatus.success,
+      );
+      expect(bloc.state.localStatus, isNull);
+      pending.complete(_detail(canonical, 'Resolved title'));
+      final state = await firstSuccess;
+      expect(await loaded, isTrue);
+      expect(state.comicId, canonical);
+      expect(state.localStatus?.isFavorite, isTrue);
+      expect(state.localStatus?.historySummary, startsWith('Chapter / 7 / '));
+
+      expect(await bloc.refresh(_event('empty-detail-snapshot')), isTrue);
+      expect(bloc.state.localStatus, (isFavorite: false, historySummary: ''));
+    },
+  );
 
   test(
     'detail errors distinguish transport, malformed data and confirmed sign-in',
