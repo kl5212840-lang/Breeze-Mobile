@@ -230,6 +230,14 @@ Future<void> showImage(WidgetTester tester, Finder owner) async {
 
   final images = find.descendant(of: owner, matching: find.byType(Image));
   final isCover = tester.widget(owner) is CoverWidget;
+  if (!isCover) {
+    // The reader keeps its placeholder until the local header probe finishes.
+    await until(
+      tester,
+      () => images.evaluate().isNotEmpty,
+      reason: 'reader mounts Image.file after probing local image metadata',
+    );
+  }
   final provider = isCover
       ? _decorations(tester, owner).single.image
       : tester.widget<Image>(images).image;
