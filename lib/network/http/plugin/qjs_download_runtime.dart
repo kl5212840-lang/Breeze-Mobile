@@ -21,6 +21,8 @@ final _networkRoutes = QjsNetworkRouteStore();
 final Set<String> _runtimeInitDone = <String>{};
 final _runtimePreparation = <String, Future<void>>{};
 final _runtimeInitialization = <String, Future<void>>{};
+int _runtimeInitSequence = 0;
+const _runtimeInitTimeout = Duration(seconds: 20);
 final _sessionRuntimes = <String, Set<String>>{};
 final _sessionCalls = <String, int>{};
 final _sessionRetirementPending = <String>{};
@@ -334,18 +336,33 @@ Future<void> _initializeRuntime(String runtimeName) async {
   if (_runtimeInitDone.contains(runtimeName)) {
     return;
   }
+  final group = 'plugin-init-${++_runtimeInitSequence}';
   _retainSessionRuntime(runtimeName);
   try {
     await qjsTaskCall(
       runtimeName: runtimeName,
-      taskGroupKey: '',
+      taskGroupKey: group,
       isOnce: false,
       fnPath: 'init',
       argsJson: '{}',
-    );
+    ).timeout(_runtimeInitTimeout);
+    _requireCurrentSessionRuntime(runtimeName);
     _runtimeInitDone.add(runtimeName);
+  } on TimeoutException {
+    // The init belongs to this runtime, so cancelling a single page read
+    // must not cancel it for other callers. Retire only this timed-out init.
+    try {
+      await qjsCancelTasksByGroup(
+        runtimeName: runtimeName,
+        taskGroupKey: group,
+      ).timeout(const Duration(seconds: 1));
+    } catch (e, st) {
+      logger.w('插件 init 超时取消失败: $runtimeName', error: e, stackTrace: st);
+    }
+    rethrow;
   } catch (e) {
     if (e.toString().contains('target is not function: init')) {
+      _requireCurrentSessionRuntime(runtimeName);
       _runtimeInitDone.add(runtimeName);
       return;
     }
@@ -444,12 +461,17 @@ Future<T> _runQjsTask<T>({
     'qjs_runtime',
     'prepare; proxy=${network?.proxy.isNotEmpty == true}',
   );
-  final resolvedRuntimeName = await ensureQjsRuntimeReady(
+  final preparation = ensureQjsRuntimeReady(
     pluginId: resolvedPluginId,
     runtimeName: runtimeName,
     network: network,
     sessionGeneration: sessionOwner,
   );
+  // Preparation is shared by the source. Retiring a page request releases
+  // its wait without cancelling init for another request using that source.
+  final resolvedRuntimeName = await (group != null && group.isNotEmpty
+      ? raceWithDownloadCancel(group, preparation)
+      : preparation);
   _requireSessionOwner(resolvedPluginId, sessionOwner);
   resolutionOwner?.check();
   requireCurrentGroup();

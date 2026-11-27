@@ -216,23 +216,16 @@ class DiscoverCubit extends Cubit<DiscoverState> {
       }
       newCacheKeys[uuid] = cacheKey;
 
-      if (!newInfoStates.containsKey(uuid) &&
-          _requests[uuid]?.key != cacheKey) {
-        // Persisted getInfo belongs to the previous bundle after an update.
-        final cached = bundleChanged
-            ? null
-            : _service.getCachedPluginInfo(uuid);
-        if (cached != null) {
+      if (_requests[uuid]?.key != cacheKey) {
+        final cached = _service.getCachedPluginInfo(uuid);
+        if (cached != null && !identical(cached, newInfoStates[uuid]?.data)) {
           newInfoStates[uuid] = DiscoverPluginInfoState(
             loading: false,
             data: cached,
           );
-          // Show the persisted title immediately, then verify it against the
-          // installed bundle. A prior app session may have stored an old name.
-          if (previousCacheKey == null) _loadPluginInfo(uuid);
-        } else {
+        } else if (!newInfoStates.containsKey(uuid)) {
           newInfoStates[uuid] = const DiscoverPluginInfoState(loading: true);
-          _loadPluginInfo(uuid);
+          _loadPluginInfo(uuid, useCache: true);
         }
       }
     }
@@ -259,7 +252,7 @@ class DiscoverCubit extends Cubit<DiscoverState> {
     );
   }
 
-  Future<void> _loadPluginInfo(String uuid) {
+  Future<void> _loadPluginInfo(String uuid, {bool useCache = false}) {
     final plugin = _service.getByUuid(uuid);
     if (plugin == null || plugin.isDeleted || isClosed) {
       return Future.value();
@@ -267,7 +260,7 @@ class DiscoverCubit extends Cubit<DiscoverState> {
     if (_requests[uuid]?.key == _pluginInfoCacheKey(plugin)) {
       return _infoTasks[uuid] ?? Future.value();
     }
-    final task = _readPluginInfo(uuid);
+    final task = _readPluginInfo(uuid, useCache: useCache);
     _infoTasks[uuid] = task;
     return task.whenComplete(() {
       if (identical(_infoTasks[uuid], task)) {
@@ -276,7 +269,7 @@ class DiscoverCubit extends Cubit<DiscoverState> {
     });
   }
 
-  Future<void> _readPluginInfo(String uuid) async {
+  Future<void> _readPluginInfo(String uuid, {required bool useCache}) async {
     final plugin = _service.getByUuid(uuid);
     if (plugin == null || plugin.isDeleted) return;
     final key = _pluginInfoCacheKey(plugin);
@@ -292,10 +285,15 @@ class DiscoverCubit extends Cubit<DiscoverState> {
     }
 
     try {
-      final data = await _service.fetchPluginInfo(
-        uuid: uuid,
-        runtimeName: uuid,
-      );
+      final data =
+          await (useCache
+                  ? _service.readPluginInfo(uuid)
+                  : _service.fetchPluginInfo(
+                      uuid: uuid,
+                      runtimeName: uuid,
+                      current: isCurrent,
+                    ))
+              .timeout(const Duration(seconds: 12));
       if (isCurrent()) {
         final infoStates = Map<String, DiscoverPluginInfoState>.from(
           state.infoStates,

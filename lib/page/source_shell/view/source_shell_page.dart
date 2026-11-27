@@ -466,10 +466,7 @@ class _SourceShellPageState extends State<_SourceShellBody>
     final source = widget.source;
     final epoch = ++_sourceNameEpoch;
     try {
-      final info = await PluginRegistryService.I.fetchPluginInfo(
-        uuid: source,
-        runtimeName: source,
-      );
+      final info = await PluginRegistryService.I.readPluginInfo(source);
       final nextName = info['name']?.toString().trim() ?? '';
       if (mounted &&
           epoch == _sourceNameEpoch &&

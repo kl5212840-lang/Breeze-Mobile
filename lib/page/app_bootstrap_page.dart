@@ -90,7 +90,8 @@ class _AppBootstrapViewState extends State<AppBootstrapView> {
     updateStatus(t.appBootstrap.initializing);
     await PluginRegistryService.I.init();
     VideoSystemDownload.startHlsRecovery();
-    await PluginRegistryService.I.warmupPluginInfos();
+    await PluginRegistryService.I.initializeGlobalRuntime();
+    unawaited(PluginRegistryService.I.warmupPluginInfos());
     PluginCloudUpdateService.I.scheduleSilentCloudUpdate(
       delay: const Duration(minutes: 1),
     );
