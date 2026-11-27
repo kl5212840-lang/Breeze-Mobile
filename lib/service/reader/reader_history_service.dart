@@ -2,9 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:flutter/services.dart';
-import 'package:path/path.dart' as p;
-import 'package:worker_manager/worker_manager.dart';
 import 'package:zephyr/main.dart';
 import 'package:zephyr/object_box/model.dart';
 import 'package:zephyr/object_box/object_box.dart';
@@ -14,7 +11,6 @@ import 'package:zephyr/page/comic_info/json/normal/normal_comic_all_info.dart'
 import 'package:zephyr/page/comic_info/method/get_plugin_detail.dart';
 import 'package:zephyr/page/comic_read/model/normal_comic_ep_info.dart';
 import 'package:zephyr/service/reader/comic_chapter_reading_progress.dart';
-import 'package:zephyr/util/worker_isolate.dart';
 import 'package:zephyr/service/reader/reader_history_metadata.dart';
 
 /// 供 [ReaderHistoryService] 周期性保存时使用的快照。
@@ -54,8 +50,7 @@ class ReaderHistoryService {
   ReaderHistoryService._()
     : _readHistory = _loadStoredHistory,
       _chapterProgress = ComicChapterReadingProgress.instance,
-      _writePayload = _writePayloadOnWorker,
-      _dbRootPath = (() => p.dirname(objectbox.store.directoryPath));
+      _writePayload = _writePayloadOnWorker;
 
   /// Uses the same session/timer/queue behavior with controlled storage in tests.
   ReaderHistoryService.forTesting({
@@ -65,14 +60,12 @@ class ReaderHistoryService {
     ComicChapterReadingProgress? chapterProgress,
   }) : _readHistory = readHistory,
        _chapterProgress = chapterProgress,
-       _writePayload = writePayload,
-       _dbRootPath = (() => '/test-history');
+       _writePayload = writePayload;
 
   final UnifiedComicHistory? Function(String, String) _readHistory;
   final ComicChapterReadingProgress? _chapterProgress;
   final Future<Map<String, dynamic>> Function(Map<String, dynamic>)
   _writePayload;
-  final String Function() _dbRootPath;
 
   final _statusController = StreamController<String>.broadcast();
   Stream<String> get statusStream => _statusController.stream;
@@ -84,6 +77,7 @@ class ReaderHistoryService {
   String? _source;
   String? _comicId;
   normal.ComicInfo? _comicInfo;
+  Map<String, dynamic>? _workerComicInfo;
   Set<String>? _fieldsMissing;
   ReaderResumePosition? _entryPosition;
   final _pendingPositions =
@@ -91,7 +85,7 @@ class ReaderHistoryService {
         (String, String),
         ({ReaderResumePosition position, DateTime capturedAt})
       >{};
-  String? _lastQueuedPosition;
+  ReaderResumePosition? _lastQueuedPosition;
   Timer? _timer;
   bool _isLoading = true;
   HistorySnapshot? Function()? _snapshotProvider;
@@ -186,6 +180,7 @@ class ReaderHistoryService {
     _entryPosition = null;
     _lastQueuedPosition = null;
     _comicInfo = null;
+    _workerComicInfo = null;
     _isLoading = true;
     _comicInfo = _resolveNormalComicInfo(comicInfo);
     _entryPosition = currentResumePosition(source: source, comicId: comicId);
@@ -368,20 +363,16 @@ class ReaderHistoryService {
       pageIndex: snapshot.pageIndex,
     );
     final pending = (position: position, capturedAt: timestamp);
-    final positionKey = jsonEncode([
-      position.chapterId,
-      position.pageIndex,
-      position.chapterOrder,
-    ]);
-    if (_lastQueuedPosition == positionKey) return _writes;
-    _lastQueuedPosition = positionKey;
+    if (_lastQueuedPosition == position) return _writes;
+    _lastQueuedPosition = position;
     final key = (_source!.trim(), _comicId!);
     _pendingPositions[key] = pending;
     final payload = <String, dynamic>{
-      'dbRootPath': _dbRootPath(),
       'source': _source,
       'comicId': _comicId,
-      'normalInfo': _serializeComicInfoForWorker(_comicInfo!),
+      'normalInfo': _workerComicInfo ??= _serializeComicInfoForWorker(
+        _comicInfo!,
+      ),
       'fieldsMissing': _fieldsMissing?.toList(),
       'chapterId': snapshot.epInfo.epId,
       'chapterTitle': snapshot.epInfo.epName,
@@ -488,27 +479,12 @@ UnifiedComicHistory? _loadStoredHistory(String source, String comicId) {
 
 Future<Map<String, dynamic>> _writePayloadOnWorker(
   Map<String, dynamic> payload,
-) {
-  final rootIsolateToken = captureWorkerIsolateToken();
-  return workerManager.execute<Map<String, dynamic>>(
-    () => _upsertUnifiedHistoryOnWorker(payload, rootIsolateToken),
-  );
-}
+) => objectbox.store.runAsync(_writeHistoryIntoStore, payload);
 
-Future<Map<String, dynamic>> _upsertUnifiedHistoryOnWorker(
+Map<String, dynamic> _writeHistoryIntoStore(
+  Store store,
   Map<String, dynamic> payload,
-  RootIsolateToken? rootIsolateToken,
-) async {
-  ensureWorkerIsolateInitialized(rootIsolateToken);
-
-  final dbRootPath = payload['dbRootPath']?.toString() ?? '';
-  if (dbRootPath.trim().isEmpty) {
-    throw StateError('missing dbRootPath for history worker write');
-  }
-
-  final box = await ObjectBox.create(dbRootPath: dbRootPath);
-  return applyReaderHistorySnapshot(box, payload);
-}
+) => applyReaderHistorySnapshot(ObjectBox.fromStore(store), payload);
 
 bool _storedHistoryWins(UnifiedComicHistory row, DateTime capturedAt) {
   // ObjectBox stores these timestamps with millisecond precision.

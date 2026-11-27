@@ -184,6 +184,43 @@ void main() {
     },
   );
 
+  test(
+    'production history writes keep the latest position on the open store',
+    () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      await TestObjectBoxHelper.setUpTestObjectBox();
+      addTearDown(TestObjectBoxHelper.tearDownTestObjectBox);
+
+      final service = ReaderHistoryService.instance;
+      final owner = service.loadHistory(
+        source: 'source',
+        comicId: 'work',
+        comicInfo: info,
+      );
+      var page = 3;
+      service.markLoaded(owner);
+      service.startPeriodicSave(
+        owner,
+        () => HistorySnapshot(
+          pageIndex: page,
+          chapterOrder: 1,
+          epInfo: NormalComicEpInfo(epId: 'logical-2'),
+        ),
+      );
+      await service.flush(owner);
+      expect(objectbox.unifiedHistoryBox.getAll().single.pageIndex, 3);
+      page = 9;
+      await service.stop(owner);
+      expect(objectbox.unifiedHistoryBox.getAll().single.pageIndex, 9);
+      expect(
+        service
+            .currentResumePosition(source: 'source', comicId: 'work')
+            ?.pageIndex,
+        9,
+      );
+    },
+  );
+
   testWidgets('stop saves a page turned within the 500ms interval', (
     tester,
   ) async {

@@ -73,7 +73,10 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    // Binding is synchronous on route entry. The offline lookup now uses an
+    // ObjectBox worker, so exercise exit without waiting on a fake-clock spinner.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     expect(preference.state.comicId, 'reader-exit-fixture');
 
     navigator.currentState!.pop();
