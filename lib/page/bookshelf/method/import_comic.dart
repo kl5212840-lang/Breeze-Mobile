@@ -13,6 +13,7 @@ import 'package:zephyr/page/download/models/unified_comic_download.dart';
 import 'package:zephyr/service/download/download_asset_store.dart';
 import 'package:zephyr/src/rust/api/data_backup.dart';
 import 'package:zephyr/src/rust/api/simple.dart';
+import 'package:zephyr/type/enum.dart';
 import 'package:zephyr/util/get_path.dart';
 
 const String _kProcessedComicInfoFile = 'processed_comic_info.json';
@@ -250,7 +251,9 @@ Future<ComicImportResult> _importComic(
   await _importCover(
     originalJson: originalJson,
     importDir: importDir,
-    targetComicDir: targetComicDir,
+    source: from,
+    comicId: comicId,
+    downloadRoot: downloadPath,
   );
   await _importChapters(
     originalJson: originalJson,
@@ -336,7 +339,9 @@ String _readSource(Map<String, dynamic> json) {
 Future<void> _importCover({
   required Map<String, dynamic> originalJson,
   required String importDir,
-  required String targetComicDir,
+  required String source,
+  required String comicId,
+  required String downloadRoot,
 }) async {
   final originalCover = _readCover(originalJson);
   if (originalCover == null) return;
@@ -357,14 +362,17 @@ Future<void> _importCover({
     return;
   }
 
-  final targetCoverPath = p.join(
-    targetComicDir,
-    encodePath(path: ''),
-    encodePath(path: normalizeStoredAssetPath(originalCoverPath)),
-  );
-
-  await Directory(targetComicDir).create(recursive: true);
-  await sourceFile.copy(targetCoverPath);
+  final candidate = await DownloadAssetStore(
+    from: source,
+    path: originalCoverPath,
+    cartoonId: comicId,
+    chapterId: '',
+    pictureType: PictureType.cover,
+    downloadRoot: downloadRoot,
+  ).canonicalDownloadCandidate();
+  final targetFile = File(candidate.path);
+  await targetFile.parent.create(recursive: true);
+  await sourceFile.copy(targetFile.path);
 }
 
 Future<String?> _detectCoverExtension(String importDir) async {
