@@ -3402,8 +3402,8 @@ dependencies = [
 
 [[package]]
 name = "rquickjs-sys"
-version = "0.12.1"
-source = "git+https://github.com/deretame/rquickjs.git?branch=fix%2Fandroid-windows-bindgen#0575b50c4c2f4a403f5efa1dc9cf961e09f29833"
+version = "0.12.2"
+source = "git+https://github.com/deretame/breeze-rquickjs-sys?rev=e26cb76ba763f398cd3187c8bd1b508b23af3816#e26cb76ba763f398cd3187c8bd1b508b23af3816"
 dependencies = [
  "bindgen",
  "cc",
