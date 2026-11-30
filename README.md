@@ -1,19 +1,21 @@
 # Breeze Mobile
 
-Breeze Mobile 是基于上游 [Breeze](https://github.com/breeze-project-org/Breeze) 的个人维护分支，主要面向 iPhone 和 Android，用于漫画阅读和视频播放。
+Breeze Mobile 是基于上游 [Breeze](https://github.com/breeze-project-org/Breeze) 的个人定制分支，为 iPhone 和 Android 提供漫画阅读和视频播放。
 
-这个分支按维护者的个人使用习惯重构了底部导航和常用页面布局，调整了从书架、搜索进入作品详情及返回的交互，并定制了阅读器和播放器控件、主题与玻璃样式。内容来源通过插件接入，也可以导入本地漫画。
+本分支重构了底部导航和常用页面布局，调整了书架、搜索与作品详情之间的跳转和返回，并定制了阅读器和播放器控件、主题与玻璃样式。支持通过插件接入内容来源，也可导入本地漫画。
 
 > 本分支仅为个人学习而维护和发布。请在授权范围内使用第三方内容。 [使用说明与免责声明](#使用说明与免责声明)
 
-## 致谢
+## 💖 鸣谢
 
-感谢上游 Breeze 的开发者 [windy](https://github.com/deretame) 和项目贡献者。 [上游 Breeze](https://github.com/breeze-project-org/Breeze)
+> 以下鸣谢沿用上游 Breeze。原文中的「本项目」指上游 Breeze。 [上游原文](https://github.com/breeze-project-org/Breeze/blob/94e2aab8dabf5fc64bfa41c2226d02399a1230d2/README.md)
 
-上游 Breeze 的 iOS 和 macOS 图片超分实现参考了 Aidoku 的思路与模型处理方式。感谢 [Aidoku](https://github.com/Aidoku/Aidoku)。
+感谢以下组织对开源社区的支持：
 
-| [![Sentry Logo](asset/sentry-wordmark-dark-400x119.png)](https://sentry.io/) | 感谢 **[Sentry](https://sentry.io/)** 为上游 Breeze 提供的错误监控赞助。 |
+| [![Sentry Logo](asset/sentry-wordmark-dark-400x119.png)](https://sentry.io/) | 本项目由 **[Sentry](https://sentry.io/)** 提供全方位的错误监控赞助，其 Sponsored Business 计划帮助我们更快速地捕获并修复崩溃，提升用户体验。 |
 | :--------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
+
+同时感谢 **[Aidoku](https://github.com/Aidoku/Aidoku)** 项目，本项目在 iOS / macOS 图片超分实现上参考了 Aidoku 的思路与模型处理方式。
 
 ## 本分支下载
 
