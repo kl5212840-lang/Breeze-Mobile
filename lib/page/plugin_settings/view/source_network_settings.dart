@@ -3,9 +3,11 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:zephyr/i18n/strings.g.dart';
+import 'package:zephyr/network/plugin_network_preferences.dart';
 import 'package:zephyr/network/source_network_policy.dart';
 import 'package:zephyr/page/setting/common/setting_ui.dart';
 import 'package:zephyr/page/setting/network/routing_rules_page.dart';
+import 'package:zephyr/widgets/interface_symbol.dart';
 import 'package:zephyr/widgets/toast.dart';
 
 class SourceNetworkSettingsTile extends StatelessWidget {
@@ -55,6 +57,151 @@ class SourceNetworkSettingsPage extends StatefulWidget {
   @override
   State<SourceNetworkSettingsPage> createState() =>
       _SourceNetworkSettingsPageState();
+}
+
+class SourceEchSettingsTile extends StatefulWidget {
+  const SourceEchSettingsTile({super.key, required this.source});
+
+  final String source;
+
+  @override
+  State<SourceEchSettingsTile> createState() => _SourceEchSettingsTileState();
+}
+
+class _SourceEchSettingsTileState extends State<SourceEchSettingsTile> {
+  static final _label = RegExp(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$');
+  static final _letter = RegExp('[a-z]');
+  static const _localSuffixes = [
+    'localhost',
+    'local',
+    'internal',
+    'intranet',
+    'home.arpa',
+  ];
+  bool _editing = false;
+
+  List<String> _parseHosts(String input) {
+    final hosts = {
+      for (final line in input.split('\n'))
+        if (line.trim().isNotEmpty)
+          line.trim().toLowerCase().replaceFirst(RegExp(r'\.$'), ''),
+    };
+    for (final host in hosts) {
+      final labels = host.split('.');
+      if (host.length > 253 ||
+          labels.length < 2 ||
+          !labels.every(_label.hasMatch) ||
+          !_letter.hasMatch(labels.last) ||
+          _localSuffixes.any(
+            (suffix) => host == suffix || host.endsWith('.$suffix'),
+          )) {
+        throw const FormatException();
+      }
+    }
+    if (hosts.length > 24) throw const FormatException();
+    return List.unmodifiable(hosts);
+  }
+
+  Future<void> _edit(List<String> current) async {
+    setState(() => _editing = true);
+    try {
+      var draft = current;
+      var invalid = false;
+      final hosts = await showDialog<List<String>>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, refresh) => AlertDialog(
+            title: Text(t.settings.echTitle),
+            scrollable: true,
+            content: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(t.settings.echHelp),
+                const SizedBox(height: 16),
+                TextFormField(
+                  initialValue: current.join('\n'),
+                  minLines: 2,
+                  maxLines: 5,
+                  autocorrect: false,
+                  keyboardType: TextInputType.multiline,
+                  decoration: InputDecoration(
+                    labelText: t.settings.echDomains,
+                    hintText: 'www.example.com',
+                    errorText: invalid ? t.settings.echInvalidDomains : null,
+                    errorMaxLines: 3,
+                  ),
+                  onChanged: (value) => refresh(() {
+                    try {
+                      draft = _parseHosts(value);
+                      invalid = false;
+                    } on FormatException {
+                      invalid = true;
+                    }
+                  }),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: Text(t.common.cancel),
+              ),
+              TextButton(
+                onPressed: invalid
+                    ? null
+                    : () => Navigator.of(dialogContext).pop(draft),
+                child: Text(t.common.save),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (!mounted || hosts == null) return;
+      final settings = PluginNetworkPreferences.current;
+      final next = Map.of(settings.echHostsBySource);
+      if (hosts.isEmpty) {
+        next.remove(widget.source);
+      } else {
+        next[widget.source] = hosts;
+      }
+      await settings.copyWith(echHostsBySource: next).save();
+      if (mounted) showSuccessToast(t.omoNetwork.saved, context: context);
+    } catch (_) {
+      if (mounted) {
+        showErrorToast(t.settings.networkPreferenceFailed, context: context);
+      }
+    } finally {
+      if (mounted) setState(() => _editing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final network = PluginNetworkPreferences.current;
+    final hosts = network.echHostsBySource[widget.source] ?? const <String>[];
+    return TouchHoverIntent(
+      identity: (widget.source, 'ech'),
+      builder: (context, hover) => ListTile(
+        hoverColor: hover.hoverColor(),
+        leading: const InterfaceSymbol(
+          symbol: 'lock.shield',
+          fallback: Icons.enhanced_encryption_outlined,
+        ),
+        title: Text(t.settings.echTitle),
+        subtitle: Text(
+          !network.dnsOverHttpsEnabled
+              ? t.settings.echRequiresDoh
+              : t.settings.echConfigured(count: hosts.length),
+        ),
+        trailing: const InterfaceSymbol(
+          symbol: 'chevron.right',
+          fallback: Icons.chevron_right,
+        ),
+        onTap: _editing ? null : () => _edit(hosts),
+      ),
+    );
+  }
 }
 
 class _SourceNetworkSettingsPageState extends State<SourceNetworkSettingsPage> {

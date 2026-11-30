@@ -92,14 +92,16 @@ class ComicReadPreferenceCubit extends Cubit<ComicReadPreferenceState> {
   /// 返回实际变化的 key（为空表示值没变化，什么都没写）。
   Future<Set<String>> updateField(
     ReadSettingState global,
-    ReadSettingState Function(ReadSettingState current) updates,
-  ) async {
+    ReadSettingState Function(ReadSettingState current) updates, {
+    Set<String> includeKeys = const {},
+  }) async {
     if (state.uniqueKey.isEmpty) return const {};
     final result = ComicReadPreferenceService.upsertOverride(
       state.source,
       state.comicId,
       global,
       updates,
+      includeKeys: includeKeys,
     );
     if (!_overrideEquals(result.override, state.override)) {
       emit(
@@ -268,23 +270,71 @@ class ComicReadPreferenceService {
   }
 }
 
+/// The physical reader viewport only. Settings editors use the stored values.
+class ReaderLayoutScope extends InheritedWidget {
+  const ReaderLayoutScope({
+    super.key,
+    required this.orientation,
+    required super.child,
+  });
+
+  final Orientation? orientation;
+
+  @override
+  bool updateShouldNotify(ReaderLayoutScope oldWidget) =>
+      orientation != oldWidget.orientation;
+}
+
+ReadSettingState resolveReaderViewportLayout(
+  ReadSettingState setting, {
+  required Orientation? orientation,
+  required Set<String>? overrideKeys,
+}) {
+  if (orientation == null ||
+      !setting.autoDoublePageInLandscape ||
+      overrideKeys?.contains('doublePageMode') == true) {
+    return setting;
+  }
+  return setting.copyWith(doublePageMode: orientation == Orientation.landscape);
+}
+
 /// 阅读页内计算有效阅读设置的便捷方法。
 ///
 /// 全局 `ReadSettingState.toJson()` 全量打底，本漫 patch 只盖有 key 的部分：
 /// 没 key = 没设置 = 跟随全局。以后加字段零改动。
 extension ComicReadPreferenceContextX on BuildContext {
   /// 监听全局 + 本漫覆盖，有覆盖用覆盖值。
-  ReadSettingState watchEffectiveReadSetting() {
+  ReadSettingState watchEffectiveReadSetting({bool applyViewport = true}) {
     final global = watch<GlobalSettingCubit>().state.readSetting;
     final override = watch<ComicReadPreferenceCubit>().state.override;
-    return ComicReadPreferenceService.resolveEffective(global, override);
+    final setting = ComicReadPreferenceService.resolveEffective(
+      global,
+      override,
+    );
+    if (!applyViewport || !setting.autoDoublePageInLandscape) return setting;
+    final layout = dependOnInheritedWidgetOfExactType<ReaderLayoutScope>();
+    return resolveReaderViewportLayout(
+      setting,
+      orientation: layout?.orientation,
+      overrideKeys: override?.keys,
+    );
   }
 
   /// 不建立监听的一次性读取，适合事件回调/跳转逻辑。
   ReadSettingState readEffectiveReadSetting() {
     final global = read<GlobalSettingCubit>().state.readSetting;
     final override = read<ComicReadPreferenceCubit>().state.override;
-    return ComicReadPreferenceService.resolveEffective(global, override);
+    final setting = ComicReadPreferenceService.resolveEffective(
+      global,
+      override,
+    );
+    if (!setting.autoDoublePageInLandscape) return setting;
+    final layout = getInheritedWidgetOfExactType<ReaderLayoutScope>();
+    return resolveReaderViewportLayout(
+      setting,
+      orientation: layout?.orientation,
+      overrideKeys: override?.keys,
+    );
   }
 
   /// 只取有效 `readMode`（监听）。

@@ -159,11 +159,13 @@ class SourceMenuAction {
     required this.icon,
     required this.symbol,
     required this.onSelected,
+    this.selectAfterDismissal = false,
   });
 
   final String id, label, symbol;
   final IconData icon;
   final VoidCallback onSelected;
+  final bool selectAfterDismissal;
 }
 
 /// Every source menu offers the same explicit exit after its page actions.
@@ -172,6 +174,7 @@ class SourceMoreButton extends StatefulWidget {
     super.key,
     this.source = '',
     this.actions = const [],
+    this.tooltip,
     this.showSettings = true,
     this.showCoverSettings = false,
     this.settingsShortcut,
@@ -180,6 +183,7 @@ class SourceMoreButton extends StatefulWidget {
   });
 
   final String source;
+  final String? tooltip;
   final List<SourceMenuAction> actions;
   final SourceMenuAction? settingsShortcut;
   final String? settingsHubLabel;
@@ -334,12 +338,14 @@ class _SourceMoreButtonState extends State<SourceMoreButton> {
     final menu = NativeVideoMenu(
       width: CollectionToolbarMetrics.actionExtent,
       label: '',
-      tooltip: t.sourceShell.navigationActions,
+      tooltip: widget.tooltip ?? t.sourceShell.navigationActions,
       icon: Icons.more_horiz,
       symbol: 'ellipsis',
       selected: '',
       hostPresentation: true,
       selectAfterDismissal: {
+        for (final action in commonActions)
+          if (action.selectAfterDismissal) action.id,
         if (canOpenSettings) _settingsId,
         if (widget.showCoverSettings) collectionCoverSettingsAction,
       },

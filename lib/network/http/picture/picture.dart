@@ -379,6 +379,7 @@ Future<String> _getCachePictureRaw({
         response.statusText,
         statusCode: response.status,
         responseBodyLength: response.body.length,
+        retryAfter: response.retryAfter,
       );
     }
     imageData = response.body;
@@ -1051,18 +1052,21 @@ class DownloadPictureHttpException implements Exception, ImageFailureEvidence {
     this.message, {
     this.statusCode,
     this.responseBodyLength,
+    this.retryAfter,
   });
 
   final String url;
   final String message;
   final int? statusCode;
   final int? responseBodyLength;
+  final String? retryAfter;
 
   @override
   String toString() {
     final status = statusCode == null ? '' : ' HTTP $statusCode';
     final bodyLength = responseBodyLength?.toString() ?? '未知';
-    return '图片请求失败$status (响应体 $bodyLength 字节): $url: $message';
+    final retry = retryAfter == null ? '' : ' Retry-After: $retryAfter';
+    return '图片请求失败$status (响应体 $bodyLength 字节): $url: $message$retry';
   }
 }
 

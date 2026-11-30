@@ -1,5 +1,8 @@
+use crate::bytecode_cache::CachedBundleError;
 use base64::Engine as _;
-use rquickjs::{AsyncContext, AsyncRuntime, Ctx, Function, Value as JsValue, function::Func};
+use rquickjs::{
+    AsyncContext, AsyncRuntime, Ctx, Function, Object, Value as JsValue, function::Func,
+};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
@@ -132,16 +135,20 @@ const BUNDLE_DISPATCHER_JS: &str = r#"(async () => {
       return { owner, fn };
     };
 
+    const loadCompiledBundle = (name, runner) => {
+      const registry = ensureRegistry();
+      const module = { exports: {} };
+      const exports = module.exports;
+      const requireFn = typeof require === "function" ? require.bind(globalThis) : undefined;
+      runner(module, exports, requireFn);
+      registry.set(String(name), normalizeApi(module.exports));
+    };
     globalThis.__host_bundle_runtime = {
       loadBundle(name, source) {
-        const registry = ensureRegistry();
-        const module = { exports: {} };
-        const exports = module.exports;
-        const requireFn = typeof require === "function" ? require.bind(globalThis) : undefined;
         const runner = new Function("module", "exports", "require", appendSourceUrl(source, name));
-        runner(module, exports, requireFn);
-        registry.set(String(name), normalizeApi(module.exports));
+        loadCompiledBundle(name, runner);
       },
+      loadCompiledBundle,
       async invoke(payload) {
         const registry = ensureRegistry();
         const name = String(payload?.name || "");
@@ -335,6 +342,11 @@ enum AsyncCommand {
         id: u64,
         submission: OnceTaskSubmission,
     },
+    InstallCachedBundle {
+        name: String,
+        bytecode: Vec<u8>,
+        tx: oneshot::Sender<Result<(), CachedBundleError>>,
+    },
     Drop {
         id: u64,
     },
@@ -458,7 +470,8 @@ impl HostRuntime {
         options: WebRuntimeOptions,
     ) -> Result<Self, String> {
         let http = Arc::new(
-            RuntimeHttpClient::new(current_http_client_config()).map_err(|e| e.to_string())?,
+            RuntimeHttpClient::with_source(current_http_client_config(), &cache_scope_id)
+                .map_err(|e| e.to_string())?,
         );
         Self::new_with_http_async(cache_scope_id, options, http).await
     }
@@ -866,8 +879,10 @@ impl AsyncHostRuntime {
             return Err(crate::tr!("current-build-does-not-enable-the-host-fs-cargo").to_string());
         }
         let cache_scope_id_for_worker = cache_scope_id.clone();
-        let http =
-            Arc::new(RuntimeHttpClient::new(http_config.clone()).map_err(|e| e.to_string())?);
+        let http = Arc::new(
+            RuntimeHttpClient::with_source(http_config.clone(), &cache_scope_id)
+                .map_err(|e| e.to_string())?,
+        );
         let http_for_worker = Arc::clone(&http);
         let options_for_worker = options;
         let (tx, mut rx) = tokio_mpsc::unbounded_channel::<WorkerSignal>();
@@ -1129,8 +1144,8 @@ impl AsyncHostRuntime {
     }
 
     /// Host-side bundle downloads use the same immutable route and pool as JS.
-    pub fn http_client(&self) -> &reqwest_middleware::ClientWithMiddleware {
-        &self.http.client
+    pub fn http_client(&self) -> anyhow::Result<reqwest_middleware::ClientWithMiddleware> {
+        self.http.host_client()
     }
 
     pub fn tokio_handle(&self) -> &tokio::runtime::Handle {
@@ -1147,7 +1162,6 @@ impl AsyncHostRuntime {
     }
 
     pub async fn bundle_load(&self, name: &str, source: &str) -> Result<(), String> {
-        let _ = crate::source_map::extract_and_register(name, source);
         self.bundle_ensure_dispatcher().await?;
         let name_literal = serde_json::to_string(name)
             .map_err(|e| crate::tr!("failed-to-serialize-bundle-name", e = e))?;
@@ -1181,6 +1195,30 @@ impl AsyncHostRuntime {
             .await
             .map_err(|e| crate::tr!("failed-to-load-bundle", e = e))?;
         let _ = parse_ok_json_payload(&raw)?;
+        let _ = crate::source_map::extract_and_register(name, source);
+        self.remember_bundle_loaded(name);
+        Ok(())
+    }
+
+    pub(crate) async fn load_cached_bundle(
+        &self,
+        name: &str,
+        source: &str,
+        bytecode: Vec<u8>,
+    ) -> Result<(), CachedBundleError> {
+        self.bundle_ensure_dispatcher()
+            .await
+            .map_err(CachedBundleError::Script)?;
+        let (tx, rx) = oneshot::channel();
+        self.tx
+            .send(WorkerSignal::Command(AsyncCommand::InstallCachedBundle {
+                name: name.to_owned(),
+                bytecode,
+                tx,
+            }))
+            .map_err(|_| CachedBundleError::InvalidCache)?;
+        rx.await.map_err(|_| CachedBundleError::InvalidCache)??;
+        let _ = crate::source_map::extract_and_register(name, source);
         self.remember_bundle_loaded(name);
         Ok(())
     }
@@ -2091,6 +2129,32 @@ async fn handle_worker_command(
             if let Err(err) = host.submit_async_task(runtime_id, id, &script) {
                 finalize_task_with_waiter(states, waiters, id, Err(err));
             }
+            true
+        }
+        AsyncCommand::InstallCachedBundle { name, bytecode, tx } => {
+            let result = host
+                .context
+                .with(|ctx| {
+                    let wrapper = crate::bytecode_cache::read_compiled_wrapper(&ctx, &bytecode)
+                        .map_err(|_| CachedBundleError::InvalidCache)?;
+                    let dispatcher: Object = ctx
+                        .globals()
+                        .get("__host_bundle_runtime")
+                        .map_err(|_| CachedBundleError::InvalidCache)?;
+                    let load: Function = dispatcher
+                        .get("loadCompiledBundle")
+                        .map_err(|_| CachedBundleError::InvalidCache)?;
+                    load.call::<_, ()>((name.as_str(), wrapper))
+                        .map_err(|error| {
+                            if error.is_exception() {
+                                CachedBundleError::Script(crate::bytecode_cache::engine_error(&ctx))
+                            } else {
+                                CachedBundleError::Script(error.to_string())
+                            }
+                        })
+                })
+                .await;
+            let _ = tx.send(result);
             true
         }
         AsyncCommand::SubmitOnce { id, submission } => {

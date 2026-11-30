@@ -120,6 +120,7 @@ void main() {
         expect(tiles, [
           t.more.sync,
           t.settings.globalTitle,
+          t.searchBookmark.title,
           t.more.changelog,
           t.about.title,
         ]);

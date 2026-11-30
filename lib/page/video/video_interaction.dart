@@ -274,7 +274,7 @@ Future<T?> showVideoTaskSheet<T>({
                               topOnly: !landscape,
                               systemStyle: appearance,
                               readableContent: true,
-                              androidGlass: true,
+                              androidBackdrop: true,
                               child: SafeArea(
                                 top: false,
                                 child: Column(

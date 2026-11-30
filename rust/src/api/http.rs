@@ -3,14 +3,29 @@ use anyhow::{Result, anyhow};
 use flutter_rust_bridge::frb;
 use reqwest::Method;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
-use reqwest_middleware::{ClientWithMiddleware, RequestBuilder};
+use reqwest_middleware::RequestBuilder;
 use rquickjs_playground::{
-    BuildHttpClientOptions, build_http_client_ex, current_http_client_config,
+    BuildHttpClientOptions, RefreshingHttpClient, current_http_client_config,
 };
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
+
+#[frb(sync)]
+pub fn configure_qjs_doh(endpoint: Option<String>) -> Result<()> {
+    rquickjs_playground::web_runtime::configure_dns_over_https(endpoint)
+}
+
+#[frb(sync)]
+pub fn configure_qjs_private_network(allow: bool) {
+    rquickjs_playground::web_runtime::configure_qjs_private_network(allow);
+}
+
+#[frb(sync)]
+pub fn configure_qjs_ech_hosts(hosts_by_source: HashMap<String, Vec<String>>) -> Result<()> {
+    rquickjs_playground::web_runtime::configure_qjs_ech_hosts(hosts_by_source)
+}
 
 /// 客户端级默认配置。
 #[frb]
@@ -73,7 +88,7 @@ pub struct HttpProgress {
 /// 与 QuickJS 插件侧共用同一套代理 / TLS 配置。
 #[frb(opaque)]
 pub struct HttpClient {
-    client: ClientWithMiddleware,
+    client: RefreshingHttpClient,
     base_url: String,
     default_headers: HashMap<String, String>,
     timeout_ms: u64,
@@ -130,7 +145,7 @@ impl HttpClient {
 
         let input_url = url.clone();
         let resolved = self.resolve_url(&url);
-        let mut builder = self.client.request(method, &resolved);
+        let mut builder = self.client.client()?.request(method, &resolved);
         builder = self.apply_default_headers(builder);
         builder = apply_headers(builder, init.headers.as_ref())?;
         if let Some(query) = init.query.as_ref() {
@@ -191,7 +206,7 @@ impl HttpClient {
             .map_err(|e| anyhow!("invalid http method {method_raw}: {e}"))?;
 
         let resolved = self.resolve_url(&url);
-        let mut builder = self.client.request(method, &resolved);
+        let mut builder = self.client.client()?.request(method, &resolved);
         builder = self.apply_default_headers(builder);
         builder = apply_headers(builder, init.headers.as_ref())?;
         if let Some(query) = init.query.as_ref() {
@@ -298,7 +313,7 @@ pub async fn fetch_direct(url: String, init: Option<FetchInit>) -> Result<FetchR
     HttpClient::direct()?.fetch(url, init).await
 }
 
-fn create_reqwest_client(options: &HttpClientOptions) -> Result<ClientWithMiddleware> {
+fn create_reqwest_client(options: &HttpClientOptions) -> Result<RefreshingHttpClient> {
     let mut config = current_http_client_config();
     if let Some(disable_tls) = options.danger_accept_invalid_certs {
         config.disable_tls_verify = disable_tls;
@@ -316,8 +331,8 @@ fn create_reqwest_client(options: &HttpClientOptions) -> Result<ClientWithMiddle
         config.socks5_proxy = None;
     }
 
-    build_http_client_ex(
-        &config,
+    RefreshingHttpClient::new(
+        config,
         BuildHttpClientOptions {
             no_proxy: options.no_proxy.unwrap_or(false),
             https_only: options.danger_accept_invalid_certs == Some(false),

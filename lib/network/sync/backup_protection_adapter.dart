@@ -166,10 +166,19 @@ class BackupProtectionSyncAdapter
     if (reset) invalidateProtection();
   }
 
-  Future<List<int>> readFreshForFullReplace(String path, int maxBytes) async {
-    await _guard();
+  Future<List<int>> readForFullReplace(
+    String path,
+    int maxBytes, {
+    bool fresh = true,
+    bool checkProtection = true,
+  }) async {
+    // Bulk readers check protection before and after the entire read. The
+    // default keeps individual publication and deletion proofs guarded.
+    if (checkProtection) await _guard();
     try {
-      return await readFreshSnapshot(path, maxBytes: maxBytes);
+      return fresh
+          ? await readFreshSnapshot(path, maxBytes: maxBytes)
+          : await downloadBoundedFile(path, maxBytes);
     } on BackupProtectionException catch (error) {
       if (!_fullReplaceStaging.contains(_path(path)) ||
           !{

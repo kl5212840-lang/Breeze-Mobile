@@ -1,3 +1,4 @@
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 import 'dart:async';
 import 'package:zephyr/page/bookshelf/cubit/search_status.dart';
 import 'package:zephyr/page/bookshelf/models/shelf_page_mode.dart';
@@ -219,6 +220,7 @@ class _SourceProfileVideoRecordsState extends State<SourceProfileVideoRecords> {
     String section, {
     VideoBookshelfRow? row,
     BuildContext? origin,
+    ShelfCoverTransition? coverTransition,
   }) => Navigator.of(origin ?? context).push<void>(
     videoPageRoute(
       settings: RouteSettings(name: 'breeze.video.local-$section'),
@@ -230,6 +232,7 @@ class _SourceProfileVideoRecordsState extends State<SourceProfileVideoRecords> {
         initialSection: section,
         bookshelfItem: row?.item,
         bookshelfResume: row?.resumeAt(module.home),
+        coverTransition: coverTransition,
       ),
     ),
   );
@@ -255,6 +258,11 @@ class _SourceProfileVideoRecordsState extends State<SourceProfileVideoRecords> {
                   open: (context, row) => row.localResourceId != null
                       ? openLocalVideo(context, row.localResourceId!)
                       : _open(module, mode.name, row: row, origin: context),
+                  openWithCover: (context, row, {coverTransition}) =>
+                      row.localResourceId != null
+                          ? openLocalVideo(context, row.localResourceId!)
+                          : _open(module, mode.name, row: row, origin: context,
+                              coverTransition: coverTransition),
                   remove: live.remove,
                   // Profile records project local snapshots. Fresh source reads
                   // belong to an explicit video open, not preview/hover enrichment.
@@ -320,6 +328,10 @@ class _SourceProfileVideoRecordsState extends State<SourceProfileVideoRecords> {
                         localOnly: true,
                         fallback: const Icon(Icons.play_arrow_rounded),
                       ),
+                onOpenWithCover: row.localResourceId != null ||
+                        mode == ShelfPageMode.download
+                    ? null
+                    : (cover) => _open(module, section, row: row, coverTransition: cover),
                 onOpen: () => unawaited(
                   row.localResourceId != null
                       ? openLocalVideo(context, row.localResourceId!)

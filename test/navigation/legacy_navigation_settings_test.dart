@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zephyr/config/global/global_setting.dart';
+import 'package:zephyr/config/global/navigation_appearance.dart';
 import 'package:zephyr/main.dart' show objectbox;
 import 'package:zephyr/page/navigation/legacy_navigation_settings.dart';
 
@@ -86,6 +87,25 @@ void main() {
     },
   );
 
+  test('glass tint endpoints retain every saved transparency position', () {
+    expect(navigationGlassTintPercent(maxNavigationTransparency), 0);
+    expect(navigationGlassTintPercent(minNavigationTransparency), 100);
+    expect(navigationTransparencyForGlassTint(-2), maxNavigationTransparency);
+    expect(navigationTransparencyForGlassTint(102), minNavigationTransparency);
+    for (
+      var value = minNavigationTransparency;
+      value <= maxNavigationTransparency;
+      value++
+    ) {
+      expect(
+        navigationTransparencyForGlassTint(
+          navigationGlassTintPercent(value).toDouble(),
+        ),
+        value,
+      );
+    }
+  });
+
   test('bottom navigation appearance survives settings reload', () async {
     final original = objectbox.userSettingBox.get(1)!;
     final originalData = original.globalSettingData;
@@ -94,7 +114,14 @@ void main() {
     try {
       final defaults = GlobalSettingState.fromJson({});
       expect(defaults.navigationHidesOnScroll, isFalse);
-      expect(defaults.navigationTransparency, 6);
+      expect(navigationGlassTintPercent(defaults.navigationTransparency), 0);
+      expect(defaults.glassRefractionStrength, defaultGlassRefractionStrength);
+      expect(
+        GlobalSettingState.fromJson({
+          'glassRefractionStrength': 105,
+        }).glassRefractionStrength,
+        100,
+      );
       expect(
         GlobalSettingState.fromJson({
           'navigationTransparency': 60,
@@ -106,11 +133,13 @@ void main() {
         (state) => state.copyWith(
           navigationHidesOnScroll: true,
           navigationTransparency: 13,
+          glassRefractionStrength: 35,
         ),
       );
       await reopened.initBox();
       expect(reopened.state.navigationHidesOnScroll, isTrue);
       expect(reopened.state.navigationTransparency, 13);
+      expect(reopened.state.glassRefractionStrength, 35);
     } finally {
       original.globalSettingData = originalData;
       objectbox.userSettingBox.put(original);

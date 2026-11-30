@@ -3171,6 +3171,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
+name = "rars"
+version = "0.12.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f10c4922c8ceb429e2eed0b2f61672f673d53a42fdfeb07fd0e143777ee9a979"
+dependencies = [
+ "aho-corasick",
+ "crc32fast",
+]
+
+[[package]]
 name = "redox_syscall"
 version = "0.3.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3402,8 +3412,8 @@ dependencies = [
 
 [[package]]
 name = "rquickjs-sys"
-version = "0.12.1"
-source = "git+https://github.com/deretame/rquickjs.git?branch=fix%2Fandroid-windows-bindgen#0575b50c4c2f4a403f5efa1dc9cf961e09f29833"
+version = "0.12.2"
+source = "git+https://github.com/deretame/breeze-rquickjs-sys?rev=e26cb76ba763f398cd3187c8bd1b508b23af3816#e26cb76ba763f398cd3187c8bd1b508b23af3816"
 dependencies = [
  "bindgen",
  "cc",
@@ -3436,6 +3446,8 @@ dependencies = [
  "reqwest",
  "reqwest-middleware",
  "rquickjs",
+ "rustls",
+ "rustls-platform-verifier",
  "scraper",
  "serde",
  "serde_json",
@@ -3443,11 +3455,13 @@ dependencies = [
  "sha2",
  "srcmap-sourcemap",
  "subtle",
+ "system-configuration",
  "tokio",
  "tracing",
  "unic-langid",
  "url",
  "uuid",
+ "windows-registry",
  "writeable",
 ]
 
@@ -4082,6 +4096,17 @@ checksum = "8e1d1b10ced5ca923a1fcb8d03e96b8d3268065d724548c0211415ff6ac6bac4"
 dependencies = [
  "core-foundation-sys",
  "libc",
+]
+
+[[package]]
+name = "tar"
+version = "0.4.46"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f6221d9a6003c78398e3b239969f352578258df48c8eb051caadae0015bc840"
+dependencies = [
+ "filetime",
+ "libc",
+ "xattr",
 ]
 
 [[package]]
@@ -4903,6 +4928,7 @@ dependencies = [
  "log",
  "md5",
  "oslog",
+ "rars",
  "reqwest",
  "reqwest-middleware",
  "reqwest_dav",
@@ -4914,6 +4940,7 @@ dependencies = [
  "serde_json",
  "sevenz-rust",
  "sys-locale",
+ "tar",
  "terminal_size",
  "tokio",
  "tokio-tar",

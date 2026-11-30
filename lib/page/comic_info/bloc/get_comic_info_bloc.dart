@@ -20,6 +20,9 @@ import 'package:zephyr/type/enum.dart';
 import 'package:zephyr/util/error_filter.dart';
 import 'package:zephyr/service/image_recovery.dart';
 import 'package:zephyr/service/page_read_tasks.dart';
+import 'package:zephyr/service/reader/comic_chapter_reading_progress.dart';
+import 'package:zephyr/widgets/comic_entry/models/unified_comic_list_item_mapper.dart';
+import 'package:zephyr/widgets/comic_simplify_entry/comic_simplify_entry_info.dart';
 import 'package:zephyr/plugin/bridge/plugin_session_write_fence.dart';
 import 'package:zephyr/plugin/bridge/plugin_config_bridge.dart'
     show
@@ -332,7 +335,30 @@ class GetComicInfoBloc extends Bloc<GetComicInfoEvent, GetComicInfoState> {
     _refreshError = null;
     var remoteRead = false;
     try {
-      if (!refreshing) emit(state.copyWith(status: GetComicInfoStatus.initial));
+      if (!refreshing) {
+        emit(
+          state.copyWith(status: GetComicInfoStatus.initial, localStatus: null),
+        );
+      }
+      final localRead = _readComicDetailLocalStatus((
+        source: event.from.trim(),
+        favoriteId: event.comicId,
+        historyId: event.comicId,
+      ));
+      if (!refreshing) {
+        unawaited(
+          localRead.then((snapshot) {
+            if (!canCommit() || snapshot == null) return;
+            if (state.status == GetComicInfoStatus.success) return;
+            emit(state.copyWith(localStatus: _presentLocalStatus(snapshot)));
+          }),
+        );
+      }
+      final progressRead = ComicChapterReadingProgress.instance
+          .ensureLoaded()
+          .catchError((Object error) {
+            logger.w('Cannot load comic chapter progress', error: error);
+          });
 
       late normal.NormalComicAllInfo normalComicInfo;
       late String resolvedComicId;
@@ -403,6 +429,25 @@ class GetComicInfoBloc extends Bloc<GetComicInfoEvent, GetComicInfoState> {
       }
 
       if (!canCommit()) return;
+      final favoriteId = normalComicInfo.comicInfo.id;
+      final snapshotRead =
+          favoriteId == event.comicId && resolvedComicId == event.comicId
+          ? localRead
+          : _readComicDetailLocalStatus((
+              source: event.from.trim(),
+              favoriteId: favoriteId,
+              historyId: resolvedComicId,
+            ));
+      final localStatus = await Future.any<_ComicDetailStatusSnapshot?>([
+        progressRead.then((_) => snapshotRead),
+        load.retired.future.then((_) => null),
+      ]);
+      if (!canCommit()) return;
+      if (remoteRead && !sessionCurrent()) throw const PluginSessionChanged();
+      if (remoteRead && !currentEndpoint()) {
+        _replaceEndpointRead(load);
+        return;
+      }
       _lastFailure = null;
       _recovery.succeeded();
       _displayScope = (
@@ -418,6 +463,9 @@ class GetComicInfoBloc extends Bloc<GetComicInfoEvent, GetComicInfoState> {
           allInfo: normalComicInfo,
           comicInfo: comicInfo,
           comicId: resolvedComicId,
+          localStatus: localStatus == null
+              ? null
+              : _presentLocalStatus(localStatus, normalComicInfo.eps),
           recovering: false,
         ),
       );
@@ -491,4 +539,127 @@ class GetComicInfoBloc extends Bloc<GetComicInfoEvent, GetComicInfoState> {
     final decoded = jsonDecode(encoded) as Map;
     return Map<String, dynamic>.from(decoded);
   }
+}
+
+typedef _ComicDetailStatusKey = ({
+  String source,
+  String favoriteId,
+  String historyId,
+});
+typedef _ComicDetailStatusSnapshot = ({
+  bool isFavorite,
+  String chapterId,
+  String chapterTitle,
+  int pageIndex,
+  DateTime? lastReadAt,
+  ComicSimplifyEntryInfo? cachedInfo,
+});
+
+Future<_ComicDetailStatusSnapshot?> _readComicDetailLocalStatus(
+  _ComicDetailStatusKey request,
+) => Future.microtask(() {
+  try {
+    final store = objectbox.store;
+    return store.runInTransaction(
+      TxMode.read,
+      () => _queryComicDetailLocalStatus(store, request),
+    );
+  } catch (error) {
+    logger.w('Cannot load local comic detail state', error: error);
+    return null;
+  }
+});
+
+_ComicDetailStatusSnapshot _queryComicDetailLocalStatus(
+  Store store,
+  _ComicDetailStatusKey request,
+) {
+  final favoriteQuery = store
+      .box<UnifiedComicFavorite>()
+      .query(
+        UnifiedComicFavorite_.uniqueKey.equals(
+          '${request.source}:${request.favoriteId}',
+          caseSensitive: true,
+        ),
+      )
+      .build();
+  final historyQuery = store
+      .box<UnifiedComicHistory>()
+      .query(
+        UnifiedComicHistory_.uniqueKey.equals(
+          '${request.source}:${request.historyId}',
+          caseSensitive: true,
+        ),
+      )
+      .build();
+  try {
+    final favorite = favoriteQuery.findFirst();
+    final history = historyQuery.findFirst();
+    final visible = history != null && !history.deleted ? history : null;
+    final isFavorite = favorite != null && !favorite.deleted;
+    return (
+      isFavorite: isFavorite,
+      chapterId: visible?.chapterId ?? '',
+      chapterTitle: visible?.chapterTitle ?? '',
+      pageIndex: visible?.pageIndex ?? 0,
+      lastReadAt: visible?.lastReadAt,
+      cachedInfo: isFavorite
+          ? unifiedComicFromUnifiedFavorite(favorite).toSimplifyEntryInfo()
+          : visible != null
+          ? unifiedComicFromUnifiedHistory(visible).toSimplifyEntryInfo()
+          : _readDownloadedPreview(store, request),
+    );
+  } finally {
+    favoriteQuery.close();
+    historyQuery.close();
+  }
+}
+
+ComicSimplifyEntryInfo? _readDownloadedPreview(
+  Store store,
+  _ComicDetailStatusKey request,
+) {
+  final query = store
+      .box<UnifiedComicDownload>()
+      .query(
+        UnifiedComicDownload_.uniqueKey
+            .equals(
+              '${request.source}:${request.favoriteId}',
+              caseSensitive: true,
+            )
+            .and(UnifiedComicDownload_.deleted.equals(false)),
+      )
+      .build();
+  try {
+    final download = query.findFirst();
+    return download == null
+        ? null
+        : unifiedComicFromUnifiedDownload(download).toSimplifyEntryInfo();
+  } finally {
+    query.close();
+  }
+}
+
+ComicDetailLocalStatus _presentLocalStatus(
+  _ComicDetailStatusSnapshot snapshot, [
+  List<normal.Ep> chapters = const [],
+]) => (
+  isFavorite: snapshot.isFavorite,
+  historySummary: _formatHistory(snapshot, chapters),
+  cachedInfo: snapshot.cachedInfo,
+);
+
+String _formatHistory(
+  _ComicDetailStatusSnapshot status,
+  List<normal.Ep> chapters,
+) {
+  final lastReadAt = status.lastReadAt;
+  if (lastReadAt == null) return '';
+  final order = chapters
+      .where((ep) => ep.id == status.chapterId)
+      .firstOrNull
+      ?.order;
+  final prefix = order != null && order > 0 ? '$order-' : '';
+  return '$prefix${status.chapterTitle} / ${status.pageIndex - 1} / '
+      '${lastReadAt.toLocal().toString().substring(0, 19)}';
 }

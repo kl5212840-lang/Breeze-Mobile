@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:auto_route/auto_route.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:zephyr/config/global/global_setting.dart';
 import 'package:zephyr/config/router/router.gr.dart' as app_router;
@@ -82,6 +85,7 @@ class _AppBootstrapViewState extends State<AppBootstrapView> {
     registerDartTools();
 
     initRustFunctions();
+    final bytecodeCache = _configurePluginBytecodeCache();
 
     ForegroundTaskService.instance.listenEvents();
 
@@ -90,12 +94,16 @@ class _AppBootstrapViewState extends State<AppBootstrapView> {
     updateStatus(t.appBootstrap.initializing);
     await PluginRegistryService.I.init();
     VideoSystemDownload.startHlsRecovery();
-    await PluginRegistryService.I.warmupPluginInfos();
+    await PluginRegistryService.I.initializeGlobalRuntime();
+    unawaited(
+      bytecodeCache.then((_) => PluginRegistryService.I.warmupPluginInfos()),
+    );
     PluginCloudUpdateService.I.scheduleSilentCloudUpdate(
       delay: const Duration(minutes: 1),
     );
     unawaited(() async {
       try {
+        await bytecodeCache;
         await PluginRegistryService.I.initializeActivePluginRuntimes();
       } catch (e, st) {
         logger.w(
@@ -161,5 +169,20 @@ class _AppBootstrapViewState extends State<AppBootstrapView> {
     }
 
     context.router.replace(const app_router.NavigationBar());
+  }
+}
+
+Future<void> _configurePluginBytecodeCache() async {
+  try {
+    final (directory, info) = await (
+      getTemporaryDirectory(),
+      PackageInfo.fromPlatform(),
+    ).wait;
+    configureQjsBytecodeCache(
+      directory: p.join(directory.path, 'breeze-plugin-bytecode'),
+      buildRevision: '${info.version}+${info.buildNumber}',
+    );
+  } catch (e, st) {
+    logger.w('Plugin bytecode cache unavailable', error: e, stackTrace: st);
   }
 }

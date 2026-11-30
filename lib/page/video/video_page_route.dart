@@ -3,6 +3,7 @@ import 'package:zephyr/config/global/global_setting.dart'
 import 'package:zephyr/platform/eink/eink_page_transitions.dart';
 import 'package:zephyr/page/video/omo_network.dart';
 import 'package:zephyr/page/video/video_network_scope.dart';
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' as cupertino_ui;
 import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
 import 'package:flutter/foundation.dart';
@@ -32,13 +33,15 @@ PageRoute<T> videoPageRoute<T>({
 }) {
   Widget build(BuildContext context) {
     final child = builder(context);
-    return networkSource == null
-        ? child
-        : VideoNetworkScope(
-            source: networkSource,
-            network: network,
-            child: child,
-          );
+    return CoverTransitionSourceHost(
+      child: networkSource == null
+          ? child
+          : VideoNetworkScope(
+              source: networkSource,
+              network: network,
+              child: child,
+            ),
+    );
   }
 
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {

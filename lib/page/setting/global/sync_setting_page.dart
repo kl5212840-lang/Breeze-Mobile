@@ -203,7 +203,11 @@ class _SyncSettingPageState extends State<SyncSettingPage> {
               ),
             SettingSection(
               title: t.settings.syncBehavior,
-              children: [_autoSync(state, cubit)],
+              children: [
+                _autoSync(state, cubit),
+                if (state.syncSetting.autoSync)
+                  _autoSyncInterval(state.syncSetting, cubit),
+              ],
             ),
             SettingSection(
               title: t.settings.syncAdvanced,
@@ -479,6 +483,86 @@ class _SyncSettingPageState extends State<SyncSettingPage> {
           );
         },
       ),
+    );
+  }
+
+  Widget _autoSyncInterval(SyncSettingState setting, GlobalSettingCubit cubit) {
+    final saved = setting.autoSyncIntervalSeconds;
+    final seconds = saved > 0 ? saved : 300;
+    final units = {
+      1: t.settings.syncSeconds,
+      60: t.settings.syncMinutes,
+      3600: t.settings.syncHours,
+    };
+    final initialUnit = seconds % 3600 == 0
+        ? 3600
+        : (seconds % 60 == 0 ? 60 : 1);
+    return ListTile(
+      leading: const Icon(Icons.schedule_outlined),
+      title: Text(t.settings.autoSyncInterval),
+      trailing: Text('${seconds ~/ initialUnit} ${units[initialUnit]}'),
+      enabled: !_locked,
+      onTap: () async {
+        var unit = initialUnit;
+        final initialValue = seconds ~/ initialUnit;
+        int? count = initialValue;
+        final next = await showDialog<int>(
+          context: context,
+          builder: (dialogContext) => StatefulBuilder(
+            builder: (context, setDialogState) {
+              final value = count;
+              final valid =
+                  value != null && value > 0 && value <= 2147483647 ~/ unit;
+              return AlertDialog(
+                title: Text(t.settings.autoSyncInterval),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextFormField(
+                      initialValue: '$initialValue',
+                      decoration: InputDecoration(
+                        labelText: t.settings.syncIntervalValue,
+                        errorText: valid
+                            ? null
+                            : t.settings.syncIntervalInvalid,
+                      ),
+                      keyboardType: TextInputType.number,
+                      onChanged: (text) => setDialogState(
+                        () => count = int.tryParse(text.trim()),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    SettingChoice<int>(
+                      value: unit,
+                      items: units,
+                      onChanged: (choice) =>
+                          setDialogState(() => unit = choice),
+                    ),
+                  ],
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(),
+                    child: Text(t.common.cancel),
+                  ),
+                  TextButton(
+                    onPressed: valid
+                        ? () => Navigator.of(dialogContext).pop(value * unit)
+                        : null,
+                    child: Text(t.common.save),
+                  ),
+                ],
+              );
+            },
+          ),
+        );
+        if (mounted && next != null && !_locked) {
+          cubit.updateSyncSetting(
+            (current) => current.copyWith(autoSyncIntervalSeconds: next),
+          );
+        }
+      },
     );
   }
 

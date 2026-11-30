@@ -203,14 +203,41 @@ void main() {
               final menu = tester.widget<NativeVideoMenu>(action('more'));
               expect(menu.hostPresentation, isTrue);
               expect(menu.options, contains(value));
+              final panel = find.byKey(const ValueKey('video-host-menu'));
               if (style == 'system') {
+                final nativeMenu = tester.widget<UiKitView>(
+                  find.descendant(
+                    of: action('more'),
+                    matching: find.byType(UiKitView),
+                  ),
+                );
+                final params = nativeMenu.creationParams as Map;
+                expect(params['compactPopup'], isTrue);
+                expect(params['tooltip'], t.common.more);
+                expect(params['selectAfterDismissal'], contains('__sort'));
                 menu.onSelected(value);
               } else {
                 await tester.tap(action('more'));
                 await tester.pumpAndSettle();
+                final anchor = tester.getRect(action('more'));
+                expect(tester.getTopRight(panel).dx, closeTo(anchor.right, .1));
+                expect(
+                  tester.getTopRight(panel).dy,
+                  closeTo(anchor.bottom + 6, .1),
+                );
                 final item = find.text(menu.options[value]!);
                 await tester.ensureVisible(item);
+                final before = actions.toList();
                 await tester.tap(item);
+                if (value == '__new' || value == '__sort') {
+                  await tester.pump();
+                  expect(panel, findsOneWidget);
+                  expect(actions, before);
+                  expect(
+                    find.byKey(const ValueKey('test-shelf.sort.__sort.dd')),
+                    findsNothing,
+                  );
+                }
               }
               await tester.pumpAndSettle();
             }

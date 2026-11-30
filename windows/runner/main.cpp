@@ -25,6 +25,17 @@ void RestoreExistingWindow(HWND hwnd) {
     return;
   }
 
+  // A normal relaunch should keep the last maximized placement. Reserve the
+  // forced geometry recovery below for windows no monitor can display.
+  ::ShowWindow(hwnd, ::IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
+  RECT restored_rect{};
+  if (::GetWindowRect(hwnd, &restored_rect) &&
+      IsWindowRectOnScreen(restored_rect)) {
+    ::BringWindowToTop(hwnd);
+    ::SetForegroundWindow(hwnd);
+    return;
+  }
+
   // Clear minimize/maximize styles and force the visible flag.
   LONG style = ::GetWindowLong(hwnd, GWL_STYLE);
   style &= ~(WS_MINIMIZE | WS_MAXIMIZE);
@@ -69,7 +80,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   HWND hwnd = ::FindWindow(L"FLUTTER_RUNNER_WIN32_WINDOW", L"zephyr");
   if (hwnd != NULL) {
     RestoreExistingWindow(hwnd);
-    return EXIT_FAILURE;
+    return EXIT_SUCCESS;
   }
   // Attach to console when present (e.g., 'flutter run') or create a
   // new console when running with a debugger.

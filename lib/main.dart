@@ -14,6 +14,7 @@ import 'package:zephyr/page/video/video_playback_preferences.dart';
 import 'dart:async';
 import 'package:zephyr/network/source_network_policy.dart';
 import 'package:zephyr/network/development_proxy_probe.dart';
+import 'package:zephyr/network/plugin_network_preferences.dart';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
@@ -154,7 +155,41 @@ Future<void> _initializeCollectionAppearance() async {
 }
 
 class AppScrollBehavior extends MaterialScrollBehavior {
-  const AppScrollBehavior();
+  const AppScrollBehavior({
+    this.showScrollbars,
+    this.alwaysShowScrollbars = false,
+  });
+
+  final bool? showScrollbars;
+  final bool alwaysShowScrollbars;
+
+  static bool defaultVisibility(TargetPlatform platform) => switch (platform) {
+    TargetPlatform.linux ||
+    TargetPlatform.macOS ||
+    TargetPlatform.windows => true,
+    _ => false,
+  };
+
+  @override
+  Widget buildScrollbar(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) {
+    if (showScrollbars == null && !alwaysShowScrollbars) {
+      return super.buildScrollbar(context, child, details);
+    }
+    if (!(showScrollbars ?? defaultVisibility(getPlatform(context))) ||
+        axisDirectionToAxis(details.direction) == Axis.horizontal) {
+      return child;
+    }
+    final controller = details.controller;
+    return Scrollbar(
+      controller: controller,
+      thumbVisibility: alwaysShowScrollbars && controller != null,
+      child: child,
+    );
+  }
 
   @override
   Set<PointerDeviceKind> get dragDevices => {
@@ -170,7 +205,7 @@ class RemoteOutput extends LogOutput {
 
   @override
   void output(OutputEvent event) {
-    _sendToServer(event.lines.join('\n'), event.level);
+    _sendToServer(boundDiagnosticText(event.lines.join('\n')), event.level);
   }
 
   Future<void> _sendToServer(String message, Level level) async {
@@ -314,6 +349,14 @@ Future<void> main(List<String> args) async {
 Future<(GlobalSettingCubit, PluginRegistryCubit)> _initServices() async {
   // 初始化rust
   await initRustLib();
+  try {
+    await PluginNetworkPreferences.restore();
+  } catch (error) {
+    logger.w(
+      'Could not restore plugin network preferences',
+      error: error.runtimeType,
+    );
+  }
 
   // 先完成默认语言的加载，再应用已保存的语言偏好。
   await LocaleSettings.setLocale(AppLocale.enUs);
@@ -979,7 +1022,10 @@ class _MyAppState extends State<MyApp>
                     ),
                   ],
                 ),
-                scrollBehavior: const AppScrollBehavior(),
+                scrollBehavior: AppScrollBehavior(
+                  showScrollbars: globalSettingState.showScrollbars,
+                  alwaysShowScrollbars: globalSettingState.alwaysShowScrollbars,
+                ),
                 builder: (context, child) {
                   Widget content = Actions(
                     actions: <Type, Action<Intent>>{

@@ -7,6 +7,7 @@ import 'package:zephyr/widgets/breeze_control_colors.dart';
 import 'package:zephyr/widgets/breeze_control_motion.dart';
 import 'package:zephyr/widgets/breeze_overlay_theme.dart';
 import 'package:zephyr/widgets/breeze_navigation_bar.dart';
+import 'package:zephyr/widgets/android_glass_plate.dart';
 import 'package:zephyr/widgets/breeze_theme_colors.dart';
 import 'package:zephyr/widgets/touch_hover_intent.dart';
 import 'package:zephyr/widgets/tab_reselect_scope.dart';
@@ -527,6 +528,11 @@ class _HostVideoMenuState extends State<_HostVideoMenu> {
           : null;
       final insetPlate =
           menu.compactTextChoice && !menu.bare && searchExtent == null;
+      final glassTrigger =
+          !menu.bare &&
+          !menu.selectionIndicator &&
+          searchExtent == null &&
+          AndroidGlassPlate.enabledOf(context);
       const plateInset = CollectionToolbarMetrics.actionPlateInset;
       final radius = BorderRadius.circular(
         insetPlate ? 10 : (searchExtent == null ? 8 : 12),
@@ -593,34 +599,42 @@ class _HostVideoMenuState extends State<_HostVideoMenu> {
                 ),
               ),
             );
-            return Tooltip(
-              message: menu.tooltip,
-              child: Material(
-                color: insetPlate ? Colors.transparent : fill,
+            final trigger = Material(
+              color: insetPlate || glassTrigger ? Colors.transparent : fill,
+              borderRadius: radius,
+              child: InkWell(
+                hoverColor: hover.hoverColor(),
+                onTap: menu.options.isEmpty ? null : _open,
+                highlightColor: breeze ? Colors.transparent : null,
+                splashFactory: breeze ? NoSplash.splashFactory : null,
                 borderRadius: radius,
-                child: InkWell(
-                  hoverColor: hover.hoverColor(),
-                  onTap: menu.options.isEmpty ? null : _open,
-                  highlightColor: breeze ? Colors.transparent : null,
-                  splashFactory: breeze ? NoSplash.splashFactory : null,
-                  borderRadius: radius,
-                  child: SizedBox(
-                    width: menu.width,
-                    child: insetPlate
-                        ? Padding(
-                            padding: const EdgeInsets.all(plateInset),
-                            child: Ink(
-                              decoration: BoxDecoration(
-                                color: fill,
-                                borderRadius: radius,
-                              ),
-                              child: label,
-                            ),
-                          )
-                        : label,
-                  ),
+                child: SizedBox(
+                  width: menu.width,
+                  child: insetPlate
+                      ? Padding(
+                          padding: const EdgeInsets.all(plateInset),
+                          child: glassTrigger
+                              ? label
+                              : Ink(
+                                  decoration: BoxDecoration(
+                                    color: fill,
+                                    borderRadius: radius,
+                                  ),
+                                  child: label,
+                                ),
+                        )
+                      : label,
                 ),
               ),
+            );
+            return Tooltip(
+              message: menu.tooltip,
+              child: glassTrigger
+                  ? NativeMaterialSurface.androidToolbar(
+                      selected: _route != null,
+                      child: trigger,
+                    )
+                  : trigger,
             );
           },
         ),
@@ -1062,7 +1076,7 @@ class _VideoMenuRoute extends PopupRoute<String> {
             ? NativeMaterialSurface(
                 key: panelKey,
                 radius: BreezeOverlayTheme.menuRadius.topLeft.x,
-                androidGlass: true,
+                androidBackdrop: true,
                 floating: true,
                 readableContent: true,
                 child: ClipRRect(
@@ -1156,22 +1170,62 @@ class _VideoMenuLayout extends SingleChildLayoutDelegate {
       width != oldDelegate.width;
 }
 
+/// Media glass behind Flutter controls that retain their own input handling.
+class NativeMediaGlassSurface extends StatelessWidget {
+  const NativeMediaGlassSurface({
+    super.key,
+    required this.child,
+    this.dark = false,
+  });
+
+  final Widget child;
+  final bool dark;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_usesUIKit(context)) return child;
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: IgnorePointer(
+            child: ExcludeSemantics(
+              child: _UIKitVideoControl(
+                arguments: {
+                  'kind': 'mediaGlassSurface',
+                  'mediaGlass': true,
+                  if (dark) 'dark': true,
+                },
+              ),
+            ),
+          ),
+        ),
+        child,
+      ],
+    );
+  }
+}
+
 /// Keeps adjacent standard-size icon buttons in one moving UIKit platform view.
 class NativeVideoIconButtonGroup extends StatelessWidget {
   const NativeVideoIconButtonGroup({
     super.key,
     required this.buttons,
     this.flatSurface = false,
+    this.mediaGlass = false,
+    this.spacing = 0,
   });
 
   final Map<String, NativeVideoIconButton> buttons;
   final bool flatSurface;
+  final bool mediaGlass;
+  final double spacing;
 
   @override
   Widget build(BuildContext context) {
     if (!_usesUIKit(context)) {
       return Row(
         mainAxisSize: MainAxisSize.min,
+        spacing: spacing,
         children: buttons.values.toList(),
       );
     }
@@ -1180,21 +1234,26 @@ class NativeVideoIconButtonGroup extends StatelessWidget {
         (button) => button.size == VideoControlMetrics.touchExtent,
       ),
     );
+    final pressFeedback = flatSurface || mediaGlass;
+    final gaps = buttons.isEmpty ? 0 : buttons.length - 1;
     return SizedBox(
-      width: VideoControlMetrics.touchExtent * buttons.length,
+      width: VideoControlMetrics.touchExtent * buttons.length + spacing * gaps,
       height: VideoControlMetrics.touchExtent,
       child: _UIKitVideoControl(
         arguments: {
           'kind': 'iconGroup',
           'rtl': Directionality.of(context) == TextDirection.rtl,
-          if (flatSurface) 'pressFeedback': true,
+          if (spacing != 0) 'spacing': spacing,
+          if (mediaGlass) 'mediaGlass': true,
+          if (pressFeedback) 'pressFeedback': true,
           'buttons': [
             for (final entry in buttons.entries)
               {
                 'id': entry.key,
                 ...entry.value._uikitArguments(context),
-                if (flatSurface) ...{
-                  'flatSurface': true,
+                if (flatSurface) 'flatSurface': true,
+                if (mediaGlass) ...{'bare': true, 'mediaGlass': true},
+                if (pressFeedback) ...{
                   'pressFeedback': true,
                   'iconPressFeedback': true,
                 },
@@ -1217,8 +1276,10 @@ class NativeVideoIconButton extends StatelessWidget {
     this.size = VideoControlMetrics.touchExtent,
     this.iconSize = VideoControlMetrics.glyphExtent,
     this.mirrorFallbackIcon = false,
+    this.emphasizesSymbol = false,
     this.light = true,
     this.bare = false,
+    this.pressFeedback = false,
     this.busy = false,
     this.selected,
     this.pageChrome = false,
@@ -1228,8 +1289,10 @@ class NativeVideoIconButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final double size, iconSize;
   final bool mirrorFallbackIcon;
+  final bool emphasizesSymbol;
   final bool light;
   final bool bare;
+  final bool pressFeedback;
   final bool busy;
   final bool? selected;
   final bool pageChrome;
@@ -1238,9 +1301,11 @@ class NativeVideoIconButton extends StatelessWidget {
     'tooltip': tooltip,
     'busy': busy,
     'bare': bare,
+    if (pressFeedback) ...{'pressFeedback': true, 'iconPressFeedback': true},
     if (selected == true) 'controlSelected': true,
     'symbol': symbol,
     'iconSize': iconSize,
+    if (emphasizesSymbol) 'emphasizesSymbol': true,
     'backgroundInset': VideoControlMetrics.backgroundInset,
     if (VideoControlAppearance.needsReadableSurface(context)) ...{
       'readableSurface': true,
@@ -1297,8 +1362,10 @@ class NativeVideoIconButton extends StatelessWidget {
                   )
                 : CollectionCommandGlyph(icon, size: iconSize),
           );
-    if (pageChrome && AppInterfaceStyleScope.usesAndroidSystem(context)) {
+    if ((pageChrome || !light && !bare) &&
+        AndroidGlassPlate.enabledOf(context)) {
       return AndroidToolbarIconButton(
+        extent: size,
         tooltip: tooltip,
         selected: selected,
         icon: glyph,
@@ -1752,6 +1819,7 @@ class NativeVideoTextButton extends StatelessWidget {
     this.maxWidth = 120,
     this.light = true,
     this.bare = false,
+    this.pressFeedback = false,
     this.foregroundColor,
     this.backgroundInset = VideoControlMetrics.backgroundInset,
   });
@@ -1760,6 +1828,7 @@ class NativeVideoTextButton extends StatelessWidget {
   final double maxWidth;
   final bool light;
   final bool bare;
+  final bool pressFeedback;
   final Color? foregroundColor;
   final double backgroundInset;
 
@@ -1790,6 +1859,7 @@ class NativeVideoTextButton extends StatelessWidget {
           arguments: {
             'label': label,
             'bare': bare,
+            if (pressFeedback) 'pressFeedback': true,
             'enabled': onPressed != null,
             'tooltip': tooltip,
             'light': light,
@@ -1946,8 +2016,15 @@ class _UIKitVideoControlState extends State<_UIKitVideoControl> {
 
   String? _groupButtonAt(Offset position) {
     final buttons = widget.arguments['buttons'] as List;
-    final slot = (position.dx / VideoControlMetrics.touchExtent).floor();
-    if (slot < 0 || slot >= buttons.length) return null;
+    const extent = VideoControlMetrics.touchExtent;
+    final spacing = widget.arguments['spacing'] as double? ?? 0;
+    final stride = extent + spacing;
+    final slot = (position.dx / stride).floor();
+    if (slot < 0 ||
+        slot >= buttons.length ||
+        position.dx - slot * stride >= extent) {
+      return null;
+    }
     final rtl = widget.arguments['rtl'] == true;
     final button = buttons[rtl ? buttons.length - 1 - slot : slot] as Map;
     return button['enabled'] == true ? button['id'] as String : null;
@@ -2078,13 +2155,15 @@ class _UIKitVideoControlState extends State<_UIKitVideoControl> {
 
   @override
   Widget build(BuildContext context) {
-    final groupCreationArguments = widget.arguments['kind'] == 'iconGroup'
+    final kind = widget.arguments['kind'];
+    final stableCreationArguments =
+        kind == 'iconGroup' || kind == 'mediaGlassSurface'
         ? _creationArguments
         : null;
     final view = NativeViewOcclusion(
       child: UiKitView(
         viewType: 'breeze.video.control',
-        creationParams: groupCreationArguments ?? widget.arguments,
+        creationParams: stableCreationArguments ?? widget.arguments,
         creationParamsCodec: const StandardMessageCodec(),
         onPlatformViewCreated: (id) {
           if (!mounted) return;
@@ -2118,12 +2197,12 @@ class _UIKitVideoControlState extends State<_UIKitVideoControl> {
                 widget.onClosed?.call();
               }
             });
-          // The Discover icon group already applied its initial settings.
-          // Preserve any change made before that group channel became ready.
+          // Keep these views in place and send any configuration that changed
+          // before their channel became ready.
           _pendingArguments = null;
-          if (groupCreationArguments == null ||
+          if (stableCreationArguments == null ||
               !const DeepCollectionEquality().equals(
-                groupCreationArguments,
+                stableCreationArguments,
                 widget.arguments,
               )) {
             _updateLatest();

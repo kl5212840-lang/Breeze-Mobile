@@ -2,6 +2,7 @@ part of '../comic_read.dart';
 
 extension _ComicReadViewPart on _ComicReadPageState {
   void _prefetchImagesAroundSlot(int globalSlot, ReadSettingState readSetting) {
+    if (!mounted) return;
     final seamlessCubit = context.read<ReaderSeamlessCubit>();
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     final active =
@@ -140,7 +141,6 @@ extension _ComicReadViewPart on _ComicReadPageState {
       from: widget.from,
       jumpChapter: _jumpChapter,
       readerContext: context,
-      onLandscapeChanged: _setReaderLandscape,
       canChangePage: () => mounted && _hasReadyReaderPages,
     );
   }

@@ -1,6 +1,10 @@
 use ::http::Extensions;
 use reqwest_middleware::ClientWithMiddleware;
 
+use super::doh::{PluginResolver, current_endpoint};
+use super::ech::{EchClients, EchRoute, opted_host, source_for_runtime};
+use super::system_proxy::{SystemProxyState, system_proxy_state};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HttpClientConfig {
     pub use_http_proxy: bool,
@@ -20,6 +24,13 @@ pub fn set_http_requests_blocked(blocked: bool) {
 
 pub fn is_http_requests_blocked() -> bool {
     HTTP_REQUESTS_BLOCKED.load(Ordering::Acquire)
+}
+
+static QJS_PRIVATE_NETWORK_ENABLED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+pub fn configure_qjs_private_network(allow: bool) {
+    QJS_PRIVATE_NETWORK_ENABLED.store(allow, Ordering::Release);
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -102,45 +113,115 @@ impl HttpClientConfig {
 /// checks and I/O use this owned snapshot even after an async thread hop.
 pub(crate) struct RuntimeHttpClient {
     pub(crate) config: HttpClientConfig,
-    pub(crate) client: ClientWithMiddleware,
-    no_redirect_client: OnceLock<AnyResult<ClientWithMiddleware>>,
+    client: RefreshingHttpClient,
+    no_redirect_client: OnceLock<AnyResult<RefreshingHttpClient>>,
+    host_client: OnceLock<AnyResult<RefreshingHttpClient>>,
+    source: String,
+    ech: EchClients,
     observed_domains: Mutex<std::collections::VecDeque<String>>,
 }
 
 impl RuntimeHttpClient {
+    #[cfg(test)]
     pub(crate) fn new(config: HttpClientConfig) -> AnyResult<Self> {
-        let client = build_http_client_ex(
-            &config,
+        Self::with_source(config, "")
+    }
+
+    pub(crate) fn with_source(config: HttpClientConfig, scope: &str) -> AnyResult<Self> {
+        let source = source_for_runtime(scope);
+        let client = RefreshingHttpClient::for_plugin(
+            config.clone(),
             BuildHttpClientOptions {
                 no_proxy: !config.use_http_proxy && !config.use_socks5_proxy,
                 ..Default::default()
             },
+            source.clone(),
         )?;
         Ok(Self {
             config,
             client,
             no_redirect_client: OnceLock::new(),
+            host_client: OnceLock::new(),
+            source,
+            ech: EchClients::default(),
             observed_domains: Mutex::new(std::collections::VecDeque::new()),
         })
     }
 
-    fn client_for_redirect(&self, policy: Option<&str>) -> AnyResult<&ClientWithMiddleware> {
+    fn client_for_redirect(
+        &self,
+        policy: Option<&str>,
+    ) -> AnyResult<(ClientWithMiddleware, HttpClientKey)> {
         if !matches!(policy, Some("error" | "manual")) {
-            return Ok(&self.client);
+            return self.client.snapshot();
         }
         self.no_redirect_client
             .get_or_init(|| {
-                build_http_client_ex(
-                    &self.config,
+                RefreshingHttpClient::for_plugin(
+                    self.config.clone(),
                     BuildHttpClientOptions {
                         no_proxy: !self.config.use_http_proxy && !self.config.use_socks5_proxy,
                         follow_redirects: Some(false),
                         ..Default::default()
                     },
+                    self.source.clone(),
                 )
             })
             .as_ref()
-            .map_err(|error| anyhow!("{error:#}"))
+            .map_err(|error| anyhow!("{error:#}"))?
+            .snapshot()
+    }
+
+    pub(crate) fn host_client(&self) -> AnyResult<ClientWithMiddleware> {
+        self.host_client
+            .get_or_init(|| {
+                RefreshingHttpClient::new(
+                    self.config.clone(),
+                    BuildHttpClientOptions {
+                        no_proxy: !self.config.use_http_proxy && !self.config.use_socks5_proxy,
+                        ..Default::default()
+                    },
+                )
+            })
+            .as_ref()
+            .map_err(|error| anyhow!("{error:#}"))?
+            .client()
+    }
+
+    async fn encrypted_client_for(
+        &self,
+        url: &str,
+        key: &HttpClientKey,
+        redirect: Option<&str>,
+    ) -> AnyResult<Option<ClientWithMiddleware>> {
+        let parsed = reqwest::Url::parse(url)?;
+        let Some(host) = opted_host(&self.source, &parsed) else {
+            return Ok(None);
+        };
+        // A source opts into ECH for this origin. Refuse an incompatible
+        // transport rather than crossing an explicit proxy or retrying HTTPS
+        // without ECH, either of which would change the requested policy.
+        if !key.direct_plugin_route {
+            return Err(anyhow!("Encrypted TLS requires a direct source route"));
+        }
+        if self.config.disable_tls_verify
+            || parsed.scheme() != "https"
+            || parsed.port_or_known_default() != Some(443)
+        {
+            return Err(anyhow!("Encrypted TLS requires verified HTTPS on port 443"));
+        }
+        let endpoint = key.endpoint.clone().ok_or_else(|| {
+            anyhow!("Encrypted TLS requires DNS over HTTPS with wire HTTPS-record support")
+        })?;
+        self.ech
+            .client(EchRoute {
+                host,
+                endpoint,
+                allow_private: key.allow_private == Some(true),
+                follow_redirects: !matches!(redirect, Some("error" | "manual")),
+            })
+            .await
+            .map(Some)
     }
 
     /// Only host-owned completed HTTP responses can populate this queue.
@@ -536,6 +617,116 @@ pub struct BuildHttpClientOptions {
     pub user_agent: Option<String>,
 }
 
+fn uses_system_proxy(config: &HttpClientConfig, options: &BuildHttpClientOptions) -> bool {
+    !options.no_proxy
+        && !(config.use_http_proxy && config.http_proxy.is_some())
+        && !(config.use_socks5_proxy && config.socks5_proxy.is_some())
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+struct HttpClientKey {
+    system_proxy: Option<SystemProxyState>,
+    allow_private: Option<bool>,
+    direct_plugin_route: bool,
+    endpoint: Option<reqwest::Url>,
+}
+
+impl HttpClientKey {
+    fn new(
+        system_proxy: Option<SystemProxyState>,
+        config: &HttpClientConfig,
+        options: &BuildHttpClientOptions,
+        plugin_io: bool,
+    ) -> Self {
+        let direct_plugin_route =
+            plugin_io && (options.no_proxy || system_proxy.is_some_and(|state| !state.active));
+        Self {
+            system_proxy,
+            allow_private: plugin_io.then(|| {
+                config.allow_private_network || QJS_PRIVATE_NETWORK_ENABLED.load(Ordering::Acquire)
+            }),
+            direct_plugin_route,
+            endpoint: direct_plugin_route.then(current_endpoint).flatten(),
+        }
+    }
+}
+
+/// Rebuild a captured client only when the settings relevant to its route change.
+pub struct RefreshingHttpClient {
+    config: HttpClientConfig,
+    options: BuildHttpClientOptions,
+    tracks_system_proxy: bool,
+    plugin_source: Option<String>,
+    current: Mutex<(HttpClientKey, ClientWithMiddleware)>,
+}
+
+impl RefreshingHttpClient {
+    pub fn new(config: HttpClientConfig, options: BuildHttpClientOptions) -> AnyResult<Self> {
+        Self::create(config, options, None)
+    }
+
+    fn for_plugin(
+        config: HttpClientConfig,
+        options: BuildHttpClientOptions,
+        source: String,
+    ) -> AnyResult<Self> {
+        Self::create(config, options, Some(source))
+    }
+
+    fn create(
+        config: HttpClientConfig,
+        options: BuildHttpClientOptions,
+        plugin_source: Option<String>,
+    ) -> AnyResult<Self> {
+        let tracks_system_proxy = uses_system_proxy(&config, &options);
+        let state = tracks_system_proxy.then(system_proxy_state);
+        let key = HttpClientKey::new(state, &config, &options, plugin_source.is_some());
+        let client =
+            build_http_client_with_key(&config, options.clone(), &key, plugin_source.as_deref())?;
+        Ok(Self {
+            config,
+            options,
+            tracks_system_proxy,
+            plugin_source,
+            current: Mutex::new((key, client)),
+        })
+    }
+
+    pub fn client(&self) -> AnyResult<ClientWithMiddleware> {
+        self.snapshot().map(|(client, _)| client)
+    }
+
+    fn snapshot(&self) -> AnyResult<(ClientWithMiddleware, HttpClientKey)> {
+        self.client_for_state(self.tracks_system_proxy.then(system_proxy_state))
+    }
+
+    fn client_for_state(
+        &self,
+        state: Option<SystemProxyState>,
+    ) -> AnyResult<(ClientWithMiddleware, HttpClientKey)> {
+        let mut current = self
+            .current
+            .lock()
+            .map_err(|_| anyhow!("HTTP client refresh lock poisoned"))?;
+        let key = HttpClientKey::new(
+            state,
+            &self.config,
+            &self.options,
+            self.plugin_source.is_some(),
+        );
+        if current.0 != key {
+            let next = build_http_client_with_key(
+                &self.config,
+                self.options.clone(),
+                &key,
+                self.plugin_source.as_deref(),
+            )?;
+            *current = (key, next);
+        }
+        Ok((current.1.clone(), current.0.clone()))
+    }
+}
+
 /// 按当前/指定全局配置创建 `reqwest::Client`。
 pub fn build_http_client(config: &HttpClientConfig) -> AnyResult<ClientWithMiddleware> {
     build_http_client_ex(config, BuildHttpClientOptions::default())
@@ -546,6 +737,15 @@ pub fn build_http_client_ex(
     config: &HttpClientConfig,
     options: BuildHttpClientOptions,
 ) -> AnyResult<ClientWithMiddleware> {
+    build_http_client_with_key(config, options, &HttpClientKey::default(), None)
+}
+
+fn build_http_client_with_key(
+    config: &HttpClientConfig,
+    options: BuildHttpClientOptions,
+    key: &HttpClientKey,
+    plugin_source: Option<&str>,
+) -> AnyResult<ClientWithMiddleware> {
     let mut builder = Client::builder()
         .https_only(options.https_only)
         .timeout(options.timeout.unwrap_or(Duration::from_secs(30)));
@@ -554,9 +754,29 @@ pub fn build_http_client_ex(
     }
     if !options.follow_redirects.unwrap_or(true) {
         builder = builder.redirect(reqwest::redirect::Policy::none());
+    } else if let Some(source) = plugin_source {
+        let source = source.to_owned();
+        let restrict_private = key.allow_private == Some(false);
+        builder = builder.redirect(reqwest::redirect::Policy::custom(move |attempt| {
+            if opted_host(&source, attempt.url()).is_some() {
+                attempt.error("Use the encrypted TLS origin directly")
+            } else if restrict_private && !is_http_target_host_allowed(attempt.url()) {
+                attempt.error("Blocked private network redirect")
+            } else if attempt.previous().len() >= 10 {
+                attempt.error("Too many redirects")
+            } else {
+                attempt.follow()
+            }
+        }));
     }
 
-    if options.no_proxy {
+    if key.direct_plugin_route {
+        builder = builder.dns_resolver(Arc::new(PluginResolver::new(
+            key.endpoint.clone(),
+            key.allow_private.unwrap_or(false),
+        )?));
+    }
+    if options.no_proxy || key.direct_plugin_route {
         builder = builder.no_proxy();
     } else if config.use_http_proxy {
         if let Some(proxy_raw) = config.http_proxy.as_deref() {
@@ -788,14 +1008,21 @@ async fn http_request_inner_async(
 ) -> AnyResult<HttpPromiseReply> {
     let method =
         Method::from_bytes(method.as_bytes()).context(crate::tr!("failed-to-parse-http-method"))?;
-    ensure_http_target_allowed(&url, &http.config).await?;
+    if is_http_requests_blocked() {
+        return Err(anyhow!(crate::tr!("http-requests-blocked")));
+    }
+    let (plain_client, key) = http.client_for_redirect(redirect.as_deref())?;
+    let client = http
+        .encrypted_client_for(&url, &key, redirect.as_deref())
+        .await?
+        .unwrap_or(plain_client);
+    ensure_http_target_allowed(&url, &key).await?;
     let mut headers_map = Map::new();
     let headers_value: Value = serde_json::from_str(&headers_json)
         .context(crate::tr!("failed-to-parse-http-headers-json"))?;
     let mut formdata_body = false;
     let mut plain_headers: Vec<(String, String)> = Vec::new();
 
-    let client = http.client_for_redirect(redirect.as_deref())?;
     let mut builder = client.request(method, &url).timeout(budget);
 
     if let Value::Object(obj) = headers_value {
@@ -900,8 +1127,20 @@ async fn http_request_inner_async(
     })
 }
 
-async fn ensure_http_target_allowed(url: &str, config: &HttpClientConfig) -> AnyResult<()> {
-    if config.allow_private_network {
+fn is_http_target_host_allowed(url: &reqwest::Url) -> bool {
+    match url.host() {
+        Some(url::Host::Domain(host)) => {
+            let host = host.trim_end_matches('.').to_ascii_lowercase();
+            host != "localhost" && !host.ends_with(".localhost")
+        }
+        Some(url::Host::Ipv4(ip)) => !is_private_or_local_ip(ip.into()),
+        Some(url::Host::Ipv6(ip)) => !is_private_or_local_ip(ip.into()),
+        None => false,
+    }
+}
+
+async fn ensure_http_target_allowed(url: &str, key: &HttpClientKey) -> AnyResult<()> {
+    if key.allow_private == Some(true) {
         return Ok(());
     }
 
@@ -909,17 +1148,14 @@ async fn ensure_http_target_allowed(url: &str, config: &HttpClientConfig) -> Any
         reqwest::Url::parse(url).with_context(|| crate::tr!("failed-to-parse-url", url = url))?;
     let host = parsed
         .host_str()
-        .ok_or_else(|| anyhow!(crate::tr!("url-missing-host", url = url)))?
-        .trim();
-
-    if host.eq_ignore_ascii_case("localhost") || host.to_ascii_lowercase().ends_with(".localhost") {
+        .ok_or_else(|| anyhow!(crate::tr!("url-missing-host", url = url)))?;
+    if !is_http_target_host_allowed(&parsed) {
         return Err(anyhow!(crate::tr!("blocked-intranet-request", host = host)));
     }
 
-    if let Ok(ip) = host.parse::<IpAddr>() {
-        if is_private_or_local_ip(ip) {
-            return Err(anyhow!(crate::tr!("blocked-intranet-request", host = host)));
-        }
+    // Direct connections validate the addresses passed to reqwest, including
+    // DNS on redirect. Proxy-owned lookups retain the original preflight.
+    if key.direct_plugin_route || !matches!(parsed.host(), Some(url::Host::Domain(_))) {
         return Ok(());
     }
 
@@ -936,10 +1172,13 @@ async fn ensure_http_target_allowed(url: &str, config: &HttpClientConfig) -> Any
     Ok(())
 }
 
-fn is_private_or_local_ip(ip: IpAddr) -> bool {
+pub(super) fn is_private_or_local_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(ipv4) => is_private_or_local_ipv4(ipv4),
-        IpAddr::V6(ipv6) => is_private_or_local_ipv6(ipv6),
+        IpAddr::V6(ipv6) => {
+            is_private_or_local_ipv6(ipv6)
+                || ipv6.to_ipv4_mapped().is_some_and(is_private_or_local_ipv4)
+        }
     }
 }
 
@@ -949,16 +1188,126 @@ fn is_private_or_local_ipv4(ip: Ipv4Addr) -> bool {
         || ip.is_private()
         || ip.is_link_local()
         || ip.is_unspecified()
+        || a == 0
+        || a >= 224
         || (a == 100 && (64..=127).contains(&b))
 }
 
 fn is_private_or_local_ipv6(ip: Ipv6Addr) -> bool {
-    ip.is_loopback() || ip.is_unspecified() || ip.is_unique_local() || ip.is_unicast_link_local()
+    ip.is_loopback()
+        || ip.is_unspecified()
+        || ip.is_unique_local()
+        || ip.is_unicast_link_local()
+        || ip.is_multicast()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn system_client_refreshes_without_overriding_explicit_routes() {
+        let client = RefreshingHttpClient::new(
+            HttpClientConfig::default(),
+            BuildHttpClientOptions::default(),
+        )
+        .unwrap();
+        assert!(client.tracks_system_proxy);
+        let changed = SystemProxyState {
+            signature: 123,
+            active: true,
+        };
+        client.client_for_state(Some(changed)).unwrap();
+        assert_eq!(client.current.lock().unwrap().0.system_proxy, Some(changed));
+
+        let direct = RefreshingHttpClient::new(
+            HttpClientConfig::default(),
+            BuildHttpClientOptions {
+                no_proxy: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(!direct.tracks_system_proxy);
+        assert_eq!(direct.current.lock().unwrap().0.system_proxy, None);
+        let explicit = RefreshingHttpClient::new(
+            HttpClientConfig::default()
+                .with_network_proxy(Some("http://127.0.0.1:8888"))
+                .unwrap(),
+            BuildHttpClientOptions::default(),
+        )
+        .unwrap();
+        assert!(!explicit.tracks_system_proxy);
+    }
+
+    #[test]
+    fn existing_plugin_clients_snapshot_new_private_network_preference() {
+        let http = RuntimeHttpClient::new(HttpClientConfig::default()).unwrap();
+        let (_, denied) = http.client_for_redirect(None).unwrap();
+        configure_qjs_private_network(true);
+        let allowed = http.client_for_redirect(None);
+        configure_qjs_private_network(false);
+        let (_, allowed) = allowed.unwrap();
+        assert_eq!(denied.allow_private, Some(false));
+        assert_eq!(allowed.allow_private, Some(true));
+        assert_eq!(
+            http.client_for_redirect(None).unwrap().1.allow_private,
+            Some(false)
+        );
+        assert!(!is_http_target_host_allowed(
+            &reqwest::Url::parse("http://[::ffff:127.0.0.1]/").unwrap()
+        ));
+    }
+
+    #[tokio::test]
+    async fn encrypted_tls_is_source_scoped_and_does_not_cross_proxy_or_trust_modes() {
+        use super::super::ech::configure_qjs_ech_hosts;
+        const SOURCE: &str = "encrypted-transport-fixture";
+        const HOST: &str = "target.breeze.test";
+        configure_qjs_ech_hosts(HashMap::from([(SOURCE.into(), vec![HOST.into()])])).unwrap();
+        let scope = format!("{SOURCE}@net.abcd1234.breeze-session.7");
+        let target = format!("https://{HOST}/");
+        let direct = HttpClientConfig::default()
+            .with_network_proxy(Some(""))
+            .unwrap();
+        let offline = HttpClientKey {
+            direct_plugin_route: true,
+            ..Default::default()
+        };
+        let runtime = RuntimeHttpClient::with_source(direct.clone(), &scope).unwrap();
+        let blocked = runtime
+            .encrypted_client_for(&target, &offline, None)
+            .await
+            .unwrap_err();
+        assert!(blocked.to_string().contains("requires DNS over HTTPS"));
+        let proxy = runtime
+            .encrypted_client_for(&target, &HttpClientKey::default(), None)
+            .await
+            .unwrap_err();
+        assert!(proxy.to_string().contains("requires a direct source route"));
+        let insecure = RuntimeHttpClient::with_source(
+            HttpClientConfig {
+                disable_tls_verify: true,
+                ..direct.clone()
+            },
+            &scope,
+        )
+        .unwrap();
+        let trust = insecure
+            .encrypted_client_for(&target, &offline, None)
+            .await
+            .unwrap_err();
+        assert!(trust.to_string().contains("requires verified HTTPS"));
+        let unrelated = RuntimeHttpClient::with_source(direct, "different-source").unwrap();
+        assert!(
+            unrelated
+                .encrypted_client_for(&target, &offline, None)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        configure_qjs_ech_hosts(HashMap::new()).unwrap();
+    }
 
     #[tokio::test]
     async fn http_cancellation_interrupts_saturated_admission() {

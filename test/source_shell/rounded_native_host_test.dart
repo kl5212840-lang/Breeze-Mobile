@@ -8,6 +8,7 @@ import 'package:zephyr/page/comic_read/cubit/reader_cubit.dart';
 import 'package:zephyr/page/comic_read/method/jump_chapter.dart';
 import 'package:zephyr/page/comic_read/widgets/chrome/app_bar.dart';
 import 'package:zephyr/page/comic_read/widgets/chrome/bottom.dart';
+import 'package:zephyr/page/source_shell/source_native_controls.dart';
 import 'package:zephyr/type/enum.dart';
 import 'package:zephyr/widgets/app_interface_style.dart';
 import '../test_helper.dart';
@@ -37,21 +38,48 @@ void main() {
   tearDownAll(TestObjectBoxHelper.tearDownTestObjectBox);
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  MethodChannel? readerChannel;
+  final readerCalls = <MethodCall>[];
   setUp(() {
-    messenger.setMockMethodCallHandler(
-      SystemChannels.platform_views,
-      (call) async => null,
-    );
+    readerCalls.clear();
+    messenger.setMockMethodCallHandler(SystemChannels.platform_views, (
+      call,
+    ) async {
+      if (call.method != 'create') return null;
+      final arguments = call.arguments as Map;
+      if (arguments['viewType'] != 'breeze.video.control') return null;
+      final data = arguments['params'];
+      final bytes = data is Uint8List
+          ? ByteData.sublistView(data)
+          : data as ByteData?;
+      final params = const StandardMessageCodec().decodeMessage(bytes);
+      if (params is! Map || params['mediaGlass'] != true) return null;
+      final channel = MethodChannel('breeze.video.control.${arguments['id']}');
+      readerChannel = channel;
+      messenger.setMockMethodCallHandler(channel, (method) async {
+        readerCalls.add(method);
+        return null;
+      });
+      return null;
+    });
   });
-  tearDown(
-    () =>
-        messenger.setMockMethodCallHandler(SystemChannels.platform_views, null),
-  );
+  tearDown(() {
+    final channel = readerChannel;
+    if (channel != null) messenger.setMockMethodCallHandler(channel, null);
+    readerChannel = null;
+    messenger.setMockMethodCallHandler(SystemChannels.platform_views, null);
+  });
   for (final style in ['system', 'breeze']) {
     for (final reducedMotion in [false, true]) {
       testWidgets(
         'reader $style keeps toolbar controls stable with reduced motion=$reducedMotion',
         (tester) async {
+          if (reducedMotion) {
+            tester.view.devicePixelRatio = 1;
+            tester.view.physicalSize = const Size(320, 730);
+            addTearDown(tester.view.resetPhysicalSize);
+            addTearDown(tester.view.resetDevicePixelRatio);
+          }
           final preference = ValueNotifier(style);
           final reader = ReaderCubit()..updateMenuVisible(visible: true);
           const bottomMarker = ValueKey('reader-bottom-marker');
@@ -64,6 +92,11 @@ void main() {
               child: AppInterfaceStyleScope(
                 style: preference,
                 child: MaterialApp(
+                  theme: ThemeData(
+                    brightness: reducedMotion
+                        ? Brightness.dark
+                        : Brightness.light,
+                  ),
                   builder: (context, child) => MediaQuery(
                     data: MediaQuery.of(
                       context,
@@ -113,6 +146,12 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
+          expect(
+            tester
+                .widget<SourceMoreButton>(find.byType(SourceMoreButton))
+                .actions,
+            isEmpty,
+          );
           final header = find.byType(AppBar);
           final footer = find.byKey(bottomMarker);
           final headerSlide = find.descendant(
@@ -139,6 +178,57 @@ void main() {
           final originals = tester.stateList(find.byType(UiKitView)).toList();
           if (style == 'system') {
             _checkNativeClips(tester);
+            final glass = find.descendant(
+              of: find.byType(BottomWidget),
+              matching: find.byType(UiKitView),
+            );
+            expect(glass, findsOneWidget);
+            expect(tester.getSize(glass), const Size(260, 44));
+            final args = tester.widget<UiKitView>(glass).creationParams as Map;
+            expect(args['mediaGlass'], isTrue);
+            expect(args['spacing'], 10);
+            final commands = (args['buttons'] as List).cast<Map>();
+            expect(commands.map((command) => command['id']), [
+              'previous',
+              'home',
+              'chapters',
+              'settings',
+              'next',
+            ]);
+            expect(
+              commands
+                  .where((command) => command['emphasizesSymbol'] == true)
+                  .map((command) => command['id']),
+              ['chapters'],
+            );
+            expect(
+              commands
+                  .where((command) => command['enabled'] == true)
+                  .map((command) => command['id']),
+              ['home', 'settings'],
+            );
+            expect(
+              commands.every((command) => command['bare'] == true),
+              isTrue,
+            );
+
+            final box = tester.getRect(glass);
+            final pointer = await tester.startGesture(
+              Offset(box.left + 204, box.center.dy),
+            );
+            await tester.pump();
+            await pointer.moveBy(const Offset(4, 0));
+            await tester.pump();
+            await pointer.up();
+            expect(
+              readerCalls
+                  .where((call) => call.method == 'setPressed')
+                  .map((call) => call.arguments),
+              [
+                {'id': 'settings', 'pressed': true},
+                {'id': 'settings', 'pressed': false},
+              ],
+            );
           } else {
             expect(find.byType(UiKitView), findsNothing);
           }

@@ -9,6 +9,17 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 // These functions are ignored because they are not marked as `pub`: `apply_default_headers`, `apply_headers`, `create_reqwest_client`, `flatten_headers`, `resolve_url`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`
 
+void configureQjsDoh({String? endpoint}) =>
+    RustLib.instance.api.crateApiHttpConfigureQjsDoh(endpoint: endpoint);
+
+void configureQjsPrivateNetwork({required bool allow}) =>
+    RustLib.instance.api.crateApiHttpConfigureQjsPrivateNetwork(allow: allow);
+
+void configureQjsEchHosts({required Map<String, List<String>> hostsBySource}) =>
+    RustLib.instance.api.crateApiHttpConfigureQjsEchHosts(
+      hostsBySource: hostsBySource,
+    );
+
 /// 快捷入口：每次新建客户端后 `fetch`。
 Future<FetchResponse> fetch({required String url, FetchInit? init}) =>
     RustLib.instance.api.crateApiHttpFetch(url: url, init: init);

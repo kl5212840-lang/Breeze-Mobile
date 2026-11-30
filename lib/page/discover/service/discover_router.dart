@@ -1,4 +1,5 @@
 import 'package:zephyr/page/video/video_page_route.dart';
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 import 'dart:convert';
 import 'dart:async';
 
@@ -63,6 +64,7 @@ class DiscoverRouter {
     required Map<String, dynamic> action,
     required String currentFrom,
     String? accountLoginUsername,
+    ShelfCoverTransition? videoCover,
   }) async {
     final type = action['type']?.toString() ?? '';
 
@@ -82,7 +84,11 @@ class DiscoverRouter {
           accountLoginUsername: accountLoginUsername,
         );
       case 'openVideoLibrary':
-        await _openVideoLibrary(context, asJsonMap(action['payload']));
+        await _openVideoLibrary(
+          context,
+          asJsonMap(action['payload']),
+          videoCover,
+        );
       case 'openPluginFunction':
         await _openPluginFunction(
           context,
@@ -407,6 +413,7 @@ class DiscoverRouter {
   static Future<void> _openVideoLibrary(
     BuildContext context,
     Map<String, dynamic> payload,
+    ShelfCoverTransition? cover,
   ) async {
     final source = _sourceFromString(payload['source']?.toString());
     final home = Uri.tryParse(payload['url']?.toString() ?? '');
@@ -507,6 +514,7 @@ class DiscoverRouter {
                   home: home,
                 ),
           bookshelfResume: watch,
+          coverTransition: capabilities.animePresentation ? cover : null,
           repository: ApiVideoRepository(
             source: source,
             home: home,

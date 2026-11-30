@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -83,7 +84,7 @@ void main() {
         navigatorKey: navigator,
         navigatorObservers: [
           NativeCompositionObserver(
-                  geometryBasedOcclusion: true,
+            geometryBasedOcclusion: true,
             candidateRoutes: const {
               '/': {'candidate'},
             },
@@ -209,6 +210,123 @@ void main() {
     (tester) => run(tester, brightness: Brightness.dark),
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
+  for (final sourceRoute in ['NavigationBar', 'SourceShellRoute']) {
+    testWidgets(
+      'comic detail preserves the native $sourceRoute underlay during interactive return',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(400, 800));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final root = GlobalKey<NavigatorState>();
+        final samples = <Map<String, Object?>>[];
+        await tester.pumpWidget(
+          MaterialApp(
+            initialRoute: sourceRoute,
+            navigatorKey: root,
+            navigatorObservers: [
+              NativeCompositionObserver(
+                geometryBasedOcclusion: true,
+                diagnostics: samples.add,
+              ),
+            ],
+            onGenerateRoute: (settings) => CupertinoPageRoute<void>(
+              settings: settings,
+              builder: (_) => source(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final origin = tester.state(find.byType(UiKitView).first);
+        root.currentState!.push(
+          CupertinoPageRoute<void>(
+            settings: const RouteSettings(name: 'ComicInfoRoute'),
+            builder: (_) => const Scaffold(
+              key: ValueKey('comic-detail-route'),
+              bottomNavigationBar: SizedBox(
+                height: 56,
+                child: Text('Resume reading'),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final gesture = await tester.startGesture(const Offset(5, 300));
+        await gesture.moveBy(
+          const Offset(20, 0),
+          timeStamp: const Duration(milliseconds: 40),
+        );
+        await gesture.moveBy(
+          const Offset(30, 0),
+          timeStamp: const Duration(milliseconds: 160),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(root.currentState!.userGestureInProgress, isTrue);
+        final destination = tester.getRect(
+          find.byKey(const ValueKey('comic-detail-route')),
+        );
+        expect(destination.left, greaterThan(0));
+        final layers = <ClipRSuperellipseLayer>[];
+        void visit(Layer layer) {
+          if (layer is ClipRSuperellipseLayer) layers.add(layer);
+          if (layer is! ContainerLayer) return;
+          for (
+            var child = layer.firstChild;
+            child != null;
+            child = child.nextSibling
+          ) {
+            visit(child);
+          }
+        }
+
+        visit(tester.binding.renderViews.single.debugLayer!);
+        final hardClips = layers.where(
+          (layer) => layer.clipBehavior == Clip.hardEdge,
+        );
+        expect(
+          hardClips,
+          hasLength(1),
+          reason: samples
+              .where((sample) => sample['event'] == 'control-paint')
+              .map(
+                (sample) => [
+                  sample['decision'],
+                  sample['source'],
+                  sample['cover'],
+                  sample['bounds'],
+                  sample['partlyVisibleRect'],
+                ],
+              )
+              .join('\n'),
+        );
+        final clip = hardClips.single;
+        final visible = clip.describeClipBounds()!;
+        expect(visible.width, greaterThan(0));
+        expect(visible.width, lessThan(180));
+        expect(
+          clip.clipRSuperellipse,
+          RSuperellipse.fromRectAndRadius(visible, Radius.zero),
+        );
+        await gesture.moveBy(
+          const Offset(-47, 0),
+          timeStamp: const Duration(milliseconds: 380),
+        );
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(find.text('Resume reading'), findsOneWidget);
+        expect(platformLayers(tester), 0);
+        await tester.flingFrom(
+          const Offset(5, 300),
+          const Offset(320, 0),
+          1000,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Resume reading'), findsNothing);
+        expect(tester.state(find.byType(UiKitView).first), same(origin));
+        expect(platformLayers(tester), 2);
+        expect(tester.takeException(), isNull);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+  }
   for (final brightness in Brightness.values) {
     testWidgets(
       'Breeze $brightness retains its layout and controls on return',

@@ -26,7 +26,7 @@ Future<T?> showReadableTaskBottomSheet<T>({
         : null,
     builder: (sheetContext) => NativeMaterialSurface(
       radius: BreezeOverlayTheme.sheetRadius.topLeft.x,
-      androidGlass: true,
+      androidBackdrop: true,
       readableContent: true,
       topOnly: true,
       child: showDragHandle

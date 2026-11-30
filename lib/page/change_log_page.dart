@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:auto_route/auto_route.dart';
@@ -53,6 +54,7 @@ class _ChangelogPageState extends State<ChangelogPage> {
   @override
   void initState() {
     super.initState();
+    unawaited(markAppChangelogSeen());
     _scrollController.addListener(_handleScroll);
     // 首次进入自动刷新
     _fetchReleases(refresh: true);

@@ -1,3 +1,4 @@
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 import 'package:collection/collection.dart';
 import 'package:zephyr/widgets/collection_selection_mark.dart';
 import 'package:zephyr/widgets/pull_refresh_feedback.dart';
@@ -56,6 +57,7 @@ class VideoBookshelfPaneDataSource {
     required this.store,
     required this.changes,
     this.readPane,
+    this.openWithCover,
     this.projectSourceFilter = false,
   });
   final Future<List<VideoBookshelfRow>> Function(
@@ -65,6 +67,12 @@ class VideoBookshelfPaneDataSource {
   load;
   final Future<Map<String, String>> Function() sourceNames;
   final Future<void> Function(BuildContext, VideoBookshelfRow) open;
+  final Future<void> Function(
+    BuildContext,
+    VideoBookshelfRow, {
+    ShelfCoverTransition? coverTransition,
+  })?
+  openWithCover;
   final Future<void> Function(ShelfPageMode, List<VideoBookshelfRow>) remove;
   final Future<ApiVideoItem> Function(VideoBookshelfRow) enrich;
   final VideoLibraryStore store;
@@ -79,6 +87,7 @@ class VideoBookshelfPaneDataSource {
     load: VideoBookshelfIndex.load,
     sourceNames: VideoBookshelfIndex.sourceNames,
     open: VideoBookshelfIndex.open,
+    openWithCover: VideoBookshelfIndex.open,
     remove: VideoBookshelfIndex.remove,
     enrich: VideoBookshelfIndex.enrich,
     store: VideoBookshelfIndex.store,
@@ -632,14 +641,22 @@ class _VideoBookshelfPaneState extends State<VideoBookshelfPane>
     }, home: row.item.detailUrl);
   }
 
-  Future<void> _open(VideoBookshelfRow row) async {
+  Future<void> _open(
+    VideoBookshelfRow row, {
+    ShelfCoverTransition? coverTransition,
+  }) async {
     if (_working || _loading || !widget.isActive) return;
     setState(() {
       _working = true;
       _notice = null;
     });
     try {
-      await _data.open(context, row);
+      final open = _data.openWithCover;
+      if (open == null || coverTransition == null) {
+        await _data.open(context, row);
+      } else {
+        await open(context, row, coverTransition: coverTransition);
+      }
     } catch (_) {
       if (mounted) setState(() => _notice = t.error.loadFailed);
     } finally {
@@ -1074,42 +1091,48 @@ class _VideoBookshelfPaneState extends State<VideoBookshelfPane>
   }
 
   Widget _floatingSelection(List<VideoBookshelfRow> rows, Widget child) {
-    final selectedRows = rows.where((r) => _selected.contains(r.key)).toList();
+    final canTransfer =
+        !_working &&
+        _selectedFolders.isEmpty &&
+        rows.any((row) => _selected.contains(row.key));
+    final remove = BookshelfBatchAction(
+      id: 'remove',
+      label: t.common.delete,
+      icon: Icons.delete_outline,
+      symbol: 'trash',
+      onPressed: !_working && _selectionCount > 0 ? _remove : null,
+    );
     return BookshelfFloatingSelectionActions(
       keyPrefix: 'video-shelf',
       selecting: _selecting,
       selectedCount: _selectionCount,
       busy: _working,
       actions: [
-        if (_favorites) ...[
+        if (_favorites)
           BookshelfBatchAction(
             id: 'move',
             label: t.bookshelf.moveTo,
             icon: Icons.drive_file_move_outlined,
             symbol: 'folder',
-            onPressed:
-                !_working && _selectedFolders.isEmpty && selectedRows.isNotEmpty
+            onPressed: canTransfer
                 ? () => _transfer(VideoFolderAssignment.move)
                 : null,
           ),
+        if (!_favorites) remove,
+      ],
+      overflowActions: [
+        if (_favorites) ...[
           BookshelfBatchAction(
             id: 'copy',
             label: t.bookshelf.copyTo,
             icon: Icons.copy_outlined,
             symbol: 'doc.on.doc',
-            onPressed:
-                !_working && _selectedFolders.isEmpty && selectedRows.isNotEmpty
+            onPressed: canTransfer
                 ? () => _transfer(VideoFolderAssignment.copy)
                 : null,
           ),
+          remove,
         ],
-        BookshelfBatchAction(
-          id: 'remove',
-          label: t.common.delete,
-          icon: Icons.delete_outline,
-          symbol: 'trash',
-          onPressed: !_working && _selectionCount > 0 ? _remove : null,
-        ),
       ],
       child: child,
     );
@@ -1227,7 +1250,7 @@ class _VideoBookshelfPaneState extends State<VideoBookshelfPane>
                           ),
                           gridMainAxisSpacing: BookshelfContentLayout.spacing,
                           listSeparatorHeight: BookshelfContentLayout.spacing,
-                          listTileBuilder: (context, item) {
+                          listTileWithCoverBuilder: (context, item, origin) {
                             final row = byKey[item.id];
                             final time =
                                 row == null ||
@@ -1256,6 +1279,7 @@ class _VideoBookshelfPaneState extends State<VideoBookshelfPane>
                                         child: ApiVideoPoster(
                                           item: item,
                                           source: row?.source,
+                                          origin: origin,
                                           refreshToken: _imageRefreshToken,
                                         ),
                                       ),
@@ -1364,6 +1388,7 @@ class _VideoBookshelfPaneState extends State<VideoBookshelfPane>
                           items: [for (final row in rows) _display(row)],
                           mode: _view,
                           storageKey: storageKey,
+                          layoutScope: widget.search,
                           scrollController: _rows == null ? null : _scroll,
                           emptyState: _empty(),
                           contentBottomPadding:
@@ -1399,6 +1424,14 @@ class _VideoBookshelfPaneState extends State<VideoBookshelfPane>
                                 if (row.progress.isNotEmpty) row.progress,
                               ].join(' · '),
                           },
+                          onOpenWithCover: _data.openWithCover == null
+                              ? null
+                              : (item, cover) async {
+                                  final row = byKey[item.id];
+                                  if (row != null) {
+                                    await _open(row, coverTransition: cover);
+                                  }
+                                },
                           onOpen: (item) {
                             final row = byKey[item.id];
                             if (row != null) {

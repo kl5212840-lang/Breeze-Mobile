@@ -525,6 +525,48 @@ void main() {
     expect(returned.top, lessThan(844));
     expect(tester.takeException(), isNull);
   });
+  testWidgets('a layout switch follows a work moved by the latest rows', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final items = List.generate(60, (index) => item(index + 1));
+    final moved = items.removeAt(15);
+    final before = [...items]..insert(15, moved);
+    final after = [...items]..insert(36, moved);
+    Widget tree(ApiVideoView mode, List<ApiVideoItem> rows) => MaterialApp(
+      home: Scaffold(
+        body: ApiVideoCollection(
+          items: rows,
+          mode: mode,
+          onOpen: (_) {},
+          storageKey: 'reordered-anchor',
+          gridItemExtent: 260,
+          listItemExtent: 220,
+        ),
+      ),
+    );
+    await tester.pumpWidget(tree(ApiVideoView.grid, before));
+    final scroll = tester
+        .widget<CustomScrollView>(find.byType(CustomScrollView))
+        .controller!;
+    final work = find.byKey(const ValueKey('api-video.16'));
+    scroll.jumpTo(8 + 5 * 260);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(work).dy, closeTo(0, .1));
+
+    await tester.pumpWidget(tree(ApiVideoView.list, after));
+    await tester.pumpAndSettle();
+    expect(work.hitTestable(), findsOneWidget);
+    expect(tester.getTopLeft(work).dy, closeTo(0, .1));
+
+    await tester.pumpWidget(tree(ApiVideoView.grid, before));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(work).dy, closeTo(0, .1));
+    expect(tester.takeException(), isNull);
+  });
   for (final headerHeight in [0.0, 640.0]) {
     testWidgets(
       'layout switching keeps the top and works below header $headerHeight',

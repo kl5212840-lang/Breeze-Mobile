@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:zephyr/service/http_retry_after.dart';
 import 'package:zephyr/src/rust/api/http.dart' as rust;
 
 /// Fetch 风格 HTTP 客户端。
@@ -155,6 +156,18 @@ class WindHttp {
   }
 }
 
+/// A checked caller can inspect the full response without printing its body
+/// or URL in UI and logs. An ordinary fetch still returns every HTTP status.
+class FetchException implements Exception {
+  const FetchException(this.response, {required this.operation});
+
+  final FetchResponse response;
+  final String operation;
+
+  @override
+  String toString() => '$operation (HTTP ${response.status})';
+}
+
 /// 对齐浏览器 `Response`。
 class FetchResponse {
   FetchResponse._(this._raw);
@@ -168,6 +181,20 @@ class FetchResponse {
   String get url => _raw.url;
   Map<String, String> get headers => _raw.headers;
   Uint8List get body => _raw.body;
+
+  String? get retryAfter => sanitizedRetryAfter(header('Retry-After'));
+
+  /// Check the success contract at the point where the response is consumed.
+  /// Supplying a set replaces the normal 2xx range for protocol-specific reads.
+  FetchResponse requireSuccess({
+    required String operation,
+    Set<int>? acceptedStatuses,
+  }) {
+    if (!(acceptedStatuses?.contains(status) ?? ok)) {
+      throw FetchException(this, operation: operation);
+    }
+    return this;
+  }
 
   String get text => utf8.decode(body, allowMalformed: true);
 

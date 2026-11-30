@@ -2,11 +2,12 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:zephyr/i18n/strings.g.dart';
+import 'package:zephyr/page/comments/widgets/comment_row.dart';
 import 'package:zephyr/page/video/omofun_discussion_panel.dart';
 import 'package:zephyr/page/video/omofun_site_client.dart';
 
 void main() {
-  testWidgets('returning from replies restores the root list and scroll', (
+  testWidgets('collapsing inline replies keeps the root and scroll', (
     tester,
   ) async {
     final home = Uri.parse('https://www.omofuna.com/');
@@ -59,7 +60,7 @@ void main() {
     await tester.tap(website);
     expect(openedWebsite, home);
     expect(reads, ['']);
-    final toggle = find.text(t.videoSource.commentReplies(count: 1));
+    final toggle = find.byKey(const ValueKey('omo-comment.replies.15'));
     await tester.scrollUntilVisible(
       toggle,
       220,
@@ -75,7 +76,10 @@ void main() {
     await tester.tap(toggle);
     await tester.pump();
     expect(reads, ['', '15']);
-    await tester.tap(find.byTooltip(t.common.back));
+    expect(find.text('Root comment 15'), findsOneWidget);
+    expect(find.text(t.comments.collapseReplies), findsOneWidget);
+    expect(tester.getTopLeft(toggle).dy, closeTo(before.dy, 1));
+    await tester.tap(toggle);
     await tester.pumpAndSettle();
     expect(reads, ['', '15']);
     expect(tester.getTopLeft(toggle).dy, closeTo(before.dy, 1));
@@ -91,6 +95,113 @@ void main() {
     expect(tester.getTopLeft(toggle).dy, closeTo(before.dy, 1));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'reply preview remains above the control and stays unique at large text',
+    (tester) async {
+      final home = Uri.parse('https://www.omofuna.com/');
+      final replyPage = Completer<void>();
+      var replyReads = 0;
+      final client = OmoSiteClient(
+        home: home,
+        request: (operation, args) async {
+          final root = operation == 'comments';
+          if (!root) {
+            replyReads++;
+            await replyPage.future;
+            expect(args['commentId'], '9');
+            expect(args['episodeId'], '1');
+          }
+          return {
+            'kind': operation,
+            'items': root
+                ? [
+                    {
+                      'id': '9',
+                      'author': 'Parent author',
+                      'createdAt': '2026-11-28',
+                      'text': 'Parent comment',
+                      'replies': 2,
+                      'likes': 1,
+                      'liked': false,
+                      'previewReplies': [
+                        {
+                          'id': '91',
+                          'author': 'Preview',
+                          'text': 'First reply',
+                        },
+                        {
+                          'id': '92',
+                          'author': 'Preview',
+                          'text': 'Second reply',
+                        },
+                      ],
+                    },
+                  ]
+                : [
+                    {'id': '91', 'author': 'Preview', 'text': 'First reply'},
+                    {'id': '92', 'author': 'Author', 'text': 'Second reply'},
+                  ],
+            'rawCount': root ? 1 : 2,
+            'hasMore': false,
+          };
+        },
+      );
+      addTearDown(client.dispose);
+      tester.view.physicalSize = const Size(320, 690);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.8)),
+            child: Scaffold(
+              body: OmoDiscussionPanel(
+                client: client,
+                vodId: '7',
+                episodeId: '1',
+                website: home,
+                discussion: home,
+                embedded: true,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final toggle = find.byKey(const ValueKey('omo-comment.replies.9'));
+      final before = tester.getTopLeft(toggle);
+      expect(tester.getSize(toggle).height, greaterThanOrEqualTo(44));
+      expect(find.text(t.comments.replyCount(count: 2)), findsOneWidget);
+      expect(find.text('First reply'), findsOneWidget);
+      expect(
+        tester.getBottomLeft(find.text('First reply')).dy,
+        lessThan(before.dy),
+      );
+      await tester.tap(toggle);
+      await tester.pump();
+      expect(find.text('Second reply'), findsOneWidget);
+      expect(replyReads, 1);
+      replyPage.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('First reply'), findsOneWidget);
+      expect(find.text('Second reply'), findsOneWidget);
+      expect(tester.getTopLeft(toggle), before);
+      expect(
+        tester.getTopLeft(find.text('Second reply')).dy,
+        greaterThan(before.dy),
+      );
+      expect(find.byType(CommentReplyToggle), findsOneWidget);
+      await tester.tap(toggle);
+      await tester.pump();
+      await tester.tap(toggle);
+      await tester.pump();
+      expect(find.text('Second reply'), findsOneWidget);
+      expect(replyReads, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   for (final uncertain in [false, true]) {
     testWidgets(

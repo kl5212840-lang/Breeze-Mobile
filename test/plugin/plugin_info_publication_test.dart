@@ -8,6 +8,12 @@ import 'package:zephyr/network/sync/sync_service.dart'
     show runExclusiveStorageOperation;
 import 'package:zephyr/object_box/model.dart';
 import 'package:zephyr/page/discover/cubit/discover_cubit.dart';
+import 'package:zephyr/page/search/cubit/search_cubit.dart';
+import 'package:zephyr/page/search_aggregate/cubit/search_aggregate_cubit.dart';
+import 'package:zephyr/page/search_result/bloc/search_bloc.dart';
+import 'package:zephyr/page/search_result/method/get_plugin_result.dart';
+import 'package:zephyr/page/search_result/models/bloc_state.dart';
+import 'package:zephyr/plugin/bridge/plugin_session_write_fence.dart';
 import 'package:zephyr/plugin/plugin_install_service.dart';
 import 'package:zephyr/plugin/plugin_registry_service.dart';
 import 'package:zephyr/service/download/models/download_task_json.dart';
@@ -25,6 +31,7 @@ Uint8List _info(String version) => Uint8List.fromList(
 class _Api extends RustLibApi {
   final runtimes = <String, QjsRuntimeBuildRequest>{};
   final pendingInfos = <Completer<Uint8List>>[];
+  final initGates = <String, Completer<Uint8List>>{};
   final calls = <String>[];
   Completer<void>? dropGate;
   Completer<void>? dropStarted;
@@ -65,6 +72,27 @@ class _Api extends RustLibApi {
   }) async {
     calls.add('$runtimeName:$fnPath');
     if (runtimeName == 'global') return _info('new');
+    if (fnPath == 'init' && initGates.containsKey(runtimeName)) {
+      return initGates[runtimeName]!.future;
+    }
+    if (fnPath == 'searchComic') {
+      return Uint8List.fromList(
+        utf8.encode(
+          jsonEncode({
+            'source': runtimeName,
+            'items': [
+              {
+                'id': 'fixture-result',
+                'title': 'Fixture result',
+                'cover': {'id': 'fixture-result'},
+                'metadata': const [],
+              },
+            ],
+            'paging': {'page': 1, 'total': 1, 'hasReachedMax': true},
+          }),
+        ),
+      );
+    }
     if (fnPath != 'getInfo') return Uint8List.fromList(utf8.encode('{}'));
     final pending = Completer<Uint8List>();
     pendingInfos.add(pending);
@@ -118,6 +146,7 @@ void main() {
   setUp(() async {
     objectbox.pluginInfoBox.removeAll();
     api.pendingInfos.clear();
+    api.initGates.clear();
     api.calls.clear();
     api.runtimes.clear();
     api.dropGate = null;
@@ -126,6 +155,192 @@ void main() {
     await put('old');
     await flush();
   });
+
+  for (final needsRepair in [false, true]) {
+    test(
+      'startup and Discover share published metadata (repair: $needsRepair)',
+      () async {
+        objectbox.pluginInfoBox.removeAll();
+        final now = DateTime.utc(2026);
+        for (var i = 0; i < 12; i++) {
+          final uuid = 'startup-${needsRepair ? 'repair' : 'cached'}-$i';
+          objectbox.pluginInfoBox.put(
+            PluginInfo(
+              uuid: uuid,
+              version: '1',
+              originScript: 'fixture bundle',
+              isEnabled: true,
+              isDeleted: false,
+              debug: false,
+              lastLoadSuccess: true,
+              insertedAt: now,
+              updatedAt: now,
+              sortOrder: 11 - i,
+              getInfoJson: needsRepair && i >= 10
+                  ? (i == 10 ? '' : '{broken')
+                  : jsonEncode({'name': uuid}),
+            ),
+          );
+        }
+        await service.refreshFromDb();
+
+        final warming = service.warmupPluginInfos();
+        final cubit = DiscoverCubit();
+        await flush();
+        final expected = needsRepair ? 2 : 0;
+        try {
+          expect(
+            cubit.state.infoStates.values.where((i) => i.data != null),
+            hasLength(12 - expected),
+          );
+          expect(
+            cubit.state.plugins.values.map((plugin) => plugin.sortOrder),
+            orderedEquals(List<int>.generate(12, (i) => i)),
+          );
+          expect(api.pendingInfos, hasLength(expected));
+        } finally {
+          for (final pending in api.pendingInfos) {
+            pending.complete(_info('filled'));
+          }
+          await warming;
+          await flush();
+          await cubit.close();
+        }
+      },
+    );
+  }
+
+  test(
+    'selected-source and aggregate searches can finish during unrelated init',
+    () async {
+      const selected = 'startup-search-selected';
+      const unrelated = 'startup-search-unrelated';
+      final now = DateTime.utc(2026);
+      for (final id in [selected, unrelated]) {
+        await service.upsert(
+          PluginInfo(
+            uuid: id,
+            version: '1',
+            originScript: 'fixture bundle',
+            isEnabled: true,
+            isDeleted: false,
+            debug: false,
+            lastLoadSuccess: true,
+            insertedAt: now,
+            updatedAt: now,
+            getInfoJson: jsonEncode({'name': id}),
+          ),
+        );
+      }
+      final slow = api.initGates[unrelated] = Completer<Uint8List>();
+      final requiredInit = api.initGates[selected] = Completer<Uint8List>();
+      await service.initializeActivePluginRuntimes();
+      await flush();
+      expect(api.calls, contains('$unrelated:init'));
+      final event = SearchEvent().copyWith(
+        searchStates: SearchStates.initial().copyWith(
+          from: selected,
+          searchKeyword: 'fixture',
+        ),
+      );
+      final firstSearch = getPluginSearchResult(event, BlocState());
+      final expectedFailure = expectLater(firstSearch, throwsStateError);
+      final aggregate = AggregateSearchCubit(
+        event,
+        initialSelectedSources: const {selected: true, unrelated: false},
+        availableSources: const {selected, unrelated},
+      );
+      try {
+        await flush();
+        expect(api.calls, isNot(contains('$selected:searchComic')));
+        expect(
+          api.calls.where((call) => call == '$selected:init'),
+          hasLength(1),
+        );
+        requiredInit.completeError(StateError('fixture init failed'));
+        await expectedFailure;
+        api.initGates.remove(selected);
+        final source = await getPluginSearchResult(event, BlocState());
+        expect(source.comics.single.comic.id, 'fixture-result');
+        await aggregate.search();
+        expect(aggregate.state.results[selected], hasLength(1));
+        expect(
+          api.calls.where((call) => call == '$selected:init'),
+          hasLength(2),
+        );
+        expect(api.calls.where((call) => call.endsWith(':getInfo')), isEmpty);
+        expect(api.calls, isNot(contains('$unrelated:searchComic')));
+        expect(slow.isCompleted, isFalse);
+      } finally {
+        if (!requiredInit.isCompleted) requiredInit.complete(_info('init'));
+        slow.complete(_info('init'));
+        await aggregate.close();
+        await flush();
+      }
+    },
+  );
+
+  test(
+    'shared metadata failure releases the waiter and permits explicit retry',
+    () async {
+      final warming = service.warmupPluginInfos();
+      final cubit = DiscoverCubit();
+      addTearDown(cubit.close);
+      await flush();
+      api.pendingInfos.single.completeError(
+        StateError('fixture metadata failed'),
+      );
+      await warming;
+      await flush();
+      expect(cubit.state.infoStates[_uuid]!.loading, isFalse);
+      expect(
+        cubit.state.infoStates[_uuid]!.error,
+        contains('fixture metadata failed'),
+      );
+      final retry = cubit.retryLoadInfo(_uuid);
+      await flush();
+      expect(api.pendingInfos, hasLength(2));
+      api.pendingInfos.last.complete(_info('recovered'));
+      await retry;
+      expect(cubit.state.infoStates[_uuid]!.data?['version'], 'recovered');
+    },
+  );
+
+  test('account generation fences a pending metadata repair', () async {
+    final pending = service.readPluginInfo(_uuid);
+    final failure = expectLater(pending, throwsA(isA<PluginSessionChanged>()));
+    await flush();
+    pluginSessionWriteFence.advance(_uuid);
+    api.pendingInfos.single.complete(_info('stale'));
+    await failure;
+    expect(service.getCachedPluginInfo(_uuid), isNull);
+    expect(service.readPersistedGetInfoJson(_uuid), isEmpty);
+    final next = service.readPluginInfo(_uuid);
+    await flush();
+    api.pendingInfos.last.complete(_info('current'));
+    expect((await next)['version'], 'current');
+  });
+
+  test(
+    'metadata preparation and replacement preserve the preference clock',
+    () async {
+      final original = objectbox.pluginInfoBox.getAll().single;
+      final metadataClock = original.updatedAt;
+      final scriptClock = original.scriptUpdatedAt!;
+      final reading = service.readPluginInfo(_uuid);
+      await flush();
+      api.pendingInfos.single.complete(_info('old'));
+      await reading;
+      final replacement = objectbox.pluginInfoBox.getAll().single
+        ..version = 'new'
+        ..originScript = 'new bundle'
+        ..updatedAt = metadataClock.add(const Duration(seconds: 1));
+      await service.upsertAndSetEnabled(replacement, initialize: false);
+      final saved = objectbox.pluginInfoBox.getAll().single;
+      expect(saved.updatedAt, metadataClock);
+      expect(saved.scriptUpdatedAt!.isAfter(scriptClock), isTrue);
+    },
+  );
 
   for (final oldFails in [false, true]) {
     test(

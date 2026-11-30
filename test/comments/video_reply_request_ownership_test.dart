@@ -66,7 +66,7 @@ class _Operations extends VideoSiteOperations {
 }
 
 void main() {
-  testWidgets('rapid collapse and reopen waits for the owned browser read', (
+  testWidgets('rapid collapse and reopen shares the owned browser read', (
     tester,
   ) async {
     final operations = _Operations();
@@ -90,22 +90,29 @@ void main() {
     operations.firstReply.complete({
       'status': 'ok',
       'items': [
-        {'author': 'Fixture', 'text': 'Abandoned result'},
+        {'author': 'Fixture', 'text': 'First replies'},
       ],
     });
     await tester.pumpAndSettle();
-    expect(operations.replyIds, ['12', '12']);
-    expect(find.text('Current replies'), findsOneWidget);
-    expect(find.text('Abandoned result'), findsNothing);
+    expect(operations.replyIds, ['12']);
+    expect(find.text('First replies'), findsOneWidget);
+
+    await tester.tap(toggle);
+    await tester.pump();
+    expect(find.text('First replies'), findsNothing);
+    await tester.tap(toggle);
+    await tester.pump();
+    expect(operations.replyIds, ['12']);
+    expect(find.text('First replies'), findsOneWidget);
     final collapse = find.text(t.comments.collapseReplies);
     expect(collapse, findsOneWidget);
     expect(
       tester.getTopLeft(collapse).dy,
-      greaterThan(tester.getBottomLeft(find.text('Current replies')).dy),
+      lessThan(tester.getTopLeft(find.text('First replies')).dy),
     );
     expect(
-      tester.getCenter(collapse).dx,
-      greaterThan(tester.getCenter(find.text('Current replies')).dx),
+      tester.getTopLeft(collapse).dx,
+      lessThan(tester.getTopLeft(find.text('First replies')).dx),
     );
     expect(tester.takeException(), isNull);
   });

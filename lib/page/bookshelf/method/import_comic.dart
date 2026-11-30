@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:zephyr/i18n/strings.g.dart';
@@ -13,6 +14,7 @@ import 'package:zephyr/page/download/models/unified_comic_download.dart';
 import 'package:zephyr/service/download/download_asset_store.dart';
 import 'package:zephyr/src/rust/api/data_backup.dart';
 import 'package:zephyr/src/rust/api/simple.dart';
+import 'package:zephyr/type/enum.dart';
 import 'package:zephyr/util/get_path.dart';
 
 const String _kProcessedComicInfoFile = 'processed_comic_info.json';
@@ -233,10 +235,15 @@ Future<ComicImportResult> _importComic(
   );
 
   // 先检查是否已存在，让用户决定是否覆盖，避免先把图片复制到磁盘后再取消。
-  final existing = objectbox.unifiedDownloadBox
+  final query = objectbox.unifiedDownloadBox
       .query(UnifiedComicDownload_.uniqueKey.equals(uniqueKey))
-      .build()
-      .find();
+      .build();
+  final List<UnifiedComicDownload> existing;
+  try {
+    existing = query.find();
+  } finally {
+    query.close();
+  }
   if (existing.isNotEmpty) {
     final shouldOverwrite = await onConfirmOverwrite?.call(title) ?? false;
     if (!shouldOverwrite) {
@@ -247,11 +254,17 @@ Future<ComicImportResult> _importComic(
   }
 
   // 复制封面与章节图片。
-  await _importCover(
+  final cover = await _importCover(
     originalJson: originalJson,
     importDir: importDir,
-    targetComicDir: targetComicDir,
+    source: from,
+    comicId: comicId,
+    downloadRoot: downloadPath,
   );
+  if (cover != null) {
+    comicInfo['cover'] = cover;
+    originalJson['comicInfo'] = comicInfo;
+  }
   await _importChapters(
     originalJson: originalJson,
     processedJson: processedJson,
@@ -333,38 +346,64 @@ String _readSource(Map<String, dynamic> json) {
   return extern['source']?.toString() ?? '';
 }
 
-Future<void> _importCover({
+Future<Map<String, dynamic>?> _importCover({
   required Map<String, dynamic> originalJson,
   required String importDir,
-  required String targetComicDir,
+  required String source,
+  required String comicId,
+  required String downloadRoot,
 }) async {
   final originalCover = _readCover(originalJson);
-  if (originalCover == null) return;
+  if (originalCover == null) return null;
 
   final originalCoverPath = originalCover['path']?.toString() ?? '';
-  if (originalCoverPath.isEmpty) return;
+  if (originalCoverPath.isEmpty) return null;
 
   final coverExt = await _detectCoverExtension(importDir);
   if (coverExt == null) {
     logger.w('导入漫画时未找到封面文件');
-    return;
+    return null;
   }
 
   final sourceCoverPath = p.join(importDir, 'cover$coverExt');
   final sourceFile = File(sourceCoverPath);
   if (!await sourceFile.exists()) {
     logger.w('导入漫画时封面文件不存在: $sourceCoverPath');
-    return;
+    return null;
   }
 
-  final targetCoverPath = p.join(
-    targetComicDir,
-    encodePath(path: ''),
-    encodePath(path: normalizeStoredAssetPath(originalCoverPath)),
+  DownloadAssetStore asset(String path) => DownloadAssetStore(
+    from: source,
+    path: path,
+    cartoonId: comicId,
+    chapterId: '',
+    pictureType: PictureType.cover,
+    downloadRoot: downloadRoot,
   );
 
-  await Directory(targetComicDir).create(recursive: true);
-  await sourceFile.copy(targetCoverPath);
+  var storagePath = originalCoverPath;
+  final prior = await asset(originalCoverPath).findExistingDownload();
+  if (prior != null) {
+    // The previous logical filename may be mounted in a FileImage cache.
+    // A content-keyed asset publishes the new bytes without replacing the
+    // image currently displayed by an open shelf or reader.
+    final digest = await sha256.bind(sourceFile.openRead()).first;
+    if (digest != await sha256.bind(File(prior.path).openRead()).first) {
+      storagePath = 'imported-cover-$digest${coverExt.toLowerCase()}';
+    }
+  }
+  final store = asset(storagePath);
+  final target = (await store.canonicalDownloadCandidate()).path;
+  await store.copyFileAtomically(
+    sourcePath: sourceFile.path,
+    finalPath: target,
+  );
+  if (storagePath == originalCoverPath) return null;
+  return {
+    ...originalCover,
+    'path': storagePath,
+    'extern': {...?originalCover['extern'] as Map?, 'path': storagePath},
+  };
 }
 
 Future<String?> _detectCoverExtension(String importDir) async {

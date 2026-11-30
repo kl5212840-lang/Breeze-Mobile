@@ -5,9 +5,25 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:zephyr/config/global/global_setting.dart';
 import 'package:zephyr/cubit/comic_read_preference_cubit.dart';
-import 'package:zephyr/main.dart';
 import 'package:zephyr/page/comic_read/cubit/image_size_cubit.dart';
 import 'package:zephyr/page/comic_read/cubit/reader_cubit.dart';
+import 'package:zephyr/page/comic_read/method/image_header_size.dart';
+
+/// Supplies the viewer's zoom state without rebuilding pages on every pan.
+class ReaderImageZoomScope extends InheritedNotifier<ValueNotifier<bool>> {
+  const ReaderImageZoomScope({
+    super.key,
+    required ValueNotifier<bool> zoomed,
+    required super.child,
+  }) : super(notifier: zoomed);
+
+  static bool isZoomed(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<ReaderImageZoomScope>()
+          ?.notifier
+          ?.value ??
+      false;
+}
 
 class ImageDisplay extends StatefulWidget {
   final String imagePath;
@@ -40,19 +56,22 @@ class _ImageDisplayState extends State<ImageDisplay> {
   ImageStreamListener? _imageListener;
   Timer? _einkDelayTimer;
 
-  double? _rawWidth;
-  double? _rawHeight;
+  Size? _sourceSize;
+  bool _probing = true;
+  bool _useOriginal = false;
+  int _imageGeneration = 0;
   bool _einkDelayFinished = true;
   bool _wasRowActive = false;
   bool _reportedDecodeError = false;
   bool _reportedFirstFrame = false;
+  bool _hasShownFrame = false;
 
   bool get isColumn => widget.isColumn;
 
   @override
   void initState() {
     super.initState();
-    _resolveImageMeta();
+    unawaited(_resolveImageMeta());
     _startEinkDelayIfNeeded(context.readEffectiveReadSetting());
   }
 
@@ -60,14 +79,15 @@ class _ImageDisplayState extends State<ImageDisplay> {
   void didUpdateWidget(covariant ImageDisplay oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    if (widget.isColumn != oldWidget.isColumn ||
-        widget.imagePath != oldWidget.imagePath) {
+    if (widget.imagePath != oldWidget.imagePath) {
       _stopListening();
       _reportedDecodeError = false;
       _reportedFirstFrame = false;
-      _rawWidth = null;
-      _rawHeight = null;
-      _resolveImageMeta();
+      _hasShownFrame = false;
+      _sourceSize = null;
+      _probing = true;
+      _useOriginal = false;
+      unawaited(_resolveImageMeta());
     }
 
     if (widget.isColumn) {
@@ -104,56 +124,60 @@ class _ImageDisplayState extends State<ImageDisplay> {
     });
   }
 
-  void _resolveImageMeta() {
-    final imageProvider = FileImage(File(widget.imagePath));
-    final newStream = imageProvider.resolve(ImageConfiguration.empty);
+  Future<void> _resolveImageMeta() async {
+    final generation = ++_imageGeneration;
+    final size = await readImageHeaderSize(widget.imagePath);
+    if (!mounted || generation != _imageGeneration) return;
 
-    final newListener = ImageStreamListener(
-      (ImageInfo imageInfo, bool synchronousCall) {
-        try {
-          if (!mounted) return;
+    setState(() {
+      _sourceSize = size;
+      _probing = false;
+      _useOriginal = size == null;
+    });
 
-          _rawWidth = imageInfo.image.width.toDouble();
-          _rawHeight = imageInfo.image.height.toDouble();
-
-          if (context.mounted) {
-            final renderBox = context.findRenderObject() as RenderBox?;
-            if (renderBox != null && renderBox.hasSize) {
-              _updateCubitSize(renderBox.size.width);
-            }
-          }
-        } finally {
-          imageInfo.dispose();
-        }
-      },
-      onError: (exception, stackTrace) {
-        logger.e('Failed to resolve image size: $exception');
-        _reportDecodeError(exception);
-      },
-    );
-
-    _imageStream = newStream;
-    _imageListener = newListener;
-    newStream.addListener(newListener);
+    if (size == null) {
+      // The visible image uses the same FileImage key, so this fallback
+      // measures the original frame already being loaded for display.
+      final stream = FileImage(
+        File(widget.imagePath),
+      ).resolve(ImageConfiguration.empty);
+      final listener = ImageStreamListener((info, _) {
+        final size = Size(
+          info.image.width.toDouble(),
+          info.image.height.toDouble(),
+        );
+        info.dispose();
+        _stopListening();
+        if (!mounted || generation != _imageGeneration) return;
+        setState(() => _sourceSize = size);
+      }, onError: (_, _) => _stopListening());
+      _imageStream = stream;
+      _imageListener = listener;
+      stream.addListener(listener);
+    }
   }
 
   void _reportDecodeError(Object error) {
     if (!mounted || _reportedDecodeError) return;
     _reportedDecodeError = true;
-    final failedPath = widget.imagePath;
+    final generation = _imageGeneration;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && widget.imagePath == failedPath)
+      if (mounted && generation == _imageGeneration) {
         widget.onDecodeError?.call(error);
+      }
     });
   }
 
   void _updateCubitSize(double actualWidth) {
-    if (_rawWidth == null || _rawHeight == null || _rawWidth == 0) return;
+    final sourceSize = _sourceSize;
+    if (sourceSize == null || !actualWidth.isFinite || actualWidth <= 0) {
+      return;
+    }
 
     final index = widget.sizeCacheIndex;
     final cubit = context.read<ImageSizeCubit>();
 
-    final double finalHeight = (_rawHeight! / _rawWidth!) * actualWidth;
+    final finalHeight = (sourceSize.height / sourceSize.width) * actualWidth;
 
     final currentCachedSize = cubit.getSize(index);
 
@@ -181,6 +205,7 @@ class _ImageDisplayState extends State<ImageDisplay> {
 
   @override
   Widget build(BuildContext context) {
+    final isZoomed = ReaderImageZoomScope.isZoomed(context);
     final readSetting = context.watchEffectiveReadSetting();
     final showStaticPlaceholder = context.select(
       (GlobalSettingCubit c) => c.state.eInkSetting.shouldRemoveLoadingSpinner,
@@ -218,9 +243,13 @@ class _ImageDisplayState extends State<ImageDisplay> {
       builder: (context, constraints) {
         final width = constraints.maxWidth;
 
-        if (_rawWidth != null) {
+        final generation = _imageGeneration;
+        final sourceSize = _sourceSize;
+        if (sourceSize != null) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _updateCubitSize(width);
+            if (mounted && generation == _imageGeneration) {
+              _updateCubitSize(width);
+            }
           });
         }
 
@@ -243,40 +272,76 @@ class _ImageDisplayState extends State<ImageDisplay> {
           );
         }
 
+        final maskImage =
+            canUseEinkMask && isActiveRowImage && !_einkDelayFinished;
+        Widget waitingPlaceholder() => maskImage
+            ? Container(width: width, color: Colors.white)
+            : loadingPlaceholder();
+
+        if (_probing) return waitingPlaceholder();
+
+        final targetWidth = width * MediaQuery.devicePixelRatioOf(context);
+        final resize =
+            !isZoomed &&
+            !_useOriginal &&
+            sourceSize != null &&
+            targetWidth.isFinite &&
+            targetWidth > 0 &&
+            targetWidth.ceil() < sourceSize.width;
+        final cacheWidth = resize ? targetWidth.ceil() : null;
+        // A one-axis codec target can round an extremely wide scan down to
+        // zero pixels high.
+        final cacheHeight =
+            cacheWidth != null &&
+                sourceSize != null &&
+                sourceSize.height / sourceSize.width * cacheWidth < 1
+            ? 1
+            : null;
+
         return Align(
           alignment: widget.imageAlignment,
           child: Image.file(
             File(widget.imagePath),
+            key: ValueKey((generation, _useOriginal)),
+            cacheWidth: cacheWidth,
+            cacheHeight: cacheHeight,
             filterQuality: widget.filterQuality,
             width: width,
             fit: isColumn ? BoxFit.fill : BoxFit.contain,
             alignment: widget.imageAlignment,
             gaplessPlayback: true,
             errorBuilder: (_, error, _) {
-              _reportDecodeError(error);
+              if (resize) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted &&
+                      generation == _imageGeneration &&
+                      !_useOriginal) {
+                    setState(() => _useOriginal = true);
+                  }
+                });
+              } else {
+                _reportDecodeError(error);
+              }
               return loadingPlaceholder();
             },
             frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+              if (maskImage) return waitingPlaceholder();
               if (wasSynchronouslyLoaded || frame != null) {
-                if (!isColumn &&
-                    canUseEinkMask &&
-                    isActiveRowImage &&
-                    !_einkDelayFinished) {
-                  return Container(width: width, color: Colors.white);
-                }
+                _hasShownFrame = true;
                 if (!_reportedFirstFrame && widget.onFirstFrame != null) {
                   _reportedFirstFrame = true;
                   WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (mounted) widget.onFirstFrame?.call();
+                    if (mounted && generation == _imageGeneration) {
+                      widget.onFirstFrame?.call();
+                    }
                   });
                 }
                 return child;
               }
 
-              if (canUseEinkMask && isActiveRowImage && !_einkDelayFinished) {
-                return Container(width: width, color: Colors.white);
-              }
-              return loadingPlaceholder();
+              // gaplessPlayback retains the previous raster while a new
+              // layout or zoom raster is decoded.
+              return _hasShownFrame ? child : loadingPlaceholder();
             },
           ),
         );

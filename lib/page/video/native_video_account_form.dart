@@ -567,6 +567,7 @@ class NativeVideoAccountFormState extends State<NativeVideoAccountForm>
                   children: [
                     PluginAccountAvatarFrame(
                       size: 56,
+                      glassRim: true,
                       hasAccount:
                           _photo != null ||
                           (_metadata['avatarUrl']?.toString().isNotEmpty ??

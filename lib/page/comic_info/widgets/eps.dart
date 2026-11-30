@@ -1,9 +1,8 @@
 import 'package:auto_route/auto_route.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:zephyr/cubit/string_select.dart';
 import 'package:zephyr/page/comic_info/json/normal/normal_comic_all_info.dart';
-import 'package:zephyr/page/comic_read/type/chapter_extern.dart';
+import 'package:zephyr/page/comic_info/models/go_to_comic_read.dart';
 import 'package:zephyr/page/download/models/download_chapter.dart';
 import 'package:zephyr/page/comic_info/cubit/episode_download_status_cubit.dart';
 import 'package:zephyr/page/comic_info/cubit/episode_selection_cubit.dart';
@@ -14,8 +13,6 @@ import 'package:zephyr/util/context/context_extensions.dart';
 import 'package:zephyr/util/text/chinese_convert.dart';
 import 'package:zephyr/i18n/strings.g.dart';
 import 'package:zephyr/service/reader/comic_chapter_reading_progress.dart';
-
-import 'package:zephyr/config/router/router.gr.dart';
 
 /// 繁简转换缓存：convertChineseForDisplay 底层走 Rust FFI（opencc），
 /// 每行每次 build 都调一次太贵。这里按「模式|原文」缓存，切换设置后自然 miss。
@@ -56,6 +53,7 @@ class EpButtonWidget extends StatelessWidget {
   /// 下载是否被插件允许；为 false 时仍显示下载按钮，点击后由调用方弹出禁用原因。
   final bool downloadAllowed;
   final String downloadDisabledReason;
+  final VoidCallback? onRead;
   final VoidCallback? onAction;
   final VoidCallback? onToggleSelect;
   final VoidCallback? onEnterSelect;
@@ -76,6 +74,7 @@ class EpButtonWidget extends StatelessWidget {
     required this.isReversed,
     this.downloadAllowed = true,
     this.downloadDisabledReason = '',
+    this.onRead,
     this.onAction,
     this.onToggleSelect,
     this.onEnterSelect,
@@ -104,7 +103,9 @@ class EpButtonWidget extends StatelessWidget {
           final selected = controller.selectedIds.contains(chapter.id);
           final colorScheme = context.theme.colorScheme;
           return InkWell(
-            onTap: selectionMode ? onToggleSelect : () => _openRead(context),
+            onTap: selectionMode
+                ? onToggleSelect
+                : onRead ?? () => _openRead(context),
             onLongPress: onEnterSelect,
             child: Container(
               width: double.infinity,
@@ -201,30 +202,17 @@ class EpButtonWidget extends StatelessWidget {
   }
 
   void _openRead(BuildContext context) {
-    final chapterExtern = Map<String, dynamic>.from(chapter.extern);
-    context.pushRoute(
-      ComicReadRoute(
-        comicInfo: allInfo,
-        comicId: comicId,
-        type: type,
-        order: chapter.order,
-        chapterId: chapter.id,
-        requestId: chapter.effectiveRequestId,
-        storageChapterId: chapter.storageId ?? '',
-        logicalKey: chapter.id,
-        chapterExtern: enrichEpisodeChapterExtern(doc, chapterExtern),
-        epsNumber: epsLength,
-        from: from,
-        stringSelectCubit: context.read<StringSelectCubit>(),
+    context.pushRoute<void>(
+      comicReadRoute(
+        context,
+        comicId,
+        type,
+        allInfo,
+        from,
+        chapter: chapter,
+        chapterCount: epsLength,
       ),
     );
-  }
-
-  ChapterExtern enrichEpisodeChapterExtern(
-    Ep episode,
-    ChapterExtern chapterExtern,
-  ) {
-    return chapterExtern;
   }
 }
 

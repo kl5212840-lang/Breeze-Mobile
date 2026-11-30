@@ -6,6 +6,8 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -15,6 +17,10 @@ import 'package:zephyr/page/bookshelf/models/shelf_page_mode.dart';
 import 'package:zephyr/page/bookshelf/service/video_bookshelf_index.dart';
 import 'package:zephyr/page/bookshelf/widgets/video_bookshelf_pane.dart';
 import 'package:zephyr/page/video/api_video_collection.dart';
+import 'package:zephyr/page/video/api_video_detail_page.dart';
+import 'package:zephyr/page/video/api_video_repository.dart';
+import 'package:zephyr/page/video/video_cover_transition.dart';
+import 'package:zephyr/page/video/video_page_route.dart';
 import 'package:zephyr/page/video/api_video_history.dart';
 import 'package:zephyr/page/video/video_watch_history.dart';
 import 'package:zephyr/page/video/video_personal_overview.dart';
@@ -149,9 +155,12 @@ void main() {
   // same PNG bytes. Keep real providers, streams and engine decoding intact.
   void imageHostTest(
     String description,
-    Future<void> Function(WidgetTester) body,
-  ) {
+    Future<void> Function(WidgetTester) body, {
+    TargetPlatform? platform,
+  }) {
     testWidgets(description, (tester) async {
+      final previousPlatform = debugDefaultTargetPlatformOverride;
+      if (platform != null) debugDefaultTargetPlatformOverride = platform;
       debugNetworkImageHttpClientProvider = () => images;
       try {
         await HttpOverrides.runZoned(
@@ -160,6 +169,7 @@ void main() {
         );
       } finally {
         debugNetworkImageHttpClientProvider = null;
+        debugDefaultTargetPlatformOverride = previousPlatform;
       }
     });
   }
@@ -222,6 +232,107 @@ void main() {
       'requests=${images.requests.length}',
     );
   }
+
+  imageHostTest('a video card hands its poster to pending details and back', (
+    tester,
+  ) async {
+    await imageBytes(tester);
+    tester.view.physicalSize = const Size(440, 940);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final response = Completer<Map<String, dynamic>>();
+    final navigator = GlobalKey<NavigatorState>();
+    final repository = ApiVideoRepository(
+      source: 'privacy-flight-fixture',
+      home: _home,
+      capabilities: ApiVideoCapabilities.fromJson({'presentation': 'anime'}),
+      catalogFn: 'list',
+      detailFn: 'item',
+      playbackFn: 'play',
+      pluginCall: (_, _) => response.future,
+    );
+    var opens = 0;
+    final appearance = ValueNotifier('breeze');
+    addTearDown(appearance.dispose);
+    await tester.pumpWidget(
+      AppInterfaceStyleScope(
+        style: appearance,
+        child: MaterialApp(
+          navigatorKey: navigator,
+          onGenerateRoute: (_) => videoPageRoute<void>(
+            builder: (_) => Scaffold(
+              body: CollectionCoverPrivacyScope(
+                child: ApiVideoCollection(
+                  items: [_item],
+                  mode: ApiVideoView.grid,
+                  storageKey: 'video-poster-flight',
+                  onOpen: (_) =>
+                      fail('The collection fell back before capture'),
+                  onOpenWithCover: (item, cover) async {
+                    opens++;
+                    expect(cover, isNotNull);
+                    expect(cover!.privacyEnabled, isTrue);
+                    await navigator.currentState!.push(
+                      videoPageRoute<void>(
+                        builder: (_) => ApiVideoDetailPage(
+                          repository: repository,
+                          initialItem: item,
+                          coverTransition: cover,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await decoded(tester);
+    final card = find.byKey(ValueKey('api-video.${_item.id}'));
+    await tester.tap(card);
+    await tester.pump();
+    expect(opens, 1);
+    await tester.pump(const Duration(milliseconds: 85));
+    await tester.pump();
+    final shuttle = find.byKey(const ValueKey('shelf-cover.flight'));
+    final routeFlight = find.byKey(const ValueKey('shelf-cover.route-paint'));
+    final sourcePaint = find.byKey(const ValueKey('shelf-cover.source-paint'));
+    expect(shuttle, findsOneWidget);
+    expect(routeFlight, findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    final poster = find.byType(VideoCoverDestination);
+    final firstRect = tester.getRect(poster);
+    expect(firstRect.size, const Size(64, 96));
+    expect(
+      find.byKey(const ValueKey('api-detail.initial-loading')),
+      findsOneWidget,
+    );
+    expect(find.text(_item.title), findsOneWidget);
+    await decoded(tester);
+    response.complete({'data': _item.toLibraryJson()});
+    await tester.pumpAndSettle();
+    expect(tester.getRect(poster), firstRect);
+    expect(
+      find.byKey(const ValueKey('api-detail.initial-loading')),
+      findsNothing,
+    );
+    navigator.currentState!.pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 85));
+    await tester.pump();
+    expect(shuttle, findsOneWidget);
+    expect(routeFlight, findsOneWidget);
+    expect(sourcePaint, findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(sourcePaint, findsNothing);
+    expect(card, findsOneWidget);
+    expect(opens, 1);
+    expect(tester.takeException(), isNull);
+  }, platform: TargetPlatform.iOS);
 
   Future<void> tapProtection(
     WidgetTester tester,

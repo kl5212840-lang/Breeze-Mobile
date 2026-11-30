@@ -137,7 +137,7 @@ class _ReaderSettingsCard extends StatelessWidget {
     return NativeMaterialSurface(
       readableContent: true,
       floating: true,
-      androidGlass: true,
+      androidBackdrop: true,
       child: DefaultTabController(
         length: tabLength,
         child: Column(
@@ -343,19 +343,23 @@ extension EffectiveReadSettingX on BuildContext {
   /// 设置 UI 一律读这个，保证“显示什么就改什么”；渲染层继续用
   /// [ComicReadPreferenceContextX.watchEffectiveReadSetting]。
   ReadSettingState watchTargetReadSetting() {
-    if (isEditingPerComic) return watchEffectiveReadSetting();
+    if (isEditingPerComic) {
+      return watchEffectiveReadSetting(applyViewport: false);
+    }
     return watch<GlobalSettingCubit>().state.readSetting;
   }
 
   /// 按编辑目标写入：本漫→patch（只含变化 key），全局→全局设置。
   Future<Set<String>> updateEffectiveReadSetting(
-    ReadSettingState Function(ReadSettingState current) fn,
-  ) {
+    ReadSettingState Function(ReadSettingState current) fn, {
+    Set<String> includeKeys = const {},
+  }) {
     final global = read<GlobalSettingCubit>();
     if (isEditingPerComic) {
       return read<ComicReadPreferenceCubit>().updateField(
         global.state.readSetting,
         fn,
+        includeKeys: includeKeys,
       );
     }
     global.updateReadSetting(fn);

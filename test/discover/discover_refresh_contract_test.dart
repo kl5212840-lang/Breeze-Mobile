@@ -37,6 +37,9 @@ class _Registry extends Fake implements PluginRegistryService {
   List<PluginRuntimeState> sortPlugins(Iterable<PluginRuntimeState> plugins) =>
       plugins.toList();
   @override
+  Future<Map<String, dynamic>> readPluginInfo(String uuid) =>
+      fetchPluginInfo(uuid: uuid, runtimeName: uuid);
+  @override
   Future<Map<String, dynamic>> fetchPluginInfo({
     required String uuid,
     required String runtimeName,

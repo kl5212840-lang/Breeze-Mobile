@@ -4,6 +4,7 @@ import 'package:zephyr/config/global/global_setting.dart';
 import 'package:zephyr/i18n/strings.g.dart';
 import 'package:zephyr/network/sync/full_cloud_replace.dart';
 import 'package:zephyr/network/sync/sync_failure.dart';
+import 'package:zephyr/network/sync/sync_operation_queue.dart';
 import 'package:zephyr/network/sync/sync_payload_compatibility.dart';
 import 'package:zephyr/page/setting/common/backup_protection_ui.dart';
 import 'package:zephyr/page/setting/common/setting_ui.dart';
@@ -23,11 +24,26 @@ class _FullCloudReplacePageState extends State<FullCloudReplacePage> {
   bool _busy = false,
       _committing = false,
       _confirming = false,
+      _writing = false,
       _complete = false;
   String? _error;
+  (int, int)? _verificationProgress;
+  VoidCallback? _resumeAutomaticSync;
+
+  void _endReview() {
+    _resumeAutomaticSync?.call();
+    _resumeAutomaticSync = null;
+  }
+
+  @override
+  void dispose() {
+    _endReview();
+    super.dispose();
+  }
 
   Future<void> _preview() async {
     if (_busy || _confirming) return;
+    _resumeAutomaticSync ??= syncStorageOperations.pauseAutomaticSync();
     setState(() {
       _busy = true;
       _error = null;
@@ -48,6 +64,7 @@ class _FullCloudReplacePageState extends State<FullCloudReplacePage> {
     } catch (error) {
       if (mounted) setState(() => _error = _failureText(error));
     } finally {
+      if (_plan == null) _endReview();
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -86,18 +103,31 @@ class _FullCloudReplacePageState extends State<FullCloudReplacePage> {
         _error = null;
       });
       try {
-        await service.commit(plan);
+        await service.commit(
+          plan,
+          onCloudCheckProgress: (checked, total) {
+            if (mounted && total > 0) {
+              setState(() => _verificationProgress = (checked, total));
+            }
+          },
+          onWriteStarting: () {
+            if (mounted) setState(() => _writing = true);
+          },
+        );
         if (mounted)
           setState(() {
             _plan = null;
             _complete = true;
           });
       } catch (error) {
-        if (mounted)
+        if (mounted) {
           setState(() {
             _plan = null;
             _error = _failureText(error);
           });
+        }
+      } finally {
+        _endReview();
       }
     } finally {
       if (mounted)
@@ -105,12 +135,22 @@ class _FullCloudReplacePageState extends State<FullCloudReplacePage> {
           _busy = false;
           _committing = false;
           _confirming = false;
+          _writing = false;
+          _verificationProgress = null;
         });
     }
   }
 
   String _failureText(Object error) {
-    if (error is FullCloudReplaceStale) return t.settings.cloudReplaceStale;
+    if (error is FullCloudReplaceStale) {
+      return switch (error.reason) {
+        FullCloudReplaceStaleReason.preview => t.settings.cloudReplaceStale,
+        FullCloudReplaceStaleReason.connection =>
+          t.settings.cloudReplaceConnectionChanged,
+        FullCloudReplaceStaleReason.cloudData =>
+          t.settings.cloudReplaceRemoteChanged,
+      };
+    }
     if (error is FullCloudReplaceFailure) {
       if (error.mayHaveChanged) return t.settings.cloudReplacePartial;
       return _failureText(error.cause);
@@ -131,6 +171,7 @@ class _FullCloudReplacePageState extends State<FullCloudReplacePage> {
   @override
   Widget build(BuildContext context) {
     final plan = _plan;
+    final verification = _writing ? null : _verificationProgress;
     final inset = SettingSection.horizontalInsetOf(context);
     final theme = Theme.of(context);
     final summaryStyle = theme.textTheme.bodyMedium?.copyWith(
@@ -221,7 +262,7 @@ class _FullCloudReplacePageState extends State<FullCloudReplacePage> {
                 child: Text(
                   _error!,
                   key: const ValueKey('cloud-replace.error'),
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  style: TextStyle(color: theme.colorScheme.error),
                 ),
               ),
             if (_busy)
@@ -229,18 +270,30 @@ class _FullCloudReplacePageState extends State<FullCloudReplacePage> {
                 padding: const EdgeInsets.all(20),
                 child: Row(
                   children: [
-                    const SizedBox(
+                    SizedBox(
                       width: 24,
                       height: 24,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        value: verification == null
+                            ? null
+                            : verification.$1 / verification.$2,
+                      ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Semantics(
                         liveRegion: true,
                         child: Text(
-                          _committing
+                          _writing
                               ? t.settings.cloudReplaceWriting
+                              : verification != null
+                              ? t.settings.cloudReplaceCheckingFiles(
+                                  checked: verification.$1,
+                                  total: verification.$2,
+                                )
+                              : _committing
+                              ? t.settings.cloudReplaceVerifying
                               : t.settings.cloudReplaceReading,
                         ),
                       ),

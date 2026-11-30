@@ -6117,6 +6117,7 @@ class _NativeVideoCatalogPageState extends State<NativeVideoCatalogPage>
               : VideoPersonalOverview(
                   account: _personalDisplayAccount,
                   page: _ownIdentityRoot!,
+                  source: widget.source,
                   tabs: _personalTabs,
                   onTab: (target) => unawaited(
                     _load(target, rememberHistory: false, reuseFresh: true),
@@ -8309,30 +8310,36 @@ class _NativeVideoCatalogPageState extends State<NativeVideoCatalogPage>
             ),
           ],
         )
-      : Material(
-          color: Theme.of(context).colorScheme.surface,
-          child: SizedBox(
-            height: 56,
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              scrollDirection: Axis.horizontal,
-              itemCount: _categories.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (_, index) {
-                final category = _categories[index];
-                return Center(
-                  child: ChoiceChip(
-                    color: BreezeControlColors.contentSelectionColor(context),
-                    side: BreezeControlColors.contentSelectionSide(context),
-                    label: Text(category.title),
-                    selected: _categorySelected(category.url, page: page),
-                    showCheckmark: false,
-                    onSelected: (_) => _openCategory(category),
-                  ),
-                );
-              },
-            ),
-          ),
+      : Builder(
+          builder: (context) {
+            final color = BreezeControlColors.contentSelectionColor(context);
+            final side = BreezeControlColors.contentSelectionSide(context);
+            return Material(
+              color: Theme.of(context).colorScheme.surface,
+              child: SizedBox(
+                height: 56,
+                child: ListView.separated(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _categories.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                  itemBuilder: (_, index) {
+                    final category = _categories[index];
+                    return Center(
+                      child: ChoiceChip(
+                        color: color,
+                        side: side,
+                        label: Text(category.title),
+                        selected: _categorySelected(category.url, page: page),
+                        showCheckmark: false,
+                        onSelected: (_) => _openCategory(category),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            );
+          },
         );
 
   Widget? _backPreview() {

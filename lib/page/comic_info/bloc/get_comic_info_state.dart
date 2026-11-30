@@ -1,9 +1,16 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:zephyr/page/comic_info/json/normal/normal_comic_all_info.dart';
+import 'package:zephyr/widgets/comic_simplify_entry/comic_simplify_entry_info.dart';
 
 part 'get_comic_info_state.freezed.dart';
 
 enum GetComicInfoStatus { initial, success, failure }
+
+typedef ComicDetailLocalStatus = ({
+  bool isFavorite,
+  String historySummary,
+  ComicSimplifyEntryInfo? cachedInfo,
+});
 
 @freezed
 abstract class GetComicInfoState with _$GetComicInfoState {
@@ -13,6 +20,7 @@ abstract class GetComicInfoState with _$GetComicInfoState {
     // 用来存储漫画的原本的信息
     dynamic comicInfo,
     String? comicId,
+    ComicDetailLocalStatus? localStatus,
     @Default('') String result,
     @Default(false) bool recovering,
   }) = _GetComicInfoState;

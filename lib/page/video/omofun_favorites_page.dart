@@ -1,3 +1,4 @@
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 import 'package:zephyr/page/source_shell/source_native_controls.dart';
 import 'package:zephyr/page/search/method/keyword_search_scope.dart';
 import 'package:zephyr/page/search/widget/keyword_scope_menu.dart';
@@ -32,6 +33,7 @@ class OmoSiteFavoritesPage extends StatefulWidget {
     required this.client,
     required this.source,
     required this.onOpen,
+    this.onOpenWithCover,
     required this.active,
     this.collectionActive,
     this.importing = false,
@@ -62,6 +64,8 @@ class OmoSiteFavoritesPage extends StatefulWidget {
   final ValueChanged<ApiVideoItem>? onDetailLoaded;
   final VideoLibraryStore? store;
   final Future<void> Function(ApiVideoItem) onOpen;
+  final Future<void> Function(ApiVideoItem, ShelfCoverTransition?)?
+  onOpenWithCover;
   @override
   State<OmoSiteFavoritesPage> createState() => _OmoSiteFavoritesPageState();
 }
@@ -823,6 +827,18 @@ class _OmoSiteFavoritesPageState extends State<OmoSiteFavoritesPage> {
                         ? null
                         : _collectionHeader(visible),
                     emptyState: _emptyState(),
+                    onOpenWithCover: widget.onOpenWithCover == null
+                        ? null
+                        : (item, cover) async {
+                            if (!_writing &&
+                                !widget.importing &&
+                                !_managing &&
+                                _items.any(
+                                  (favorite) => favorite.item.id == item.id,
+                                )) {
+                              await widget.onOpenWithCover!(item, cover);
+                            }
+                          },
                     onOpen: (item) {
                       if (_writing) return;
                       final favorite = _items

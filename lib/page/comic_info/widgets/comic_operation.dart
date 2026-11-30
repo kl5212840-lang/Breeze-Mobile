@@ -163,12 +163,10 @@ class _ComicOperationWidgetState extends State<ComicOperationWidget> {
       : _buildOperations(context);
 
   Widget _buildOperations(BuildContext context) {
+    final preferences = context.watch<GlobalSettingCubit>().state;
     // 开启「优先云端收藏」后，收藏按钮执行云端收藏，原逻辑与菜单项互换
     final cloudFavoritePreferred = preferCloudComicFavorite(
-      preferred: context
-          .watch<GlobalSettingCubit>()
-          .state
-          .cloudFavoritePreferred,
+      preferred: preferences.cloudFavoritePreferred,
       info: normalInfo,
       isCloudCollected: isCloudCollected,
     );
@@ -194,7 +192,7 @@ class _ComicOperationWidgetState extends State<ComicOperationWidget> {
             onTap: _localFavoriteBusy ? null : _toggleLocalFavorite,
           );
     final actions = [
-      if (_canLike)
+      if (_canLike && preferences.showComicDetailLike)
         _OperationItemData(
           icon: isLiked ? Icons.favorite : Icons.favorite_border,
           text: _likeLabel(),
@@ -204,21 +202,27 @@ class _ComicOperationWidgetState extends State<ComicOperationWidget> {
               ? null
               : _toggleCloudLike,
         ),
-      _OperationItemData(
-        icon: Icons.mode_comment_outlined,
-        text:
-            comicMetricIsKnown(
-              normalInfo.extern,
-              'totalComments',
-              normalInfo.totalComments,
-            )
-            ? t.comicInfo.comments(count: normalInfo.totalComments)
-            : t.comicInfo.commentsAction,
-        enabled: normalInfo.allowComments,
-        onTap: _openComments,
-      ),
-      if (widget.showCollectAction) collectItem,
+      if (preferences.showComicDetailComments)
+        _OperationItemData(
+          icon: Icons.mode_comment_outlined,
+          text:
+              comicMetricIsKnown(
+                normalInfo.extern,
+                'totalComments',
+                normalInfo.totalComments,
+              )
+              ? t.comicInfo.comments(count: normalInfo.totalComments)
+              : t.comicInfo.commentsAction,
+          enabled: normalInfo.allowComments,
+          onTap: _openComments,
+        ),
+      if (widget.showCollectAction &&
+          (cloudFavoritePreferred
+              ? preferences.showComicDetailSiteFavorite
+              : preferences.showComicDetailLocalFavorite))
+        collectItem,
     ];
+    if (actions.isEmpty) return const SizedBox.shrink();
 
     return SizedBox(
       width: double.infinity,

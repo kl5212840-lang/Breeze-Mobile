@@ -19,8 +19,21 @@ import 'package:zephyr/src/rust/qjs.dart';
 final _trackedRuntimesByGroup = QjsTaskRuntimeReferences();
 final _networkRoutes = QjsNetworkRouteStore();
 final Set<String> _runtimeInitDone = <String>{};
-final _runtimePreparation = <String, Future<void>>{};
+typedef _RuntimeBundleRevision = ({
+  String version,
+  String script,
+  bool debug,
+  String? debugUrl,
+});
+
+final _runtimePreparation =
+    <
+      String,
+      ({Future<void> work, bool forcedReload, _RuntimeBundleRevision? revision})
+    >{};
 final _runtimeInitialization = <String, Future<void>>{};
+int _runtimeInitSequence = 0;
+const _runtimeInitTimeout = Duration(seconds: 20);
 final _sessionRuntimes = <String, Set<String>>{};
 final _sessionCalls = <String, int>{};
 final _sessionRetirementPending = <String>{};
@@ -121,10 +134,14 @@ Future<T> runWithPluginSessionRuntimeCall<T>(
 void invalidateQjsRuntimeForPluginReplacement(String pluginId) {
   final source = normalizePluginId(pluginId);
   pluginSessionWriteFence.advance(source);
+  _sessionRuntimes.putIfAbsent(source, () => {}).add(source);
   _sessionRetirementPending.add(source);
   // Preparing the new VM (or explicit drop) retires old runtimes. Starting
   // disposal here would race the same lifecycle's initialize:false drop.
 }
+
+Future<void> retireInvalidatedQjsRuntimes(String pluginId) =>
+    _retireSessionRuntimes(normalizePluginId(pluginId));
 
 Future<T> runPluginSessionChange<T>(
   String source,
@@ -223,11 +240,30 @@ Future<String> ensureQjsRuntimeReady({
     snapshot?.runtimeName ?? runtimeName ?? source,
   );
   _sessionRuntimes.putIfAbsent(source, () => {}).add(actual);
+  final installed = PluginRegistryService.I.getByUuid(source);
+  final _RuntimeBundleRevision? revision = installed == null
+      ? null
+      : (
+          version: installed.version,
+          script: installed.originScript,
+          debug: installed.debug,
+          debugUrl: installed.debugUrl,
+        );
   final existing = _runtimePreparation[actual];
   if (existing != null) {
-    await existing;
-    _requireSessionOwner(source, owner);
-    if (forceReload) {
+    if (existing.revision == revision) {
+      await existing.work;
+      _requireSessionOwner(source, owner);
+    } else {
+      // A different revision must prepare itself even when its predecessor
+      // was interrupted. An identical waiter receives the original failure.
+      try {
+        await existing.work;
+      } catch (_) {}
+      _requireSessionOwner(source, owner);
+    }
+    if (existing.revision != revision ||
+        (forceReload && !existing.forcedReload)) {
       return ensureQjsRuntimeReady(
         pluginId: source,
         runtimeName: runtimeName,
@@ -274,12 +310,16 @@ Future<String> ensureQjsRuntimeReady({
       _runtimeInitDone.remove(actual);
     }
   }();
-  _runtimePreparation[actual] = operation;
+  _runtimePreparation[actual] = (
+    work: operation,
+    forcedReload: forceReload,
+    revision: revision,
+  );
   try {
     await operation;
     _requireSessionOwner(source, owner);
   } finally {
-    if (identical(_runtimePreparation[actual], operation)) {
+    if (identical(_runtimePreparation[actual]?.work, operation)) {
       _runtimePreparation.remove(actual);
       unawaited(_retireSessionRuntimes(source));
     }
@@ -306,7 +346,7 @@ Future<void> dropQjsRuntimesForPlugin(String pluginId) async {
     final preparing = _runtimePreparation[runtime];
     if (preparing != null) {
       try {
-        await preparing;
+        await preparing.work;
       } catch (_) {}
     }
     if (await isQjsRuntimeInitialized(name: runtime)) {
@@ -334,18 +374,33 @@ Future<void> _initializeRuntime(String runtimeName) async {
   if (_runtimeInitDone.contains(runtimeName)) {
     return;
   }
+  final group = 'plugin-init-${++_runtimeInitSequence}';
   _retainSessionRuntime(runtimeName);
   try {
     await qjsTaskCall(
       runtimeName: runtimeName,
-      taskGroupKey: '',
+      taskGroupKey: group,
       isOnce: false,
       fnPath: 'init',
       argsJson: '{}',
-    );
+    ).timeout(_runtimeInitTimeout);
+    _requireCurrentSessionRuntime(runtimeName);
     _runtimeInitDone.add(runtimeName);
+  } on TimeoutException {
+    // The init belongs to this runtime, so cancelling a single page read
+    // must not cancel it for other callers. Retire only this timed-out init.
+    try {
+      await qjsCancelTasksByGroup(
+        runtimeName: runtimeName,
+        taskGroupKey: group,
+      ).timeout(const Duration(seconds: 1));
+    } catch (e, st) {
+      logger.w('插件 init 超时取消失败: $runtimeName', error: e, stackTrace: st);
+    }
+    rethrow;
   } catch (e) {
     if (e.toString().contains('target is not function: init')) {
+      _requireCurrentSessionRuntime(runtimeName);
       _runtimeInitDone.add(runtimeName);
       return;
     }
@@ -444,12 +499,17 @@ Future<T> _runQjsTask<T>({
     'qjs_runtime',
     'prepare; proxy=${network?.proxy.isNotEmpty == true}',
   );
-  final resolvedRuntimeName = await ensureQjsRuntimeReady(
+  final preparation = ensureQjsRuntimeReady(
     pluginId: resolvedPluginId,
     runtimeName: runtimeName,
     network: network,
     sessionGeneration: sessionOwner,
   );
+  // Preparation is shared by the source. Retiring a page request releases
+  // its wait without cancelling init for another request using that source.
+  final resolvedRuntimeName = await (group != null && group.isNotEmpty
+      ? raceWithDownloadCancel(group, preparation)
+      : preparation);
   _requireSessionOwner(resolvedPluginId, sessionOwner);
   resolutionOwner?.check();
   requireCurrentGroup();

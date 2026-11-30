@@ -212,21 +212,32 @@ Map<String, dynamic> deleteAllPluginConfigFields(
 }
 
 const copyPluginConfigSource = 'b28da416-f2d4-4208-a85e-8b4c7c648e48';
+const jmPluginConfigSource = '6886291b-f524-441c-844b-c2efae9899a9';
 const _copyAutoRouteField = 'network.autoRoute.v1';
 const _copyDeviceRouteFields = {_copyAutoRouteField, 'network.speed.v1'};
 final _copyPluginConfigNames = pluginConfigNamesForSource(
   copyPluginConfigSource,
 );
+final _jmPluginConfigNames = pluginConfigNamesForSource(jmPluginConfigSource);
+
+Set<String> _deviceRouteFields(String name) {
+  if (_copyPluginConfigNames.contains(name)) return _copyDeviceRouteFields;
+  if (_jmPluginConfigNames.contains(name)) {
+    return const {'network.speed.v1', 'network.endpoints.v1'};
+  }
+  return const {};
+}
 
 /// Mode and request identifier are preferences; probe results belong to the
 /// device and network that produced them, including their per-field clocks.
-String stripCopyDeviceRouteSettings(String name, String encoded) {
-  if (!_copyPluginConfigNames.contains(name.trim())) return encoded;
+String stripDeviceRouteSettings(String name, String encoded) {
+  final fields = _deviceRouteFields(name.trim());
+  if (fields.isEmpty) return encoded;
   final data = _object(encoded);
   if (data == null) return encoded;
   final metadata = _metadata(data);
   var changed = false;
-  for (final key in _copyDeviceRouteFields) {
+  for (final key in fields) {
     if (data.containsKey(key) || metadata.containsKey(key)) changed = true;
     data.remove(key);
     metadata.remove(key);
@@ -242,25 +253,28 @@ String stripCopyDeviceRouteSettings(String name, String encoded) {
 
 /// Apply portable preferences without replacing this device's measurements.
 /// Entering Auto through restore uses this device's own prior manual fallback.
-String preserveCopyDeviceRouteSettings(
+String preserveDeviceRouteSettings(
   String name,
   String? previous,
   String incoming,
 ) {
-  if (!_copyPluginConfigNames.contains(name.trim())) return incoming;
-  final portable = stripCopyDeviceRouteSettings(name, incoming);
+  name = name.trim();
+  final fields = _deviceRouteFields(name);
+  if (fields.isEmpty) return incoming;
+  final portable = stripDeviceRouteSettings(name, incoming);
   final old = previous == null ? null : _object(previous);
   final next = _object(portable);
   if (old == null || next == null) return portable;
   final oldMetadata = _metadata(old), metadata = _metadata(next);
-  for (final key in _copyDeviceRouteFields) {
+  for (final key in fields) {
     if (old.containsKey(key)) next[key] = old[key];
     if (oldMetadata.containsKey(key)) metadata[key] = oldMetadata[key];
   }
   if (metadata.isNotEmpty) next[pluginConfigSyncFields] = metadata;
   final oldMode = old['api.domain'];
   final nextMode = next['api.domain'];
-  if ((nextMode == 'auto' || nextMode == 'auto-speed') &&
+  if (_copyPluginConfigNames.contains(name) &&
+      (nextMode == 'auto' || nextMode == 'auto-speed') &&
       oldMode is String &&
       oldMode.isNotEmpty &&
       oldMode != 'auto' &&
@@ -275,7 +289,7 @@ String preserveCopyDeviceRouteSettings(
 /// Purge provenance is device-only, not a deletion queue or a cloud instruction.
 /// Export only the ordinary field revision/tombstone representation.
 String pluginConfigForSync(String encoded, {String name = ''}) {
-  encoded = stripCopyDeviceRouteSettings(name, encoded);
+  encoded = stripDeviceRouteSettings(name, encoded);
   final data = _object(encoded);
   if (data == null) return encoded;
   validatePluginAccountProfilesConfiguration(data);

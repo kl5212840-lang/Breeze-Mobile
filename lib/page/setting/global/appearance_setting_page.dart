@@ -16,6 +16,7 @@ import 'package:zephyr/config/router/router.gr.dart';
 import 'package:zephyr/i18n/i18n_helper.dart';
 import 'package:zephyr/i18n/strings.g.dart';
 import 'package:zephyr/i18n/system_locale_service.dart';
+import 'package:zephyr/main.dart' show AppScrollBehavior;
 import 'package:zephyr/page/font_setting/view/font_setting_page.dart';
 import 'package:zephyr/page/setting/common/setting_ui.dart';
 import 'package:zephyr/widgets/interface_symbol.dart';
@@ -30,6 +31,8 @@ import 'package:zephyr/widgets/system_accent_availability.dart';
 import 'package:zephyr/widgets/breeze_switch.dart';
 import 'package:zephyr/widgets/short_alert.dart';
 import 'package:zephyr/widgets/app_interface_style.dart';
+import 'package:zephyr/widgets/android_glass_plate.dart';
+import 'package:zephyr/widgets/breeze_theme_colors.dart';
 
 @RoutePage()
 class AppearanceSettingPage extends StatelessWidget {
@@ -41,8 +44,10 @@ class AppearanceSettingPage extends StatelessWidget {
     final state = cubit.state;
     final systemAccentAvailable = SystemAccentAvailability.of(context);
     final android = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
-    final iOS = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
     final chinese = Localizations.localeOf(context).languageCode == 'zh';
+    final showScrollbars =
+        state.showScrollbars ??
+        AppScrollBehavior.defaultVisibility(defaultTargetPlatform);
 
     return SettingPageShell(
       grouped: true,
@@ -51,51 +56,46 @@ class AppearanceSettingPage extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: 24),
         children: [
           SettingSection(
-            title: android ? (chinese ? '界面' : 'Interface') : '',
+            title: t.settings.languageAndText,
+            details: {
+              t.settings.chineseConvert: t.settings.chineseConvertSubtitle,
+            },
             children: [
               _languageTile(state, cubit),
+              _chineseConvertMode(state, cubit),
+              _fontSettings(context),
+            ],
+          ),
+          SettingSection(
+            title: android ? (chinese ? '界面' : 'Interface') : '',
+            children: [
               _systemTheme(state, cubit),
               const InterfaceStyleSetting(),
               const AppIconSetting(),
               _switchStyle(context, state.switchStyle),
-              if (!android) _fontSettings(context),
             ],
           ),
-          if (android || iOS)
+          if (AppInterfaceStyleScope.usesAndroidSystem(context) &&
+              !state.eInkSetting.enabled &&
+              !MediaQuery.highContrastOf(context))
             SettingSection(
-              title: t.settings.bottomNavigation,
+              title: t.settings.glassAppearance,
+              footer: AndroidGlassPlate.supportsBackdropRefraction
+                  ? null
+                  : t.settings.glassCompatibilityPreview,
               children: [
-                SettingChoiceTile<bool>(
-                  key: const ValueKey('settings.navigation-visibility'),
-                  leading: const InterfaceSymbol(
-                    symbol: 'rectangle.bottomthird.inset.filled',
-                    fallback: Icons.view_agenda_outlined,
+                _GlassTuningSetting(
+                  transparency: state.navigationTransparency,
+                  refractionStrength: state.glassRefractionStrength,
+                  onTintChanged: (value) => cubit.updateState(
+                    (current) =>
+                        current.copyWith(navigationTransparency: value),
                   ),
-                  title: t.settings.navigationVisibility,
-                  value: state.navigationHidesOnScroll,
-                  items: {
-                    false: t.settings.navigationFixed,
-                    true: t.settings.navigationHideOnScroll,
-                  },
-                  onChanged: (value) {
-                    cubit.updateState(
-                      (current) =>
-                          current.copyWith(navigationHidesOnScroll: value),
-                    );
-                  },
+                  onRefractionChanged: (value) => cubit.updateState(
+                    (current) =>
+                        current.copyWith(glassRefractionStrength: value),
+                  ),
                 ),
-                if (AppInterfaceStyleScope.usesAndroidSystem(context) &&
-                    !state.eInkSetting.enabled &&
-                    !MediaQuery.highContrastOf(context))
-                  _NavigationTransparencySetting(
-                    value: state.navigationTransparency,
-                    onChanged: (value) {
-                      cubit.updateState(
-                        (current) =>
-                            current.copyWith(navigationTransparency: value),
-                      );
-                    },
-                  ),
               ],
             ),
           SettingSection(
@@ -110,13 +110,71 @@ class AppearanceSettingPage extends StatelessWidget {
               _isAMOLED(state, cubit),
             ],
           ),
-          CollectionCoverAppearanceSettings(
-            fontSettings: android ? _fontSettings(context) : null,
+          SettingSection(
+            title: t.settings.scrollbars,
+            hasLeading: false,
+            children: [
+              _appearanceSwitch(
+                context,
+                title: t.settings.showScrollbars,
+                value: showScrollbars,
+                onChanged: (value) => cubit.updateState(
+                  (current) => current.copyWith(showScrollbars: value),
+                ),
+              ),
+              if (showScrollbars)
+                _appearanceSwitch(
+                  context,
+                  title: t.settings.alwaysShowScrollbars,
+                  value: state.alwaysShowScrollbars,
+                  onChanged: (value) => cubit.updateState(
+                    (current) => current.copyWith(alwaysShowScrollbars: value),
+                  ),
+                ),
+            ],
           ),
+          const CollectionCoverAppearanceSettings(),
         ],
       ),
     );
   }
+
+  Widget _appearanceSwitch(
+    BuildContext context, {
+    required String title,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) => BreezeSwitchListTile(
+    SwitchListTile.adaptive(
+      title: Text(title),
+      value: value,
+      thumbIcon: settingSwitchThumbIcon(context),
+      onChanged: onChanged,
+    ),
+  );
+
+  Widget _chineseConvertMode(
+    GlobalSettingState state,
+    GlobalSettingCubit cubit,
+  ) => SettingChoiceTile<ChineseConvertMode>(
+    leading: const InterfaceSymbol(
+      symbol: 'character.bubble',
+      fallback: Icons.translate_outlined,
+    ),
+    title: t.settings.chineseConvert,
+    value: state.chineseConvertMode,
+    items: {
+      ChineseConvertMode.off: t.settings.chineseConvertOff,
+      ChineseConvertMode.simplified: t.settings.chineseConvertSimplified,
+      ChineseConvertMode.traditional: t.settings.chineseConvertTraditional,
+    },
+    onChanged: (value) {
+      if (value == state.chineseConvertMode) return;
+      cubit.updateState(
+        (current) => current.copyWith(chineseConvertMode: value),
+      );
+    },
+  );
 
   Widget _languageTile(GlobalSettingState state, GlobalSettingCubit cubit) {
     final labels = {
@@ -322,56 +380,210 @@ class AppearanceSettingPage extends StatelessWidget {
   }
 }
 
-class _NavigationTransparencySetting extends StatefulWidget {
-  const _NavigationTransparencySetting({
-    required this.value,
-    required this.onChanged,
+class _GlassTuningSetting extends StatefulWidget {
+  const _GlassTuningSetting({
+    required this.transparency,
+    required this.refractionStrength,
+    required this.onTintChanged,
+    required this.onRefractionChanged,
   });
 
-  final int value;
-  final ValueChanged<int> onChanged;
+  final int transparency, refractionStrength;
+  final ValueChanged<int> onTintChanged, onRefractionChanged;
 
   @override
-  State<_NavigationTransparencySetting> createState() =>
-      _NavigationTransparencySettingState();
+  State<_GlassTuningSetting> createState() => _GlassTuningSettingState();
 }
 
-class _NavigationTransparencySettingState
-    extends State<_NavigationTransparencySetting> {
-  int? _draft;
+class _GlassTuningSettingState extends State<_GlassTuningSetting> {
+  int? _draftTint, _draftStrength;
 
   @override
   Widget build(BuildContext context) {
-    final value = _draft ?? normalizeNavigationTransparency(widget.value);
-    final title = t.settings.navigationTransparency;
+    final transparency =
+        _draftTint ?? normalizeNavigationTransparency(widget.transparency);
+    final strength =
+        _draftStrength ??
+        normalizeGlassRefractionStrength(widget.refractionStrength);
+    final tintTitle = t.settings.navigationTransparency;
+    final strengthTitle = t.settings.glassRefractionStrength;
+    final refracts = AndroidGlassPlate.supportsBackdropRefraction;
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 4),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(child: Text(title)),
-              Text('$value%'),
-            ],
+          Text(tintTitle),
+          const SizedBox(height: 10),
+          _NavigationGlassPreview(
+            transparency: transparency,
+            refractionStrength: strength,
           ),
-          Semantics(
-            label: title,
-            child: Slider(
-              key: const ValueKey('settings.navigation-transparency'),
-              value: value.toDouble(),
-              min: minNavigationTransparency.toDouble(),
-              max: maxNavigationTransparency.toDouble(),
-              divisions: maxNavigationTransparency - minNavigationTransparency,
-              semanticFormatterCallback: (value) => '${value.round()}%',
-              onChanged: (value) => setState(() => _draft = value.round()),
-              onChangeEnd: (value) {
-                final selected = value.round();
-                if (selected != widget.value) widget.onChanged(selected);
-                setState(() => _draft = null);
-              },
+          _GlassTuningSlider(
+            sliderKey: const ValueKey('settings.navigation-transparency'),
+            title: tintTitle,
+            value: navigationGlassTintPercent(transparency),
+            divisions: maxNavigationTransparency - minNavigationTransparency,
+            lowLabel: t.settings.navigationTintClear,
+            highLabel: t.settings.navigationTintTinted,
+            onChanged: (value) => setState(
+              () => _draftTint = navigationTransparencyForGlassTint(value),
             ),
+            onChangeEnd: (value) {
+              final selected = navigationTransparencyForGlassTint(value);
+              if (selected != widget.transparency)
+                widget.onTintChanged(selected);
+              setState(() => _draftTint = null);
+            },
+          ),
+          const SizedBox(height: 16),
+          Text(strengthTitle),
+          _GlassTuningSlider(
+            sliderKey: const ValueKey('settings.glass-refraction-strength'),
+            title: strengthTitle,
+            value: strength,
+            divisions: 20,
+            lowLabel: t.settings.glassRefractionNone,
+            highLabel: t.settings.glassRefractionStrong,
+            onChanged: refracts
+                ? (value) => setState(() => _draftStrength = value.round())
+                : null,
+            onChangeEnd: (value) {
+              final selected = value.round();
+              if (selected != widget.refractionStrength) {
+                widget.onRefractionChanged(selected);
+              }
+              setState(() => _draftStrength = null);
+            },
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _GlassTuningSlider extends StatelessWidget {
+  const _GlassTuningSlider({
+    required this.sliderKey,
+    required this.title,
+    required this.value,
+    required this.divisions,
+    required this.lowLabel,
+    required this.highLabel,
+    required this.onChanged,
+    required this.onChangeEnd,
+  });
+
+  final Key sliderKey;
+  final String title, lowLabel, highLabel;
+  final int value, divisions;
+  final ValueChanged<double>? onChanged;
+  final ValueChanged<double> onChangeEnd;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      Semantics(
+        label: title,
+        child: Slider(
+          key: sliderKey,
+          value: value.toDouble(),
+          max: 100,
+          divisions: divisions,
+          semanticFormatterCallback: (value) => '${value.round()}%',
+          onChanged: onChanged,
+          onChangeEnd: onChangeEnd,
+        ),
+      ),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [Text(lowLabel), Text(highLabel)],
+      ),
+    ],
+  );
+}
+
+class _NavigationGlassPreview extends StatelessWidget {
+  const _NavigationGlassPreview({
+    required this.transparency,
+    required this.refractionStrength,
+  });
+
+  final int transparency, refractionStrength;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    const role = AndroidGlassRole.navigation;
+    // The photographed overhang sits under the three preview glyphs.
+    final tintedOverhang = Color.alphaBlend(
+      AndroidGlassPlate.tint(colors, role).withValues(
+        alpha: AndroidGlassPlate.tintOpacity(
+          role,
+          transparency,
+          brightness: colors.brightness,
+        ),
+      ),
+      const Color(0xff27323b),
+    );
+    final glyphColor = BreezeThemeColors.readableOn(
+      colors.onSurface,
+      Color.lerp(
+        tintedOverhang,
+        Colors.white,
+        AndroidGlassPlate.navigationBodyLift(transparency, colors.brightness),
+      )!,
+    );
+    return ExcludeSemantics(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: SizedBox(
+          height: 162,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ColoredBox(color: colors.surfaceContainerLowest),
+              Positioned.fill(
+                bottom: 28,
+                child: Image.asset(
+                  // Architecture photo by Declan Sun (Unsplash License).
+                  // https://unsplash.com/photos/uKdgMxptFDY
+                  'asset/image/glass-tint-preview.webp',
+                  fit: BoxFit.cover,
+                  alignment: const Alignment(0, .42),
+                ),
+              ),
+              Positioned(
+                left: 12,
+                right: 12,
+                bottom: 8,
+                height: 58,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    AndroidGlassPlate(
+                      role: AndroidGlassRole.navigation,
+                      corners: const BorderRadius.all(Radius.circular(29)),
+                      transparency: transparency,
+                      refractionStrength: refractionStrength,
+                    ),
+                    IconTheme(
+                      data: IconThemeData(color: glyphColor, size: 23),
+                      child: const Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                        children: [
+                          Icon(Icons.explore_outlined),
+                          Icon(Icons.bookmark_border),
+                          Icon(Icons.more_horiz),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -383,11 +595,9 @@ class CollectionCoverAppearanceSettings extends StatefulWidget {
     super.key,
     this.imageStore,
     this.privacyController,
-    this.fontSettings,
   });
   final LocalAppearanceImages? imageStore;
   final CollectionCoverPrivacyController? privacyController;
-  final Widget? fontSettings;
   @override
   State<CollectionCoverAppearanceSettings> createState() =>
       _CollectionCoverAppearanceSettingsState();
@@ -726,18 +936,13 @@ class _CollectionCoverAppearanceSettingsState
           mainAxisSize: MainAxisSize.min,
           children: [
             SettingSection(
-              title: widget.fontSettings != null
-                  ? t.settings.appearanceOptions
-                  : Localizations.localeOf(context).languageCode == 'zh'
+              title: Localizations.localeOf(context).languageCode == 'zh'
                   ? '封面显示'
                   : 'Cover display',
               footer: Localizations.localeOf(context).languageCode == 'zh'
                   ? '原封面完整显示用柔化背景补齐；自定义保护图始终填满。'
                   : 'Entire original covers use a softened image background; custom privacy artwork always fills the frame.',
-              children: [
-                ?widget.fontSettings,
-                const CollectionCoverFitSetting(),
-              ],
+              children: const [CollectionCoverFitSetting()],
             ),
             SettingSection(
               title: t.coverPrivacy.title,

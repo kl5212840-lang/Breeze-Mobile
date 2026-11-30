@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:zephyr/widgets/android_glass_plate.dart';
 import 'package:zephyr/widgets/breeze_theme_colors.dart';
 
 abstract final class BreezeOverlayTheme {
@@ -13,6 +14,19 @@ abstract final class BreezeOverlayTheme {
       colors.surfaceContainerHigh.withValues(alpha: 1);
   static Color taskSurface(ColorScheme colors) =>
       colors.surfaceContainer.withValues(alpha: 1);
+
+  static Color alertSurfaceOf(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final surface = alertSurface(colors);
+    if (!AndroidGlassPlate.enabledOf(context)) return surface;
+    return surface.withValues(
+      alpha: AndroidGlassPlate.tintOpacity(
+        AndroidGlassRole.panel,
+        AndroidGlassPlate.transparencyOf(context),
+        brightness: colors.brightness,
+      ),
+    );
+  }
 
   /// Flutter fallbacks inherit these roles. Platform menus and custom task
   /// surfaces still choose their own materials and keep their route behavior.

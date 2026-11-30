@@ -1,4 +1,5 @@
 #!/usr/bin/env dart
+
 // ignore_for_file: constant_identifier_names, avoid_print
 
 import 'dart:async';
@@ -28,13 +29,14 @@ Future<int> _runCommand(
   String executable,
   List<String> arguments, {
   String? workingDirectory,
+  bool runInShell = true,
 }) async {
   _printColor('> $executable ${arguments.join(' ')}', _magenta);
   final process = await Process.start(
     executable,
     arguments,
     workingDirectory: workingDirectory,
-    runInShell: true,
+    runInShell: runInShell,
   );
   _currentProcess = process;
 
@@ -172,7 +174,92 @@ Future<void> _create7zArchive(
 //  主流程
 // ════════════════════════════════════════════════════════════════
 
+String _findInnoCompiler() {
+  final env = Platform.environment;
+  final candidates = <String>[
+    if (env['ISCC'] case final path? when path.isNotEmpty) path,
+    if (env['INNO_SETUP_HOME'] case final home? when home.isNotEmpty)
+      '$home\\ISCC.exe',
+    for (final root in [
+      env['ProgramFiles'],
+      env['ProgramFiles(x86)'],
+      env['LOCALAPPDATA'],
+    ])
+      if (root != null)
+        for (final version in [7, 6]) ...[
+          '$root\\Inno Setup $version\\ISCC.exe',
+          '$root\\Programs\\Inno Setup $version\\ISCC.exe',
+        ],
+  ];
+  for (final path in candidates) {
+    if (File(path).existsSync()) return path;
+  }
+  final lookup = Process.runSync('where.exe', ['ISCC.exe']);
+  for (final line in lookup.stdout.toString().split(RegExp(r'\r?\n'))) {
+    final path = line.trim();
+    if (path.isNotEmpty && File(path).existsSync()) return path;
+  }
+  throw StateError(
+    'Install Inno Setup 6.3+ or specify ISCC / INNO_SETUP_HOME.',
+  );
+}
+
+Future<void> _buildInnoInstaller(String projectRoot, String releaseDir) async {
+  final sep = Platform.pathSeparator;
+  final payload = File('$releaseDir${sep}zephyr.exe');
+  if (!await payload.exists()) {
+    throw StateError('Missing Windows payload: ${payload.path}');
+  }
+
+  final pubspec = await File('$projectRoot${sep}pubspec.yaml').readAsString();
+  final version = RegExp(
+    r'^version:\s*(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)',
+    multiLine: true,
+  ).firstMatch(pubspec)?.group(1);
+  if (version == null) {
+    throw const FormatException('Missing Windows app version');
+  }
+  final numericVersion = version.split('-').first;
+  final output = '$projectRoot${sep}build${sep}windows${sep}installer';
+  await Directory(output).create(recursive: true);
+  final script = '$projectRoot${sep}windows-installer${sep}breeze.iss';
+  final result = await _runCommand(
+    _findInnoCompiler(),
+    [
+      '-dAppVersion=$version',
+      '-dVersionQuad=$numericVersion.0',
+      '-dStageDir=$releaseDir',
+      '-dOutputDir=$output',
+      script,
+    ],
+    workingDirectory: projectRoot,
+    runInShell: false,
+  );
+  if (result != 0 ||
+      !await File('$output${sep}windows-installer.exe').exists()) {
+    throw StateError(
+      'Inno Setup failed to produce the installer (exit $result).',
+    );
+  }
+  _printColor(
+    'Inno Setup installer: $output${sep}windows-installer.exe',
+    _green,
+  );
+}
+
 Future<void> main(List<String> args) async {
+  if (args.contains('--help')) {
+    print(
+      'Usage: dart script/build/build_windows.dart '
+      '[--prepare-only | --package-only] [--inno]',
+    );
+    return;
+  }
+  if (!Platform.isWindows) {
+    stderr.writeln('Windows runner and installer builds require Windows.');
+    exit(1);
+  }
+  final useInno = args.contains('--inno');
   int exitCode = 0;
   bool isCleaningUp = false;
   final buildStage = _parseBuildStage(args);
@@ -220,12 +307,6 @@ Future<void> main(List<String> args) async {
     _printColor('Flutter 命令: $flutterExecutable', _green);
     _printColor('项目根目录: $projectRoot\n', _green);
 
-    // ═══ 第 0 步：确保 7zr.exe 可用 ═══
-    _printColor('--- (0/4) 检查 7zr.exe 环境 ---', _cyan);
-    final String sevenZipExe = await _ensure7zExe(binDir);
-    _printColor('7zr.exe 就绪 (7-Zip v$_sevenZipVersion)', _green);
-    print('');
-
     final releaseDir = Directory(releaseDirPath);
     if (shouldBuildFlutter) {
       final String sentryDsn = Platform.environment['SENTRY_DSN'] ?? '';
@@ -258,7 +339,10 @@ Future<void> main(List<String> args) async {
       throw Exception('构建产物不存在: $releaseDirPath');
     }
 
-    if (shouldPackageInstaller) {
+    if (shouldPackageInstaller && useInno) {
+      await _buildInnoInstaller(projectRoot, releaseDirPath);
+    } else if (shouldPackageInstaller) {
+      final sevenZipExe = await _ensure7zExe(binDir);
       // ═══ 第 2 步：7z 压缩 ═══
       _printColor('--- (2/4) 使用 7zr.exe (LZMA2 极限) 压缩 ---', _cyan);
 

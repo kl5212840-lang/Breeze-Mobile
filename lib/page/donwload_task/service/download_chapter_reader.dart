@@ -84,6 +84,24 @@ DownloadedReaderPosition? resolveDownloadedReaderPosition(
 /// The download-page owner retains the cubit across reader route replacements;
 /// normal reader history writes and the caller's navigation stack are reused.
 abstract final class DownloadChapterReader {
+  static Future<ComicReadRoute?> findRouteAsync({
+    required String source,
+    required String comicId,
+    required String chapterKey,
+    required StringSelectCubit stringSelectCubit,
+  }) async {
+    try {
+      final launch = await readDownloadedChapterLaunch(
+        buildDownloadTaskKey(source, comicId),
+        chapterKey,
+      );
+      if (launch == null) return null;
+      return _routeForLaunch(launch, stringSelectCubit);
+    } catch (_) {
+      return null;
+    }
+  }
+
   static ComicReadRoute? findRoute({
     required String source,
     required String comicId,
@@ -123,25 +141,43 @@ abstract final class DownloadChapterReader {
     try {
       final chapter = findLocalDownloadChapterByKey(record, chapterKey);
       if (chapter == null || chapter.images.isEmpty) return null;
-      return ComicReadRoute(
-        comicInfo: record,
-        comicId: record.comicId,
-        from: record.source,
-        type: ComicEntryType.download,
-        order: chapter.order,
-        chapterId: chapter.id,
-        requestId: chapter.effectiveRequestId,
-        storageChapterId: chapter.effectiveStorageId,
-        logicalKey: chapter.id,
-        chapterExtern: ChapterExtern.from(chapter.extern),
-        epsNumber: resolveDownloadChapters(
+      return _routeForLaunch((
+        record: record,
+        chapter: chapter,
+        chapterCount: resolveDownloadChapters(
           record,
         ).where((chapter) => chapter.images.isNotEmpty).length,
-        stringSelectCubit: stringSelectCubit,
-      );
+      ), stringSelectCubit);
     } catch (_) {
       // Damaged or stale local metadata never turns into an online launch.
       return null;
     }
+  }
+
+  static ComicReadRoute? _routeForLaunch(
+    DownloadedChapterLaunch launch,
+    StringSelectCubit stringSelectCubit,
+  ) {
+    final (record: record, chapter: chapter, chapterCount: chapterCount) =
+        launch;
+    if (record.source.trim().isEmpty ||
+        record.comicId.trim().isEmpty ||
+        stringSelectCubit.isClosed) {
+      return null;
+    }
+    return ComicReadRoute(
+      comicInfo: record,
+      comicId: record.comicId,
+      from: record.source,
+      type: ComicEntryType.download,
+      order: chapter.order,
+      chapterId: chapter.id,
+      requestId: chapter.effectiveRequestId,
+      storageChapterId: chapter.effectiveStorageId,
+      logicalKey: chapter.id,
+      chapterExtern: ChapterExtern.from(chapter.extern),
+      epsNumber: chapterCount,
+      stringSelectCubit: stringSelectCubit,
+    );
   }
 }

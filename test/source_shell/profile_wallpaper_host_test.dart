@@ -6,6 +6,7 @@ import 'package:zephyr/page/source_shell/view/source_profile_records_view.dart';
 import 'package:zephyr/page/source_shell/view/source_profile_video_records.dart';
 import 'package:zephyr/page/video/api_video_models.dart';
 import 'package:zephyr/page/video/native_video_controls.dart';
+import 'package:zephyr/page/account/plugin_account_avatar_frame.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -61,6 +62,7 @@ class _WallpaperApi extends RustLibApi {
                 'avatar': {'id': 'wallpaper-fixture-account'},
                 'extern': {
                   'name': 'Wallpaper Account',
+                  'userId': 'wallpaper-fixture-account',
                   'level': 3,
                   'slogan': 'Readable foreground',
                 },
@@ -119,8 +121,14 @@ void main() {
   for (final style in ['system', 'breeze']) {
     for (final brightness in Brightness.values) {
       _iosHostTest(
-        'Bika wallpaper keeps hero geometry and clear foreground: $style $brightness',
+        'Bika wallpaper stays above the account details: $style $brightness',
         (tester) async {
+          tester.view.devicePixelRatio = 1;
+          tester.view.physicalSize = brightness == Brightness.dark
+              ? const Size(320, 680)
+              : const Size(680, 390);
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
           final directory = Directory.systemTemp.createTempSync(
             'profile_wallpaper_host_',
           );
@@ -142,6 +150,14 @@ void main() {
               style: preference,
               child: MaterialApp(
                 theme: ThemeData(brightness: brightness),
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(context).copyWith(
+                    textScaler: TextScaler.linear(
+                      brightness == Brightness.dark ? 1.8 : 1,
+                    ),
+                  ),
+                  child: child!,
+                ),
                 home: Scaffold(
                   body: SourceProfileContent(
                     source: _bika,
@@ -159,6 +175,10 @@ void main() {
           final name = find.text('Wallpaper Account');
           expect(name, findsOneWidget);
           final before = tester.getRect(name);
+          final wallpaperAction = find.byKey(
+            const ValueKey('profile-wallpaper-action'),
+          );
+          final preview = tester.getRect(wallpaperAction);
           images.paths.value = {'profile:$_bika': file.path};
           await tester.pumpAndSettle();
           expect(tester.getRect(name), before);
@@ -167,25 +187,81 @@ void main() {
           );
           expect(image, findsOneWidget);
           expect(tester.widget<Image>(image).fit, BoxFit.cover);
+          final banner = tester.getRect(image);
+          expect(banner, preview);
+          expect(banner.left, 24);
+          expect(
+            banner.height,
+            closeTo(
+              brightness == Brightness.dark ? (320 - 48) / 2.2 : 128,
+              .01,
+            ),
+          );
+          expect(
+            tester.getTopLeft(name).dy,
+            greaterThanOrEqualTo(banner.bottom),
+          );
+          final portrait = tester.getRect(
+            find.byKey(const ValueKey('profile-own-avatar')),
+          );
+          expect(portrait.width, closeTo(78 / .88, .001));
+          expect(portrait.height, closeTo(portrait.width, .001));
+          expect(portrait.center.dy, closeTo(banner.bottom, .001));
+          final bio = find.byKey(const ValueKey('profile-slogan'));
+          expect(bio, findsOneWidget);
+          expect(
+            tester.getTopLeft(bio).dy,
+            greaterThanOrEqualTo(tester.getBottomLeft(image).dy),
+          );
+          expect(
+            tester.widget<Text>(bio).style?.color,
+            Theme.of(tester.element(bio)).colorScheme.onSurface,
+          );
           expect(
             find.ancestor(of: name, matching: find.byType(ImageFiltered)),
             findsNothing,
           );
           expect(
-            find.ancestor(of: image, matching: find.byType(ClipRect)),
+            find.ancestor(of: image, matching: find.byType(ClipRRect)),
             findsWidgets,
           );
-          expect(tester.widget<Text>(name).style?.color, Colors.white);
           expect(
-            find.byWidgetPredicate(
-              (widget) =>
-                  widget is ColoredBox &&
-                  widget.color == const Color(0x99000000),
-            ),
-            findsOneWidget,
+            tester.getTopLeft(wallpaperAction).dy,
+            greaterThanOrEqualTo(banner.bottom),
           );
-          await tester.tap(find.text(t.coverPrivacy.wallpaper));
+          final portraitFrame = find.descendant(
+            of: find.byKey(const ValueKey('profile-own-avatar')),
+            matching: find.byType(PluginAccountAvatarFrame),
+          );
+          final portraitPhoto = find.descendant(
+            of: portraitFrame,
+            matching: find.byKey(const ValueKey('account-avatar.photo')),
+          );
+          expect(tester.getSize(portraitFrame).width, closeTo(78 / .88, .001));
+          expect(
+            (tester.getCenter(portraitPhoto) - tester.getCenter(portraitFrame))
+                .distance,
+            lessThan(.001),
+          );
+          expect(tester.getSize(portraitPhoto).width, closeTo(78, .001));
+          final mountedPortrait = tester.element(portraitFrame);
+          final nativeRim = find.descendant(
+            of: portraitFrame,
+            matching: find.byType(UiKitView),
+          );
+          final frostedRim = find.descendant(
+            of: portraitFrame,
+            matching: find.byType(BackdropFilter),
+          );
+          expect(nativeRim, style == 'system' ? findsOneWidget : findsNothing);
+          expect(frostedRim, style == 'breeze' ? findsOneWidget : findsNothing);
+          expect(
+            tester.getSize(wallpaperAction).shortestSide,
+            greaterThanOrEqualTo(44),
+          );
+          await tester.tap(wallpaperAction);
           await tester.pumpAndSettle();
+          expect(tester.element(portraitFrame), same(mountedPortrait));
           final sheet = find.byKey(const ValueKey('video-task.body'));
           Finder inside(String label) =>
               find.descendant(of: sheet, matching: find.text(label));
@@ -195,6 +271,7 @@ void main() {
           expect(inside(t.sourceProfile.editBio), findsNothing);
           await tester.binding.handlePopRoute();
           await tester.pumpAndSettle();
+          expect(tester.element(portraitFrame), same(mountedPortrait));
           await tester.tap(find.byKey(const ValueKey('profile-own-avatar')));
           await tester.pumpAndSettle();
           expect(inside(t.videoSiteAccount.title), findsOneWidget);
@@ -207,6 +284,68 @@ void main() {
         },
       );
     }
+  }
+
+  for (final (source, kind) in [
+    (PluginAccountAuthenticationService.jm, 'jm'),
+    (PluginAccountAuthenticationService.copy, 'generic'),
+  ]) {
+    testWidgets('$kind keeps wallpaper and account scoped to its source', (
+      tester,
+    ) async {
+      final storage = LocalAppearanceImages.instance;
+      final previous = storage.paths.value;
+      final directory = Directory.systemTemp.createTempSync(
+        'source_wallpaper_',
+      );
+      final file = File('${directory.path}/wallpaper.png');
+      file.writeAsBytesSync(img.encodePng(img.Image(width: 10, height: 4)));
+      addTearDown(() {
+        storage.paths.value = previous;
+        directory.deleteSync(recursive: true);
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SourceProfileContent(
+              source: source,
+              profileKind: kind,
+              onLogin: () async {},
+              onSettings: () async {},
+              onCloudFavorite: () async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      storage.paths.value = {'profile:$_bika': file.path};
+      await tester.pumpAndSettle();
+      final image = find.byWidgetPredicate(
+        (widget) => widget is Image && widget.image is FileImage,
+      );
+      final wallpaper = find.byKey(const ValueKey('profile-wallpaper-action'));
+      final portrait = find.byKey(const ValueKey('profile-own-avatar'));
+      final portraitElement = tester.element(portrait);
+      expect(image, findsNothing);
+      expect(wallpaper, findsOneWidget);
+      expect(find.text('Wallpaper Account'), findsOneWidget);
+      final preview = tester.getRect(wallpaper);
+      final avatarBefore = tester.getRect(portrait);
+      expect(preview.height, greaterThan(100));
+
+      storage.paths.value = {
+        ...storage.paths.value,
+        'profile:$source': file.path,
+      };
+      await tester.pumpAndSettle();
+      expect(image, findsOneWidget);
+      expect(tester.getRect(image), preview);
+      expect(tester.getRect(portrait), avatarBefore);
+      expect(tester.getSize(portrait), const Size.square(78 / .88));
+      expect(tester.element(portrait), same(portraitElement));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
   }
   for (final kind in ['', 'generic', 'jm']) {
     for (final style in ['system', 'breeze']) {
@@ -258,20 +397,10 @@ void main() {
             );
             await tester.binding.handlePopRoute();
             await tester.pumpAndSettle();
-            if (kind == '') {
-              final camera = tester.widget<IconButton>(
-                find.byKey(const ValueKey('profile-avatar-camera')),
-              );
-              expect(camera.onPressed, isNotNull);
-              expect(
-                tester
-                    .getSize(
-                      find.byKey(const ValueKey('profile-avatar-camera')),
-                    )
-                    .shortestSide,
-                greaterThanOrEqualTo(44),
-              );
-            }
+            expect(
+              find.byKey(const ValueKey('profile-avatar-camera')),
+              findsNothing,
+            );
             expect(tester.takeException(), isNull);
             await tester.pumpWidget(const SizedBox.shrink());
           },

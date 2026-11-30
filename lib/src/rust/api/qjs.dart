@@ -7,6 +7,15 @@ import '../frb_generated.dart';
 import '../qjs.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+/// Configure a host-only temporary cache before preparing plugin runtimes.
+void configureQjsBytecodeCache({
+  required String directory,
+  required String buildRevision,
+}) => RustLib.instance.api.crateApiQjsConfigureQjsBytecodeCache(
+  directory: directory,
+  buildRevision: buildRevision,
+);
+
 Future<void> qjsReplaceBundle({
   required String runtimeName,
   required String bundleName,

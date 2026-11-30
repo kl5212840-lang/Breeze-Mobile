@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:auto_route/auto_route.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:zephyr/config/router/router.gr.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:zephyr/config/global/global_setting.dart';
@@ -17,15 +19,22 @@ import 'package:zephyr/page/comic_follow/cubit/comic_follow_cubit.dart';
 import 'package:zephyr/page/comic_info/bloc/get_comic_info_bloc.dart';
 import 'package:zephyr/page/comic_info/method/get_plugin_detail.dart';
 import 'package:zephyr/page/comic_info/view/comic_info.dart';
+import 'package:zephyr/page/comic_info/widgets/all_chip.dart';
 import 'package:zephyr/page/comic_info/widgets/eps.dart';
+import 'package:zephyr/page/comic_info/widgets/particulars.dart';
 import 'package:zephyr/page/comic_read/method/get_plugin_read_snapshot.dart';
 import 'package:zephyr/page/source_shell/source_back_button.dart';
+import 'package:zephyr/page/video/video_native_navigation.dart'
+    show NativeNavigationInset;
 import 'package:zephyr/plugin/bridge/plugin_session_write_fence.dart';
 import 'package:zephyr/service/reader/comic_chapter_reading_progress.dart';
 import 'package:zephyr/src/rust/qjs.dart';
 import 'package:zephyr/src/rust/frb_generated.dart';
 import 'package:zephyr/type/enum.dart';
 import 'package:zephyr/util/event/event.dart';
+import 'package:zephyr/widgets/collection_cover_privacy.dart';
+import 'package:zephyr/widgets/comic_simplify_entry/comic_simplify_entry_info.dart';
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 
 import '../test_helper.dart';
 
@@ -139,6 +148,623 @@ void main() {
   });
   tearDownAll(TestObjectBoxHelper.tearDownTestObjectBox);
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test(
+    'shelf ignores overlapping opens and accepts the next card after pop',
+    () async {
+      final navigation = ShelfCoverNavigation(() => true);
+      final returned = Completer<void>();
+      var pushes = 0;
+      final first = navigation.open(() {
+        pushes++;
+        return returned.future;
+      });
+      await navigation.open(() async {
+        pushes++;
+      });
+      expect(pushes, 1);
+      returned.complete();
+      await first;
+      await navigation.open(() async {
+        pushes++;
+      });
+      expect(pushes, 2);
+    },
+  );
+
+  testWidgets(
+    'shelf cover keeps its landing slot through detail load and returns only to a visible card',
+    (tester) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      for (final channel in const [
+        MethodChannel('dev.fluttercommunity.plus/connectivity'),
+        MethodChannel('dev.fluttercommunity.plus/connectivity_status'),
+      ]) {
+        messenger.setMockMethodCallHandler(channel, (_) async => ['wifi']);
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      }
+      tester.view.physicalSize = const Size(430, 932);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final privacy = CollectionCoverPrivacyController.instance.state;
+      final initialPrivacy = privacy.value;
+      privacy.value = const CollectionCoverPrivacySettings(
+        enabled: true,
+        ready: true,
+      );
+      addTearDown(() => privacy.value = initialPrivacy);
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      final reduceMotion = ValueNotifier(false);
+      addTearDown(reduceMotion.dispose);
+      final anchor = ShelfCoverAnchor();
+      final fixture = img.Image(width: 24, height: 32);
+      img.fill(fixture, color: img.ColorRgb8(40, 90, 180));
+      final borrowed = ShelfCoverTransition(
+        anchor: anchor,
+        image: MemoryImage(Uint8List.fromList(img.encodePng(fixture))),
+        size: const Size(90, 135),
+        fit: BoxFit.cover,
+        filterQuality: FilterQuality.low,
+        softBackground: false,
+        shelfRadius: 5,
+        privacyEnabled: true,
+        replacementFit: BoxFit.cover,
+      );
+      const tapKey = ValueKey('fixture.shelf-card');
+
+      final router = RootStackRouter.build(
+        routes: [
+          NamedRouteDef(
+            name: 'Shelf',
+            path: '/',
+            builder: (context, _) => CoverTransitionSourceHost(
+              child: HeroControllerScope.none(
+                child: Navigator(
+                  onGenerateRoute: (_) => MaterialPageRoute<void>(
+                    builder: (context) => Scaffold(
+                      body: NativeNavigationInset(
+                        bottom: 50,
+                        child: ListView.builder(
+                          controller: scroll,
+                          scrollCacheExtent: const ScrollCacheExtent.pixels(
+                            1000,
+                          ),
+                          itemExtent: 160,
+                          itemCount: 20,
+                          itemBuilder: (context, index) {
+                            if (index != 5) return const SizedBox.shrink();
+                            return Align(
+                              alignment: Alignment.topRight,
+                              child: GestureDetector(
+                                key: tapKey,
+                                onTap: () => context.pushRoute(
+                                  ComicInfoRoute(
+                                    comicId: _comic,
+                                    type: ComicEntryType.favorite,
+                                    from: 'detail-fixture',
+                                    shelfPreview: ShelfComicPreview(
+                                      info: const ComicSimplifyEntryInfo(
+                                        id: _comic,
+                                        from: 'detail-fixture',
+                                        title: 'Cached shelf title',
+                                        detailMetadata: 'Cached author',
+                                        description: 'Cached description',
+                                        fileServer: '',
+                                        path: '',
+                                        pictureType: PictureType.cover,
+                                      ),
+                                      cover: borrowed,
+                                    ),
+                                  ),
+                                ),
+                                child: SizedBox(
+                                  key: anchor.coverKey,
+                                  width: 90,
+                                  height: 135,
+                                  child: anchor.buildHero(
+                                    enabled: true,
+                                    child: const ColoredBox(color: Colors.blue),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          AutoRoute(page: ComicInfoRoute.page),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        MultiBlocProvider(
+          providers: [
+            BlocProvider(
+              create: (_) => GlobalSettingCubit()
+                ..updateState(
+                  (state) => state.copyWith(cloudFavoritePreferred: true),
+                ),
+            ),
+            BlocProvider(create: (_) => ComicFollowCubit()),
+          ],
+          child: MaterialApp.router(
+            theme: ThemeData(platform: TargetPlatform.iOS),
+            routerConfig: router.config(),
+            builder: (context, child) => ValueListenableBuilder<bool>(
+              valueListenable: reduceMotion,
+              builder: (context, reduced, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(disableAnimations: reduced),
+                child: child!,
+              ),
+              child: child,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final detail = find.byType(ComicInfoPage);
+      final detailCover = find.descendant(
+        of: detail,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Hero && identical(widget.tag, anchor),
+        ),
+      );
+      final shuttle = find.byKey(const ValueKey('shelf-cover.flight'));
+      final routePaint = find.byKey(const ValueKey('shelf-cover.route-paint'));
+      final sourcePaint = find.byKey(
+        const ValueKey('shelf-cover.source-paint'),
+      );
+      Rect landingSlot() =>
+          tester.getRect(detailCover).shift(-tester.getTopLeft(detail));
+      void expectSameSlot(Rect first) {
+        final current = landingSlot();
+        expect(current.left, closeTo(first.left, .01));
+        expect(current.top, closeTo(first.top, .01));
+        expect(current.width, closeTo(first.width, .01));
+        expect(current.height, closeTo(first.height, .01));
+      }
+
+      Future<void> openDetail() async {
+        api.prepare();
+        await tester.tap(find.byKey(tapKey));
+        await tester.pump();
+        for (var i = 0; i < 60 && !api.entered.isCompleted; i++) {
+          await tester.pump();
+        }
+        expect(api.entered.isCompleted, isTrue);
+      }
+
+      expect(anchor.isVisible, isTrue);
+      final sourceRect = tester.getRect(find.byKey(anchor.coverKey));
+      expect(sourceRect.top, lessThan(882));
+      expect(sourceRect.bottom, greaterThan(882));
+      await openDetail();
+      await tester.pump(const Duration(milliseconds: 76));
+      await tester.pump();
+      final earlyPosition = tester.getCenter(shuttle);
+      await tester.pump(const Duration(milliseconds: 44));
+      final laterPosition = tester.getCenter(shuttle);
+      final hero = tester.state(detailCover);
+      final initialSlot = landingSlot();
+      expect(tester.getSize(detailCover), const Size(132, 176));
+      final path = initialSlot.center - sourceRect.center;
+      for (final position in [earlyPosition, laterPosition]) {
+        final displacement = position - sourceRect.center;
+        final deviation =
+            (displacement.dx * path.dy - displacement.dy * path.dx).abs() /
+            path.distance;
+        expect(deviation, lessThan(.5));
+      }
+      expect(shuttle, findsOneWidget);
+      expect(routePaint, findsOneWidget);
+      expect(
+        find.descendant(
+          of: shuttle,
+          matching: find.byWidgetPredicate(
+            (widget) => widget is ImageFiltered && widget.enabled,
+          ),
+        ),
+        findsOneWidget,
+      );
+      final header = find.byType(ComicParticularsWidget);
+      final pendingHeader = tester.element(header);
+      expect(find.text('Cached shelf title'), findsOneWidget);
+      expect(find.text('Cached author'), findsOneWidget);
+      expect(find.text('Cached description'), findsOneWidget);
+      expect(find.text(t.common.loading), findsOneWidget);
+      final sideActions = [
+        for (final label in ['追更', '本地收藏', t.videoCommunity.siteFavorite])
+          find.widgetWithText(OutlinedButton, label),
+      ];
+      final pendingPositions = [
+        for (final action in sideActions) tester.getTopLeft(action).dy,
+      ];
+      expect(pendingPositions, orderedEquals([...pendingPositions]..sort()));
+      final readAction = find.widgetWithText(
+        FilledButton,
+        t.comicInfo.startRead,
+      );
+      expect(tester.widget<FilledButton>(readAction).onPressed, isNull);
+      for (final action in sideActions) {
+        expect(tester.widget<OutlinedButton>(action).onPressed, isNull);
+      }
+
+      api.response.complete(_detail('late details'));
+      for (
+        var i = 0;
+        i < 30 && find.text('Fixture detail').evaluate().isEmpty;
+        i++
+      ) {
+        await tester.pump();
+      }
+      expect(tester.element(header), same(pendingHeader));
+      expect(find.text('Fixture detail'), findsOneWidget);
+      expect(find.text('Cached description'), findsNothing);
+      expect([
+        for (final action in sideActions) tester.getTopLeft(action).dy,
+      ], pendingPositions);
+      expect(tester.widget<FilledButton>(readAction).onPressed, isNotNull);
+      expect(tester.state(detailCover), same(hero));
+      expectSameSlot(initialSlot);
+      expect(shuttle, findsOneWidget);
+
+      await tester.pumpAndSettle();
+      expectSameSlot(initialSlot);
+      expect(shuttle, findsNothing);
+      expect(routePaint, findsNothing);
+
+      final backGesture = await tester.startGesture(const Offset(5, 470));
+      await backGesture.moveBy(const Offset(30, 0));
+      await tester.pump();
+      await backGesture.moveBy(const Offset(65, 0));
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(shuttle, findsOneWidget);
+      await backGesture.cancel();
+      await tester.pumpAndSettle();
+      expect(detail, findsOneWidget);
+      expectSameSlot(initialSlot);
+      expect(shuttle, findsNothing);
+
+      expect(await router.maybePop(), isTrue);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump();
+      expect(shuttle, findsOneWidget);
+      expect(sourcePaint, findsOneWidget);
+      expect(tester.getRect(sourcePaint).bottom, closeTo(882, .01));
+      await tester.pumpAndSettle();
+      expect(sourcePaint, findsNothing);
+      expect(find.byKey(tapKey).hitTestable(), findsOneWidget);
+      expect(scroll.offset, 0);
+
+      privacy.value = privacy.value.copyWith(enabled: false);
+      await openDetail();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(shuttle, findsOneWidget);
+      expect(
+        find.descendant(
+          of: shuttle,
+          matching: find.byWidgetPredicate(
+            (widget) => widget is ImageFiltered && widget.enabled,
+          ),
+        ),
+        findsNothing,
+      );
+      api.response.complete(_detail('second entry'));
+      await tester.pumpAndSettle();
+      scroll.jumpTo(980);
+      await tester.pump();
+      expect(anchor.coverKey.currentContext, isNotNull);
+      expect(anchor.isVisible, isFalse);
+      expect(await router.maybePop(), isTrue);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(shuttle, findsNothing);
+      expect(routePaint, findsNothing);
+      await tester.pumpAndSettle();
+      expect(detail, findsNothing);
+      expect(scroll.offset, 980);
+
+      scroll.jumpTo(0);
+      reduceMotion.value = true;
+      await tester.pumpAndSettle();
+      expect(anchor.isVisible, isTrue);
+      await openDetail();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(shuttle, findsNothing);
+      api.response.completeError(const FormatException('Unreadable detail'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cached shelf title'), findsOneWidget);
+      expect(find.text('Cached description'), findsOneWidget);
+      expect(tester.widget<FilledButton>(readAction).onPressed, isNull);
+      final retry = find.widgetWithText(ElevatedButton, t.common.reload);
+      expect(retry, findsOneWidget);
+      await tester.ensureVisible(retry);
+      api.prepare();
+      await tester.tap(retry);
+      await tester.pump();
+      for (var i = 0; i < 60 && !api.entered.isCompleted; i++) {
+        await tester.pump();
+      }
+      expect(api.entered.isCompleted, isTrue);
+      api.response.complete(_detail('reduced motion'));
+      await tester.pumpAndSettle();
+      expect(find.text('Fixture detail'), findsOneWidget);
+      expect(await router.maybePop(), isTrue);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(shuttle, findsNothing);
+      await tester.pumpAndSettle();
+      expect(find.byKey(tapKey).hitTestable(), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant({TargetPlatform.iOS}),
+  );
+
+  testWidgets('short detail facts and synopsis leave room for the tags', (
+    tester,
+  ) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    for (final channel in const [
+      MethodChannel('dev.fluttercommunity.plus/connectivity'),
+      MethodChannel('dev.fluttercommunity.plus/connectivity_status'),
+    ]) {
+      messenger.setMockMethodCallHandler(channel, (_) async => ['wifi']);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    }
+    String? copied;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = call.arguments['text'] as String;
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    tester.view.physicalSize = const Size(440, 956);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final scale = ValueNotifier(1.0);
+    addTearDown(scale.dispose);
+
+    api.prepare();
+    await tester.pumpWidget(
+      MultiBlocProvider(
+        providers: [
+          BlocProvider(create: (_) => GlobalSettingCubit()),
+          BlocProvider(create: (_) => ComicFollowCubit()),
+        ],
+        child: MaterialApp(
+          theme: ThemeData(platform: TargetPlatform.iOS),
+          builder: (context, child) => ValueListenableBuilder<double>(
+            valueListenable: scale,
+            builder: (context, value, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(value)),
+              child: child!,
+            ),
+            child: child,
+          ),
+          home: const ComicInfoPage(
+            comicId: _comic,
+            from: 'detail-fixture',
+            type: ComicEntryType.normal,
+          ),
+        ),
+      ),
+    );
+    for (var i = 0; i < 60 && !api.entered.isCompleted; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(api.entered.isCompleted, isTrue);
+    const timestamp = '2024-06-10T01:49:34.512Z';
+    final detail = _detail('Fixture tag');
+    final normal = detail['normal'] as Map<String, dynamic>;
+    normal['totalViews'] = 28355;
+    final comic = normal['comicInfo'] as Map<String, dynamic>;
+    comic['description'] = 'wow';
+    comic['titleMeta'] = [
+      {'name': '更新时间：$timestamp', 'onLongPress': timestamp},
+      {'name': '章节数：1'},
+      {'name': '页数：200'},
+      {'name': '浏览：28355'},
+    ];
+    api.response.complete(detail);
+    await tester.pumpAndSettle();
+
+    final facts = find.byType(ComicMetadataCopyPill);
+    expect(facts, findsNWidgets(4));
+    expect(
+      tester.getBottomLeft(facts.last).dy - tester.getTopLeft(facts.first).dy,
+      lessThanOrEqualTo(90),
+      reason: 'Short title facts share the available width.',
+    );
+    final synopsis = find.text('wow');
+    final tags = find.byType(AllChipWidget);
+    expect(
+      tester.getTopLeft(tags).dy - tester.getBottomLeft(synopsis).dy,
+      inInclusiveRange(0, 24),
+    );
+
+    final displayedDate = find.text(t.comicEntry.updatedAt(time: '2024-06-10'));
+    expect(displayedDate, findsOneWidget);
+    expect(find.text(t.comicInfo.episodeCount(count: 1)), findsOneWidget);
+    expect(find.textContaining(timestamp), findsNothing);
+    expect(tester.getSize(facts.first).height, greaterThanOrEqualTo(44));
+    await tester.longPress(displayedDate);
+    await tester.pumpAndSettle();
+    expect(copied, timestamp);
+
+    tester.view.physicalSize = const Size(320, 800);
+    scale.value = 2;
+    await tester.pumpAndSettle();
+    expect(facts, findsNWidgets(4));
+    expect(
+      tester.getBottomLeft(facts.last).dy,
+      greaterThan(tester.getBottomLeft(facts.first).dy),
+    );
+    for (final fact in facts.evaluate()) {
+      expect(
+        tester.getRect(find.byElementPredicate((e) => e == fact)).right,
+        lessThanOrEqualTo(320),
+      );
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'known resume action survives delayed detail and returns to the last chapter group',
+    (tester) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      for (final channel in const [
+        MethodChannel('dev.fluttercommunity.plus/connectivity'),
+        MethodChannel('dev.fluttercommunity.plus/connectivity_status'),
+      ]) {
+        messenger.setMockMethodCallHandler(channel, (_) async => ['wifi']);
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      }
+      tester.view.physicalSize = const Size(430, 932);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      const source = 'reader-return-fixture';
+      const key = '$source:$_comic';
+      final history = createTestHistory(key)
+        ..source = source
+        ..comicId = _comic
+        ..chapterId = 'chapter-2'
+        ..chapterOrder = 2
+        ..pageIndex = 4;
+      final historyId = objectbox.unifiedHistoryBox.put(history);
+      addTearDown(() => objectbox.unifiedHistoryBox.remove(historyId));
+
+      ComicReadRouteArgs? launch;
+      var lastChapter = 2;
+      final router = RootStackRouter.build(
+        routes: [
+          NamedRouteDef(
+            name: 'ChapterDetails',
+            path: '/',
+            builder: (_, _) => const ComicInfoPage(
+              comicId: _comic,
+              from: source,
+              type: ComicEntryType.normal,
+            ),
+          ),
+          NamedRouteDef(
+            name: ComicReadRoute.name,
+            path: '/read',
+            builder: (_, data) {
+              launch = data.argsAs<ComicReadRouteArgs>();
+              return _ReaderDisposalFixture(
+                onDispose: () {
+                  objectbox.unifiedHistoryBox.put(
+                    history
+                      ..chapterId = 'chapter-$lastChapter'
+                      ..chapterOrder = lastChapter
+                      ..lastReadAt = DateTime.now(),
+                  );
+                },
+              );
+            },
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      api.prepare();
+      await tester.pumpWidget(
+        MultiBlocProvider(
+          providers: [
+            BlocProvider(create: (_) => GlobalSettingCubit()),
+            BlocProvider(create: (_) => ComicFollowCubit()),
+          ],
+          child: MaterialApp.router(routerConfig: router.config()),
+        ),
+      );
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('comic-detail.read-footer')),
+        findsOneWidget,
+      );
+      final resume = find.ancestor(
+        of: find.text(t.comicInfo.continueRead),
+        matching: find.byWidgetPredicate((widget) => widget is FilledButton),
+      );
+      final button = tester.element(resume);
+      final pending = tester.getRect(resume);
+      expect(tester.widget<FilledButton>(resume).onPressed, isNull);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(tester.widget<FilledButton>(resume).onPressed, isNull);
+      expect(tester.getRect(resume), pending);
+
+      expect(api.entered.isCompleted, isTrue);
+      api.response.completeError(const FormatException('Unreadable detail'));
+      await tester.pump();
+      expect(tester.element(resume), same(button));
+      expect(tester.widget<FilledButton>(resume).onPressed, isNull);
+      expect(tester.getRect(resume), pending);
+
+      api.prepare();
+      final reload = find.text(t.common.reload);
+      expect(reload, findsOneWidget);
+      await tester.tap(reload);
+      for (var i = 0; i < 60 && !api.entered.isCompleted; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(api.entered.isCompleted, isTrue);
+      final detail = _detail('chapter group fixture');
+      (detail['normal'] as Map)['eps'] = [
+        for (var chapter = 1; chapter <= 26; chapter++)
+          {
+            'id': 'chapter-$chapter',
+            'name': 'Fixture chapter $chapter',
+            'order': chapter,
+            'groupTitle': chapter < 6 ? 'Volume One' : 'Volume Two',
+          },
+      ];
+      api.response.complete(detail);
+      await tester.pumpAndSettle();
+      expect(tester.element(resume), same(button));
+      expect(tester.widget<FilledButton>(resume).onPressed, isNotNull);
+      expect(tester.getRect(resume), pending);
+
+      await tester.tap(resume);
+      await tester.pumpAndSettle();
+      expect(launch?.chapterId, 'chapter-2');
+      expect(launch?.type, ComicEntryType.history);
+      lastChapter = 23;
+      await router.maybePop();
+      await tester.pumpAndSettle();
+
+      final returned = find.text('Fixture chapter 23');
+      expect(returned.hitTestable(), findsOneWidget);
+      expect(find.text('Fixture chapter 22').hitTestable(), findsOneWidget);
+      final previousLocation = tester.getRect(returned);
+      await tester.tap(returned);
+      await tester.pumpAndSettle();
+      expect(launch?.chapterId, 'chapter-23');
+      expect(launch?.type, ComicEntryType.normal);
+      await router.maybePop();
+      await tester.pumpAndSettle();
+      expect(tester.getRect(returned), previousLocation);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant({TargetPlatform.iOS}),
+  );
 
   testWidgets('detail keeps one catalog and opens this comic’s download page', (
     tester,
@@ -372,14 +998,26 @@ void main() {
       ),
       findsOneWidget,
     );
+    Future<void> waitForDownloadLaunch(int count) async {
+      final deadline = DateTime.now().add(const Duration(seconds: 3));
+      while (launches.length < count && DateTime.now().isBefore(deadline)) {
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+      }
+      expect(launches, hasLength(count));
+      await tester.pumpAndSettle();
+    }
+
     await tester.tap(resume);
-    await tester.pumpAndSettle();
+    await waitForDownloadLaunch(3);
     expect(launches.last.type, ComicEntryType.download);
     expect(launches.last.chapterId, 'episode-1');
     await router.maybePop();
     await tester.pumpAndSettle();
     await tester.tap(find.text('Saved episode').last);
-    await tester.pumpAndSettle();
+    await waitForDownloadLaunch(4);
     expect(launches.map((args) => args.type), [
       ComicEntryType.normal,
       ComicEntryType.normal,
@@ -620,4 +1258,24 @@ void main() {
       expect(events.single.message, 'Current account');
     },
   );
+}
+
+class _ReaderDisposalFixture extends StatefulWidget {
+  const _ReaderDisposalFixture({required this.onDispose});
+
+  final VoidCallback onDispose;
+
+  @override
+  State<_ReaderDisposalFixture> createState() => _ReaderDisposalFixtureState();
+}
+
+class _ReaderDisposalFixtureState extends State<_ReaderDisposalFixture> {
+  @override
+  Widget build(BuildContext context) => const Scaffold(body: Text('Reader'));
+
+  @override
+  void dispose() {
+    widget.onDispose();
+    super.dispose();
+  }
 }

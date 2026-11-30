@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:zephyr/config/global/global_setting.dart';
-import 'package:zephyr/config/global/navigation_appearance.dart';
 import 'package:zephyr/widgets/android_glass_plate.dart';
 import 'package:zephyr/widgets/app_interface_style.dart';
 import 'package:zephyr/widgets/breeze_overlay_theme.dart';
@@ -23,11 +22,9 @@ class NativeMaterialSurface extends StatelessWidget {
     this.systemStyle,
     this.floating = false,
     this.readableContent = false,
-    this.androidGlass = false,
-    this.androidBackdrop = true,
-    this.androidNavigationTransparency = defaultNavigationTransparency,
-  }) : _androidToolbar = false,
-       _toolbarSelected = false;
+    this.androidRole = AndroidGlassRole.panel,
+    this.androidBackdrop = false,
+  });
 
   /// A small plate on a solid toolbar needs no backdrop capture.
   const NativeMaterialSurface.androidToolbar({
@@ -39,51 +36,39 @@ class NativeMaterialSurface extends StatelessWidget {
        systemStyle = null,
        floating = false,
        readableContent = false,
-       androidGlass = true,
        androidBackdrop = false,
-       androidNavigationTransparency = defaultNavigationTransparency,
-       _androidToolbar = true,
-       _toolbarSelected = selected;
+       androidRole = selected
+           ? AndroidGlassRole.toolbarSelected
+           : AndroidGlassRole.toolbar;
 
   final Widget child;
   final double radius;
   final bool topOnly, floating;
   final bool? systemStyle;
   final bool readableContent;
-  final bool androidGlass;
+  final AndroidGlassRole androidRole;
 
   /// Persistent chrome can stay translucent without resampling the page.
   final bool androidBackdrop;
 
-  /// Percent transparency of the Android navigation plate.
-  final int androidNavigationTransparency;
-  final bool _androidToolbar;
-  final bool _toolbarSelected;
+  bool get _androidToolbar =>
+      androidRole == AndroidGlassRole.toolbar ||
+      androidRole == AndroidGlassRole.toolbarSelected;
 
   @override
   Widget build(BuildContext context) {
     final system = systemStyle ?? AppInterfaceStyleScope.usesSystem(context);
     final theme = Theme.of(context);
     final highContrast = MediaQuery.highContrastOf(context);
-    final eInk =
-        ((androidGlass && defaultTargetPlatform == TargetPlatform.android) ||
-            defaultTargetPlatform == TargetPlatform.iOS) &&
-        context.select<GlobalSettingCubit?, bool>(
-          (cubit) => cubit?.state.eInkSetting.enabled ?? false,
-        );
     final native =
         system &&
         !kIsWeb &&
         defaultTargetPlatform == TargetPlatform.iOS &&
         !(readableContent && highContrast) &&
-        !eInk;
-    final glass =
-        androidGlass &&
-        system &&
-        !kIsWeb &&
-        defaultTargetPlatform == TargetPlatform.android &&
-        !highContrast &&
-        !eInk;
+        !context.select<GlobalSettingCubit?, bool>(
+          (cubit) => cubit?.state.eInkSetting.enabled ?? false,
+        );
+    final glass = AndroidGlassPlate.enabledOf(context, systemStyle: system);
     if (_androidToolbar && !glass) return child;
     final corners = topOnly
         ? BorderRadius.vertical(top: Radius.circular(radius))
@@ -152,22 +137,14 @@ class NativeMaterialSurface extends StatelessWidget {
   Widget _androidBackground(ThemeData theme, BorderRadius corners) {
     final colors = theme.colorScheme;
     final dark = colors.brightness == Brightness.dark;
-    final plate = AndroidGlassPlate(
-      corners: corners,
-      androidNavigationTransparency: androidNavigationTransparency,
-      role: _androidToolbar
-          ? (_toolbarSelected
-                ? AndroidGlassRole.toolbarSelected
-                : AndroidGlassRole.toolbar)
-          : (androidBackdrop
-                ? AndroidGlassRole.panel
-                : AndroidGlassRole.navigation),
-    );
+    final plate = AndroidGlassPlate(corners: corners, role: androidRole);
     if (_androidToolbar) return plate;
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: corners,
-        boxShadow: floating
+        // The live navigation lens samples what's painted beneath it, so a
+        // filled shadow here would dim the page inside the glass as well.
+        boxShadow: floating && androidRole != AndroidGlassRole.navigation
             ? [
                 BoxShadow(
                   color: colors.shadow.withValues(alpha: dark ? .24 : .085),

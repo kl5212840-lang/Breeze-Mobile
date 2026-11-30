@@ -1,14 +1,19 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../ui_preview_helper.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:zephyr/i18n/strings.g.dart';
+import 'package:zephyr/page/account/plugin_profile_header.dart';
 import 'package:zephyr/page/video/omofun_account_page.dart';
 import 'package:zephyr/page/video/omofun_account_details_page.dart';
 import 'package:zephyr/page/video/omofun_site_client.dart';
 import 'package:zephyr/page/video/source_profile_video_preview.dart';
+import 'package:zephyr/service/local_appearance_images.dart';
 import 'package:zephyr/widgets/app_interface_style.dart';
 import '../test_helper.dart';
 
@@ -149,12 +154,83 @@ void main() {
             const ValueKey('omo-native-preview'),
             'omo-my-$style-${brightness.name}-large',
           );
+          final directory = Directory.systemTemp.createTempSync(
+            'omo_profile_wallpaper_',
+          );
+          final file = File('${directory.path}/wallpaper.png')
+            ..writeAsBytesSync(img.encodePng(img.Image(width: 50, height: 20)));
+          final images = LocalAppearanceImages.instance.paths;
+          final previous = images.value;
+          addTearDown(() {
+            images.value = previous;
+            directory.deleteSync(recursive: true);
+          });
+          images.value = {...previous, 'profile:$source': file.path};
+          await tester.pumpAndSettle();
+          final wallpaper = find.byWidgetPredicate((widget) {
+            if (widget is! Image) return false;
+            final image = widget.image;
+            final provider = image is ResizeImage ? image.imageProvider : image;
+            return provider is FileImage && provider.file.path == file.path;
+          });
+          expect(wallpaper, findsOneWidget);
+          final banner = tester.getRect(wallpaper);
+          expect(
+            banner.width / banner.height,
+            closeTo(PluginProfileHeader.wallpaperAspectRatio, .01),
+          );
+          final name = find.text('测试账号');
+          expect(
+            tester.getTopLeft(name).dy,
+            greaterThanOrEqualTo(banner.bottom),
+          );
+          final group = find.text('游客');
+          expect(group, findsOneWidget);
+          final accountAction = find.widgetWithText(
+            TextButton,
+            t.videoSiteAccount.title,
+          );
+          expect(
+            tester.getTopLeft(accountAction).dy,
+            greaterThanOrEqualTo(tester.getBottomLeft(group).dy),
+          );
+          expect(
+            tester.getSize(accountAction).height,
+            greaterThanOrEqualTo(44),
+          );
+          final wallpaperButton = find.byKey(
+            const ValueKey('omo-my.background'),
+          );
+          expect(
+            tester.getTopLeft(wallpaperButton).dy,
+            greaterThanOrEqualTo(banner.bottom),
+          );
+          await tester.tap(wallpaperButton);
+          await tester.pumpAndSettle();
+          expect(find.text(t.coverPrivacy.changeWallpaper), findsOneWidget);
+          expect(find.text(t.coverPrivacy.wallpaperRemove), findsOneWidget);
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
           await tester.tap(find.byKey(const ValueKey('omo-my.avatar')));
           await tester.pumpAndSettle();
           expect(find.byType(OmoAccountDetailsPage), findsOneWidget);
           expect(find.byType(OmoSiteWebPage), findsNothing);
           expect(find.text(t.omoAccount.identity), findsOneWidget);
-          expect(find.text(t.omoAccount.chooseBackground), findsOneWidget);
+          final settingsWallpaper = find.text(t.coverPrivacy.wallpaper);
+          expect(settingsWallpaper, findsOneWidget);
+          await tester.ensureVisible(settingsWallpaper);
+          await tester.tap(settingsWallpaper);
+          await tester.pumpAndSettle();
+          expect(find.text(t.coverPrivacy.changeWallpaper), findsOneWidget);
+          await tester.tap(find.text(t.coverPrivacy.wallpaperRemove));
+          await tester.pumpAndSettle();
+          expect(
+            find.text(t.coverPrivacy.wallpaperRemoveConfirmTitle),
+            findsOneWidget,
+          );
+          await tester.tap(find.text(t.common.cancel));
+          await tester.pumpAndSettle();
+          expect(images.value['profile:$source'], file.path);
           expect(tester.takeException(), isNull);
           await writeUiPreview(
             tester,

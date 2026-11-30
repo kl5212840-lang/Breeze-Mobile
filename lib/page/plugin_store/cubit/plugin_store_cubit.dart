@@ -210,7 +210,7 @@ class PluginStoreCubit extends Cubit<PluginStoreState> {
     CloudPluginItem item, {
     bool reinstall = false,
   }) async {
-    if (state.installing) {
+    if (isClosed || state.installing) {
       return;
     }
     _beginInstall(t.plugin.installingFromCloud(name: item.displayName));
@@ -234,7 +234,7 @@ class PluginStoreCubit extends Cubit<PluginStoreState> {
     List<int> bytes, {
     required String fileName,
   }) async {
-    if (state.installing) {
+    if (isClosed || state.installing) {
       return;
     }
     _beginInstall(t.plugin.installingFromLocal);
@@ -255,7 +255,7 @@ class PluginStoreCubit extends Cubit<PluginStoreState> {
   }
 
   Future<void> installFromNetworkUrl(String rawUrl) async {
-    if (state.installing) {
+    if (isClosed || state.installing) {
       return;
     }
     _beginInstall(t.plugin.installingFromNetwork);

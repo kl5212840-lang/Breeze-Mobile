@@ -1,3 +1,5 @@
+import 'package:zephyr/page/video/video_cover_transition.dart';
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 import 'package:zephyr/page/video/hanime_catalog_scope.dart';
 import 'package:zephyr/page/video/hanime_work_facts.dart';
 import 'dart:async';
@@ -61,8 +63,9 @@ List<DownloadCenterDisplayItem> sourceVideoDownloadGroups(
 
 Future<void> openSourceDownloadedWork(
   BuildContext context,
-  DownloadVideoWork work,
-) {
+  DownloadVideoWork work, {
+  ShelfCoverTransition? coverTransition,
+}) {
   final hanimeFacts = work.identity.source == hanimeSourceId
       ? HanimeWorkFactsStore.read()
       : null;
@@ -75,6 +78,7 @@ Future<void> openSourceDownloadedWork(
       settings: const RouteSettings(name: 'breeze.video.source-download-work'),
       builder: (workContext) => DownloadVideoWorkPage(
         initial: work,
+        coverTransition: coverTransition,
         initialHistory: initialHistory,
         readyHistory: readyHistory,
         readItems: () async => sourceVideoDownloadItems(
@@ -86,11 +90,12 @@ Future<void> openSourceDownloadedWork(
           work.identity.source,
         ),
         matches: (_) => true,
-        onOpenDetails: (origin, row) => openVideoDownloadWork(
+        onOpenDetailsWithCover: (origin, row, cover) => openVideoDownloadWork(
           origin,
           row,
           includeEpisode: false,
           forDownloadRecovery: false,
+          coverTransition: cover,
         ),
         onContinueWatching: (origin, item) async {
           final row = item.video!;
@@ -207,6 +212,7 @@ class SourceDownloadedCardFrame extends StatelessWidget {
   const SourceDownloadedCardFrame({
     super.key,
     required this.row,
+    this.coverOrigin,
     required this.title,
     required this.metadata,
     required this.onOpen,
@@ -217,6 +223,7 @@ class SourceDownloadedCardFrame extends StatelessWidget {
   });
 
   final Map<String, dynamic> row;
+  final VideoCoverOrigin? coverOrigin;
   final String title;
   final Widget metadata;
   final Widget? footer;
@@ -249,6 +256,7 @@ class SourceDownloadedCardFrame extends StatelessWidget {
               Stack(
                 children: [
                   DownloadVideoTaskCover(
+                    origin: coverOrigin,
                     width: 88,
                     height: coverHeight,
                     row: row,
@@ -303,6 +311,7 @@ class SourceDownloadedWorkCard extends StatelessWidget {
     super.key,
     required this.work,
     required this.onOpen,
+    this.onOpenWithCover,
     required this.onManage,
     required this.onRemove,
     required this.openSwipe,
@@ -315,9 +324,17 @@ class SourceDownloadedWorkCard extends StatelessWidget {
   final ValueNotifier<String?> openSwipe;
   final Future<Map<Uri, HanimeWorkFacts>>? hanimeFacts;
   final VoidCallback onOpen, onManage, onRemove;
+  final OpenVideoWithCover? onOpenWithCover;
   final bool selecting, selected, enabled;
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => selecting
+      ? _build(context, null)
+      : VideoCoverSource(
+          radius: 6,
+          builder: (origin) => _build(context, origin),
+        );
+
+  Widget _build(BuildContext context, VideoCoverOrigin? origin) {
     final sourceRow = work.episodes
         .map((item) => item.video!)
         .where(
@@ -354,14 +371,17 @@ class SourceDownloadedWorkCard extends StatelessWidget {
             id: 'details',
             label: t.download.workDetails,
             icon: Icons.info_outline_rounded,
-            run: () => unawaited(
-              openVideoDownloadWork(
-                context,
-                sourceRow,
-                includeEpisode: false,
-                forDownloadRecovery: false,
-              ),
-            ),
+            run: () {
+              Future<void> open(ShelfCoverTransition? cover) =>
+                  openVideoDownloadWork(
+                    context,
+                    sourceRow,
+                    includeEpisode: false,
+                    forDownloadRecovery: false,
+                    coverTransition: cover,
+                  );
+              origin == null ? unawaited(open(null)) : origin.open(open);
+            },
           ),
         if (!selecting && enabled)
           (
@@ -376,7 +396,12 @@ class SourceDownloadedWorkCard extends StatelessWidget {
         title: work.title,
         selecting: selecting,
         selected: selecting && selected,
-        onOpen: enabled ? onOpen : null,
+        coverOrigin: origin,
+        onOpen: !enabled
+            ? null
+            : origin == null || onOpenWithCover == null
+            ? onOpen
+            : () => origin.open(onOpenWithCover!),
         onManage: enabled && !selecting ? onManage : null,
         metadata: Column(
           mainAxisSize: MainAxisSize.min,
@@ -442,7 +467,7 @@ class _SourceDownloadedEpisodeRowState
     super.dispose();
   }
 
-  Future<void> _action(String action) async {
+  Future<void> _action(String action, [ShelfCoverTransition? cover]) async {
     if (_busy) return;
     final item = widget.item, row = widget.item.video!;
     if (action == 'play') {
@@ -455,7 +480,7 @@ class _SourceDownloadedEpisodeRowState
       try {
         if (VideoDownloadRetry.needsSource(row)) {
           if (videoDownloadSourceTarget(row) != null)
-            await openVideoDownloadWork(context, row);
+            await openVideoDownloadWork(context, row, coverTransition: cover);
           else
             showInfoToast(t.download.sourceUnavailableHint);
           return;
@@ -538,7 +563,15 @@ class _SourceDownloadedEpisodeRowState
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      videoDownloadRequiresSourceDetails(widget.item.video!)
+      ? VideoCoverSource(
+          radius: 6,
+          builder: (origin) => _build(context, origin),
+        )
+      : _build(context, null);
+
+  Widget _build(BuildContext context, VideoCoverOrigin? origin) {
     final item = widget.item, row = item.video!;
     final statistics = widget.hanimeFacts == null
         ? null
@@ -690,13 +723,26 @@ class _SourceDownloadedEpisodeRowState
         : VideoDownloadRetry.canRetry(row) ||
               VideoDownloadRetry.needsSource(row) &&
                   videoDownloadSourceTarget(row) != null
-        ? VideoDownloadRetryAction(row: row, enabled: !busy)
+        ? VideoDownloadRetryAction(
+            row: row,
+            enabled: !busy,
+            onOpenSource: origin == null
+                ? null
+                : () => origin.open(
+                    (cover) => openVideoDownloadWork(
+                      context,
+                      row,
+                      coverTransition: cover,
+                    ),
+                  ),
+          )
         : null;
     final bytes = item.sizeBytes;
     return withTray(
       SourceDownloadedCardFrame(
         key: ValueKey('source-download.${row['resourceId'] ?? row['key']}'),
         row: row,
+        coverOrigin: origin,
         title: title,
         selecting: selecting,
         selected: selecting && selected,
@@ -704,6 +750,8 @@ class _SourceDownloadedEpisodeRowState
             ? null
             : selecting
             ? onSelect
+            : origin != null && VideoDownloadRetry.needsSource(row)
+            ? () => origin.open((cover) => _action('play', cover))
             : () => unawaited(_action('play')),
         onManage: busy || selecting ? null : onManage,
         metadata: Column(

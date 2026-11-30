@@ -439,7 +439,7 @@ void main() {
                     findsNothing,
                   );
                   expect(
-                    find.byType(CollectionCoverPrivacyButton),
+                    find.byType(CollectionCoverPrivacyButton).hitTestable(),
                     findsNothing,
                   );
                   expect(tester.takeException(), isNull);

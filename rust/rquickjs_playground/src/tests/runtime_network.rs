@@ -186,6 +186,7 @@ async fn runtime_network_routes_are_immutable_and_fail_closed() {
     assert_eq!(
         direct
             .http_client()
+            .unwrap()
             .get(format!("{}/binary", origin.url))
             .send()
             .await
@@ -198,6 +199,7 @@ async fn runtime_network_routes_are_immutable_and_fail_closed() {
     );
     assert!(
         bad.http_client()
+            .unwrap()
             .get(format!("{}/binary", origin.url))
             .send()
             .await

@@ -114,7 +114,7 @@ class VideoSelectionPanel extends StatelessWidget {
         return NativeMaterialSurface(
           systemStyle: VideoControlAppearance.usesSystem(context),
           readableContent: true,
-          androidGlass: true,
+          androidBackdrop: true,
           radius: floating
               ? 24
               : side

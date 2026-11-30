@@ -1,10 +1,13 @@
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 import 'package:zephyr/widgets/collection_results_row.dart';
 import 'package:zephyr/page/video/video_native_navigation.dart';
 import 'package:zephyr/page/video/omofun_favorites_page.dart';
 import 'package:zephyr/plugin/bridge/plugin_session_write_fence.dart';
 import 'package:zephyr/page/source_shell/source_settings_destination.dart';
 import 'package:zephyr/page/account/plugin_saved_accounts_page.dart';
-import 'package:zephyr/page/video/video_personal_overview.dart';
+import 'package:zephyr/page/account/plugin_account_avatar_button.dart';
+import 'package:zephyr/page/account/plugin_profile_actions.dart';
+import 'package:zephyr/page/account/plugin_profile_header.dart';
 import 'package:zephyr/page/video/omofun_site_history_preview.dart';
 import 'package:zephyr/page/video/source_profile_video_preview.dart';
 import 'package:zephyr/page/video/omofun_native_history_scope.dart';
@@ -18,11 +21,9 @@ import 'package:zephyr/service/plugin_account_profiles.dart';
 import 'package:zephyr/service/plugin_account_sync_coordinator.dart';
 import 'package:zephyr/widgets/touch_hover_intent.dart';
 import 'package:zephyr/page/video/omofun_notice_page.dart';
-import 'dart:io';
 import 'package:zephyr/page/setting/common/setting_ui.dart';
 import 'package:zephyr/page/video/omofun_account_details_page.dart';
 import 'package:zephyr/service/local_appearance_images.dart';
-import 'package:zephyr/widgets/local_appearance_image_picker.dart';
 import 'package:zephyr/page/video/video_account_credentials.dart';
 import 'package:zephyr/page/video/omo_native_login.dart';
 import 'package:zephyr/page/video/native_video_auth_form.dart';
@@ -1165,7 +1166,7 @@ class _OmoAccountPageState extends State<OmoAccountPage> {
   }
 
   Future<void> _accountDetails() async {
-    if (_accountOpening) return;
+    if (_accountOpening || _appearanceBusy) return;
     _accountOpening = true;
     try {
       await openOmoAccountDetails(
@@ -1221,11 +1222,9 @@ class _OmoAccountPageState extends State<OmoAccountPage> {
     final source = widget.source, revision = widget.client.revision;
     setState(() => _appearanceBusy = true);
     try {
-      await pickLocalAppearanceImage(
-        context,
-        imageKey: 'profile:$source',
-        title: t.omoAccount.chooseBackground,
-        aspectRatio: 16 / 9,
+      await editPluginProfileWallpaper(
+        context: context,
+        source: source,
         canCommit: () =>
             mounted &&
             widget.source == source &&
@@ -1236,11 +1235,19 @@ class _OmoAccountPageState extends State<OmoAccountPage> {
     }
   }
 
-  Future<void> _openFollowing(OmoFavorite favorite) async {
-    final open = OmoNativeHistoryScope.maybeOf(context)?.openEntry;
-    if (open == null) throw const OmoSiteException('unavailable');
-    await open(
-      OmoHistoryEntry(url: favorite.item.detailUrl, title: favorite.item.title),
+  Future<void> _openFollowing(
+    OmoFavorite favorite, [
+    ShelfCoverTransition? cover,
+  ]) async {
+    final scope = OmoNativeHistoryScope.maybeOf(context);
+    if (scope == null) throw const OmoSiteException('unavailable');
+    await scope.open(
+      OmoHistoryEntry(
+        url: favorite.item.detailUrl,
+        title: favorite.item.title,
+        coverUrl: favorite.item.coverUrl,
+      ),
+      cover,
     );
   }
 
@@ -1251,9 +1258,24 @@ class _OmoAccountPageState extends State<OmoAccountPage> {
       return;
     }
     final scope = OmoNativeHistoryScope.maybeOf(context);
-    final open = scope?.openEntry,
-        client = widget.client,
-        source = widget.source;
+    final client = widget.client, source = widget.source;
+    Future<void> open(ApiVideoItem item, [ShelfCoverTransition? cover]) async {
+      if (!mounted ||
+          scope == null ||
+          widget.client != client ||
+          widget.source != source) {
+        throw const OmoSiteException('unavailable');
+      }
+      await scope.open(
+        OmoHistoryEntry(
+          url: item.detailUrl,
+          title: item.title,
+          coverUrl: item.coverUrl,
+        ),
+        cover,
+      );
+    }
+
     final mode = scope?.mode ?? ApiVideoView.list;
     await Navigator.of(context).push<void>(
       videoPageRoute(
@@ -1266,16 +1288,8 @@ class _OmoAccountPageState extends State<OmoAccountPage> {
             source: source,
             active: true,
             mode: mode,
-            onOpen: (item) async {
-              if (!mounted ||
-                  open == null ||
-                  widget.client != client ||
-                  widget.source != source)
-                throw const OmoSiteException('unavailable');
-              await open(
-                OmoHistoryEntry(url: item.detailUrl, title: item.title),
-              );
-            },
+            onOpen: open,
+            onOpenWithCover: scope?.openEntryWithCover == null ? null : open,
           ),
         ),
       ),
@@ -1293,16 +1307,90 @@ class _OmoAccountPageState extends State<OmoAccountPage> {
         source: widget.source,
         mode: OmoNativeHistoryScope.maybeOf(context)?.mode ?? ApiVideoView.list,
         onOpenRecord: OmoNativeHistoryScope.maybeOf(context)?.openEntry,
+        onOpenRecordWithCover: OmoNativeHistoryScope.maybeOf(
+          context,
+        )?.openEntryWithCover,
       ),
     ),
   );
+  Widget _profileHeader(OmoSiteAccount? account) => LayoutBuilder(
+    builder: (context, constraints) {
+      final theme = Theme.of(context);
+      final groupName = account?.group.trim() ?? '';
+      final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+      final inline = constraints.maxWidth >= 400 * scale.clamp(1.0, 1.8);
+      final action = TextButton.icon(
+        onPressed: _accountDetails,
+        style: TextButton.styleFrom(
+          minimumSize: const Size(44, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        ),
+        icon: const Icon(Icons.manage_accounts_outlined, size: 18),
+        label: Text(t.videoSiteAccount.title),
+      );
+      return PluginProfileHeader(
+        source: widget.source,
+        compactAvatarSize: 52,
+        portraitBuilder: (size) => PluginAccountAvatarButton(
+          key: const ValueKey('omo-my.avatar'),
+          size: size,
+          hasAccount: account != null,
+          glassRim: true,
+          label: t.videoSiteAccount.title,
+          onPressed: _accountDetails,
+          child: OmoAccountAvatar(
+            client: widget.client,
+            revision: _avatarRefresh,
+            source: widget.source,
+            size: size,
+          ),
+        ),
+        details: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              account?.name ??
+                  (_loading
+                      ? t.common.loading
+                      : _error != null
+                      ? t.videoSource.readFailed
+                      : t.videoSource.notSignedIn),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleMedium,
+            ),
+            if (account == null)
+              Text(
+                t.videoPlayback.accountUnconfirmed,
+                style: theme.textTheme.bodySmall,
+              )
+            else if (groupName.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                groupName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+            if (!inline) action,
+          ],
+        ),
+        trailing: inline ? action : null,
+        onWallpaperPressed: _background,
+        wallpaperEnabled: !_appearanceBusy,
+        wallpaperActionKey: const ValueKey('omo-my.background'),
+      );
+    },
+  );
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.client,
     builder: (context, _) {
-      final account = widget.client.account,
-          theme = Theme.of(context),
-          colors = theme.colorScheme;
+      final account = widget.client.account;
       Widget entry(
         IconData icon,
         String title,
@@ -1340,98 +1428,9 @@ class _OmoAccountPageState extends State<OmoAccountPage> {
             28 + NativeNavigationInset.scrollBottom(context),
           ),
           children: [
-            ValueListenableBuilder<Map<String, String>>(
-              valueListenable: LocalAppearanceImages.instance.paths,
-              builder: (context, paths, _) {
-                final path = paths['profile:${widget.source}'];
-                final hasImage = path != null;
-                final foreground = hasImage ? Colors.white : colors.onSurface;
-                return ClipRRect(
-                  borderRadius: BorderRadius.circular(16),
-                  child: Stack(
-                    children: [
-                      if (path != null)
-                        Positioned.fill(
-                          child: Image.file(
-                            File(path),
-                            fit: BoxFit.cover,
-                            cacheWidth: 1000,
-                            errorBuilder: (_, _, _) =>
-                                ColoredBox(color: colors.surfaceContainer),
-                          ),
-                        ),
-                      if (hasImage)
-                        const Positioned.fill(
-                          child: ColoredBox(color: Color(0x99000000)),
-                        ),
-                      Padding(
-                        padding: EdgeInsets.all(hasImage ? 16 : 0),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Theme(
-                              data: hasImage
-                                  ? theme.copyWith(
-                                      textTheme: theme.textTheme.apply(
-                                        bodyColor: foreground,
-                                        displayColor: foreground,
-                                      ),
-                                    )
-                                  : theme,
-                              child: VideoPersonalAccountHeader(
-                                account: {
-                                  'status': account == null
-                                      ? 'unconfirmed'
-                                      : 'signedIn',
-                                  'name': account == null
-                                      ? _loading
-                                            ? t.common.loading
-                                            : _error != null
-                                            ? t.videoSource.readFailed
-                                            : t.videoSource.notSignedIn
-                                      : account.name,
-                                  'summary': account?.group ?? '',
-                                },
-                                page: widget.client.home,
-                                avatarKey: const ValueKey('omo-my.avatar'),
-                                avatar: OmoAccountAvatar(
-                                  client: widget.client,
-                                  revision: _avatarRefresh,
-                                  source: widget.source,
-                                  size: 52,
-                                ),
-                                onAccountSettings: _accountDetails,
-                              ),
-                            ),
-                            if (LocalAppearanceImages.pluginIconKey(
-                                  widget.source,
-                                ) !=
-                                null)
-                              Align(
-                                alignment: AlignmentDirectional.centerEnd,
-                                child: TextButton.icon(
-                                  key: const ValueKey('omo-my.background'),
-                                  onPressed: _appearanceBusy
-                                      ? null
-                                      : _background,
-                                  icon: Icon(
-                                    Icons.wallpaper_outlined,
-                                    size: 18,
-                                    color: foreground,
-                                  ),
-                                  label: Text(
-                                    t.omoAccount.changeBackground,
-                                    style: TextStyle(color: foreground),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+              child: _profileHeader(account),
             ),
             const SizedBox(height: 12),
             SizedBox(
@@ -1476,6 +1475,7 @@ class _OmoAccountPageState extends State<OmoAccountPage> {
                 responsivePreview: true,
                 onViewAll: () => unawaited(_following()),
                 onOpen: _openFollowing,
+                onOpenWithCover: _openFollowing,
               ),
             ),
             group(t.omoAccount.siteServices, [
@@ -1521,6 +1521,7 @@ class OmoPrivateIndexPage extends StatefulWidget {
     required this.kind,
     this.onOpenWebsite,
     this.onOpenRecord,
+    this.onOpenRecordWithCover,
     this.source = '',
     this.mode = ApiVideoView.list,
   });
@@ -1528,6 +1529,8 @@ class OmoPrivateIndexPage extends StatefulWidget {
   final String kind, source;
   final ApiVideoView mode;
   final Future<void> Function(OmoHistoryEntry entry)? onOpenRecord;
+  final Future<void> Function(OmoHistoryEntry, ShelfCoverTransition?)?
+  onOpenRecordWithCover;
   final Future<void> Function(Uri url)? onOpenWebsite;
   @override
   State<OmoPrivateIndexPage> createState() => _OmoPrivateIndexPageState();
@@ -1741,11 +1744,15 @@ class _OmoPrivateIndexPageState extends State<OmoPrivateIndexPage> {
     ),
   );
 
-  Future<void> _openRecord(OmoHistoryEntry entry) async {
+  Future<void> _openRecord(
+    OmoHistoryEntry entry, [
+    ShelfCoverTransition? cover,
+  ]) async {
     if (_openingHistory || _loadedAccountRevision != widget.client.revision)
       return;
     final open = widget.onOpenRecord;
-    if (entry.resume == null || open == null) {
+    final openWithCover = widget.onOpenRecordWithCover;
+    if (entry.resume == null || (open == null && openWithCover == null)) {
       setState(() => _openError = const OmoSiteException('unsupportedHistory'));
       return;
     }
@@ -1754,7 +1761,7 @@ class _OmoPrivateIndexPageState extends State<OmoPrivateIndexPage> {
       _openError = null;
     });
     try {
-      await open(entry);
+      await (openWithCover?.call(entry, cover) ?? open!(entry));
     } catch (error) {
       if (mounted) setState(() => _openError = error);
     } finally {
@@ -1910,6 +1917,12 @@ class _OmoPrivateIndexPageState extends State<OmoPrivateIndexPage> {
                   ],
                 ),
               ),
+              onOpenWithCover: widget.onOpenRecordWithCover == null
+                  ? null
+                  : (item, cover) async {
+                      final entry = cards[item.id];
+                      if (entry != null) await _openRecord(entry, cover);
+                    },
               onOpen: (item) {
                 final entry = cards[item.id];
                 if (entry != null) unawaited(_openRecord(entry));

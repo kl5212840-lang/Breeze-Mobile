@@ -154,6 +154,37 @@ Map<String, Set<String>> comicFacetPathsInScope(
     },
 };
 
+void batchRemoveFavoritesFromFacetScope(
+  Set<String> keys,
+  ShelfFacetSelection selection, {
+  required String currentFolder,
+  required ComicShelfFacetIndex snapshot,
+}) {
+  if (keys.isEmpty) return;
+  final scoped = comicFacetStoredPathsInScope(
+    snapshot,
+    selection,
+    currentFolder: currentFolder,
+  );
+  final paths = <String, Set<String>>{};
+  final all = <String>{};
+  for (final key in keys) {
+    final row = scoped[key];
+    if (row == null || row.values.every((value) => value.isEmpty)) continue;
+    if (selection.scope == ShelfFacetScope.all) {
+      all.addAll(comicFacetRecordKeys(snapshot, key));
+      all.addAll(row.keys);
+    } else {
+      for (final stored in row.entries) {
+        if (stored.value.isNotEmpty) {
+          paths.putIfAbsent(stored.key, () => {}).addAll(stored.value);
+        }
+      }
+    }
+  }
+  ComicLinkService.batchRemoveFavorites(paths, allPaths: all);
+}
+
 void removeComicFromFacetScope(
   String key,
   ShelfFacetSelection selection, {
@@ -200,6 +231,8 @@ void removeComicFromFacetScope(
 
 /// Build a read-only, source-namespaced snapshot; each work is counted once even
 /// when multiple links point to it. Folder identities are sync IDs, never names.
+/// Optional result filters run after canonical identity and folder resolution.
+/// [titleQuery] uses the same public search normalization as [ShelfFacetEntry].
 ComicShelfFacetIndex comicShelfFacetIndexFromSnapshot({
   List<UnifiedComicFavorite> favorites = const [],
   List<UnifiedComicHistory> histories = const [],
@@ -207,6 +240,9 @@ ComicShelfFacetIndex comicShelfFacetIndexFromSnapshot({
   ComicFolderType type = ComicFolderType.favorite,
   required List<ComicFolder> folders,
   required List<ComicLink> links,
+  Set<String>? sources,
+  String titleQuery = '',
+  bool Function(ShelfFacetEntry)? includeEntry,
 }) {
   final byId = {
     for (final f in folders)
@@ -254,7 +290,8 @@ ComicShelfFacetIndex comicShelfFacetIndexFromSnapshot({
           updatedAt: row.updatedAt,
           sortTime: row.createdAt,
           deleted: row.deleted,
-          info: unifiedComicFromUnifiedFavorite(row).toSimplifyEntryInfo(),
+          projectInfo: () =>
+              unifiedComicFromUnifiedFavorite(row).toSimplifyEntryInfo(),
         ),
     ],
     ComicFolderType.history => [
@@ -271,7 +308,8 @@ ComicShelfFacetIndex comicShelfFacetIndexFromSnapshot({
           updatedAt: row.updatedAt,
           sortTime: row.updatedAt,
           deleted: row.deleted,
-          info: unifiedComicFromUnifiedHistory(row).toSimplifyEntryInfo(),
+          projectInfo: () =>
+              unifiedComicFromUnifiedHistory(row).toSimplifyEntryInfo(),
         ),
     ],
     ComicFolderType.download => [
@@ -288,7 +326,8 @@ ComicShelfFacetIndex comicShelfFacetIndexFromSnapshot({
           updatedAt: row.updatedAt,
           sortTime: row.downloadedAt,
           deleted: row.deleted,
-          info: unifiedComicFromUnifiedDownload(row).toSimplifyEntryInfo(),
+          projectInfo: () =>
+              unifiedComicFromUnifiedDownload(row).toSimplifyEntryInfo(),
         ),
     ],
   };
@@ -340,6 +379,13 @@ ComicShelfFacetIndex comicShelfFacetIndexFromSnapshot({
       continue;
     }
     final favorite = row.value;
+    final source = favorite.source.trim();
+    if (sources != null && !sources.contains(source)) continue;
+    // Match the winning persisted record after resolving legacy aliases.
+    if (titleQuery.isNotEmpty &&
+        !normalizePublicSearchText(favorite.title).contains(titleQuery)) {
+      continue;
+    }
     final fields = shelfFacetFieldsFromMetadata(favorite.metadata);
     String creator = '';
     try {
@@ -348,27 +394,27 @@ ComicShelfFacetIndex comicShelfFacetIndexFromSnapshot({
         creator = value['name'] as String;
       }
     } catch (_) {}
-    comics[row.key] = favorite.info;
-    entries.add(
-      ShelfFacetEntry(
-        key: row.key,
-        source: favorite.source.trim(),
-        searchText: _search([
-          favorite.comicId,
-          favorite.title,
-          favorite.description,
-          creator,
-          favorite.titleMeta,
-          ...fields.values.expand((v) => v),
-        ]),
-        folders:
-            type != ComicFolderType.history &&
-                memberships[row.key]?.isNotEmpty == true
-            ? memberships[row.key]!
-            : const {''},
-        fields: fields,
-      ),
+    final entry = ShelfFacetEntry(
+      key: row.key,
+      source: source,
+      searchText: _search([
+        favorite.comicId,
+        favorite.title,
+        favorite.description,
+        creator,
+        favorite.titleMeta,
+        ...fields.values.expand((v) => v),
+      ]),
+      folders:
+          type != ComicFolderType.history &&
+              memberships[row.key]?.isNotEmpty == true
+          ? memberships[row.key]!
+          : const {''},
+      fields: fields,
     );
+    if (includeEntry != null && !includeEntry(entry)) continue;
+    entries.add(entry);
+    comics[row.key] = favorite.projectInfo();
   }
   return ComicShelfFacetIndex(
     entries: List.unmodifiable(entries),
@@ -398,7 +444,12 @@ ComicShelfFacetIndex comicShelfFacetIndexFromSnapshot({
   );
 }
 
-ComicShelfFacetIndex loadComicShelfFacetIndex({required ComicFolderType type}) {
+ComicShelfFacetIndex loadComicShelfFacetIndex({
+  required ComicFolderType type,
+  Set<String>? sources,
+  String titleQuery = '',
+  bool Function(ShelfFacetEntry)? includeEntry,
+}) {
   final folderQuery = objectbox.comicFolderBox
       .query(ComicFolder_.typeData.equals(type.name))
       .build();
@@ -419,6 +470,9 @@ ComicShelfFacetIndex loadComicShelfFacetIndex({required ComicFolderType type}) {
           : const [],
       folders: folderQuery.find(),
       links: linkQuery.find(),
+      sources: sources,
+      titleQuery: titleQuery,
+      includeEntry: includeEntry,
     );
   } finally {
     folderQuery.close();
@@ -441,7 +495,7 @@ class _ComicFacetRow {
     required this.updatedAt,
     required this.sortTime,
     required this.deleted,
-    required this.info,
+    required this.projectInfo,
   });
   final String uniqueKey,
       source,
@@ -453,5 +507,5 @@ class _ComicFacetRow {
       metadata;
   final DateTime updatedAt, sortTime;
   final bool deleted;
-  final ComicSimplifyEntryInfo info;
+  final ComicSimplifyEntryInfo Function() projectInfo;
 }

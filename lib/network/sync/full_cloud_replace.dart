@@ -32,8 +32,11 @@ String _structured(Object? value) =>
     _hash(utf8.encode(jsonEncode(_canonical(value))));
 String get _root => SyncArchiveContext.currentRoot;
 
+enum FullCloudReplaceStaleReason { preview, connection, cloudData }
+
 class FullCloudReplaceStale implements Exception {
-  const FullCloudReplaceStale();
+  const FullCloudReplaceStale(this.reason);
+  final FullCloudReplaceStaleReason reason;
 }
 
 /// A failed write may have reached the server even when its response was lost.
@@ -80,32 +83,6 @@ class FullCloudLocalSnapshot {
   final ChapterProgressArchive chapters;
   final AppearanceSyncManifest appearance;
   final Map<String, List<int>> resources;
-
-  String get fingerprint {
-    final settingValues = jsonDecode(jsonEncode(settings)) as Map;
-    settingValues.remove('syncTime');
-    for (final block in (settingValues['blocks'] as Map).values) {
-      (block as Map).remove('updatedAt');
-    }
-    final videoValues = jsonDecode(jsonEncode(video)) as Map;
-    // A read-only observation of an unjournalled preference can assign a fresh
-    // observation clock. Compare its intent rather than that synthetic clock.
-    final portable = videoValues['portable'];
-    if (portable is Map && portable['entries'] is Map) {
-      for (final row in (portable['entries'] as Map).values) {
-        (row as Map).remove('updatedAt');
-      }
-    }
-    videoValues.remove('portableSha256');
-    return _structured([
-      comic,
-      settingValues,
-      videoValues,
-      utf8.decode(chapters.encode()),
-      appearance.toJson(),
-      {for (final e in resources.entries) e.key: _hash(e.value)},
-    ]);
-  }
 
   static Future<FullCloudLocalSnapshot> capture(
     GlobalSettingState state, {
@@ -165,15 +142,8 @@ class FullCloudLocalSnapshot {
 }
 
 class FullCloudReplacePlan {
-  FullCloudReplacePlan._(
-    this._owner,
-    this._local,
-    this._current,
-    this._legacy,
-    this.counts,
-  );
+  FullCloudReplacePlan._(this._owner, this._current, this._legacy, this.counts);
   final FullCloudReplaceService _owner;
-  final FullCloudLocalSnapshot _local;
   final _ArchiveView _current, _legacy;
   final Map<String, FullCloudReplaceCount> counts;
   bool _used = false;
@@ -197,19 +167,29 @@ class FullCloudReplaceService {
     GlobalSettingState Function() state,
   ) {
     final initial = state();
-    final initialConfig = jsonEncode(initial.syncSetting.toJson());
+    final initialConnection = _connection(initial.syncSetting);
     final adapter = createSyncArchiveAdapter(initial);
     if (adapter == null) throw StateError('Sync is not configured');
     return FullCloudReplaceService(
       adapter: adapter,
       captureLocal: () => FullCloudLocalSnapshot.capture(state()),
       guard: () {
-        if (jsonEncode(state().syncSetting.toJson()) != initialConfig) {
-          throw const FullCloudReplaceStale();
+        if (_connection(state().syncSetting) != initialConnection) {
+          throw const FullCloudReplaceStale(
+            FullCloudReplaceStaleReason.connection,
+          );
         }
       },
     );
   }
+
+  static Object? _connection(SyncSettingState state) =>
+      switch (state.syncServiceType) {
+        SyncServiceType.none => null,
+        SyncServiceType.webdav => state.webdavSetting,
+        SyncServiceType.s3 => state.s3Setting,
+      };
+
   final ScopedSyncArchiveAdapter adapter;
   final Future<FullCloudLocalSnapshot> Function() captureLocal;
   final void Function()? guard;
@@ -260,72 +240,94 @@ class FullCloudReplaceService {
       transport.useFullReplaceStaging(next.keys.toSet(), reset: false);
   }
 
-  Future<FullCloudReplacePlan> preview() => runExclusiveStorageOperation(
-    () async {
-      guard?.call();
-      await _loadPending();
-      final local = await captureLocal();
-      final budget = _Budget();
-      final current = await _read(adapter, budget);
-      final legacyReader = adapter.legacyReader;
-      final legacy = legacyReader == null
-          ? _ArchiveView()
-          : await _read(legacyReader, budget);
-      if (legacy.digests.isNotEmpty &&
-          legacyReader?.supportsFullLegacyReplace != true) {
-        throw StateError('Transport cannot replace legacy managed files');
-      }
-      // Validate the complete local payload before offering confirmation too.
-      final localInventory = _Inventory();
-      final localBudget = _Budget();
-      final chapterBytes = local.chapters.encode();
-      localBudget.add(chapterBytes.length);
-      localInventory.addChapters(ChapterProgressArchive.decode(chapterBytes));
-      for (final bytes in local.resources.values) {
-        localBudget.add(bytes.length);
-      }
-      for (final entry in {
-        'comic': local.comic,
-        'settings': local.settings,
-        'video': local.video,
-      }.entries) {
-        final bytes = await _encode(
-          entry.key,
-          utf8.encode(jsonEncode(entry.value)),
+  Future<FullCloudReplacePlan> preview() =>
+      runExclusiveStorageOperation(() async {
+        guard?.call();
+        await _loadPending();
+        final budget = _Budget();
+        final current = await _read(adapter, budget, fresh: false);
+        final legacyReader = adapter.legacyReader;
+        final legacy = legacyReader == null
+            ? _ArchiveView()
+            : await _read(legacyReader, budget);
+        if (legacy.digests.isNotEmpty &&
+            legacyReader?.supportsFullLegacyReplace != true) {
+          throw StateError('Transport cannot replace legacy managed files');
+        }
+        final (_, inventory) = await _prepareLocal(await captureLocal());
+        return FullCloudReplacePlan._(
+          this,
+          current,
+          legacy,
+          Map.unmodifiable(
+            inventory.compare(current.inventory.union(legacy.inventory)),
+          ),
         );
-        localBudget.add(bytes.length);
-        await _validate(entry.key, '${entry.key}_1.bin', bytes, localInventory);
-      }
-      localInventory.add('appearance', local.appearance.toJson());
-      _verifyResources(local.appearance, local.resources);
-      final remoteInventory = current.inventory.union(legacy.inventory);
-      guard?.call();
-      return FullCloudReplacePlan._(
-        this,
-        local,
-        current,
-        legacy,
-        Map.unmodifiable(localInventory.compare(remoteInventory)),
+      });
+
+  Future<(Map<String, List<int>>, _Inventory)> _prepareLocal(
+    FullCloudLocalSnapshot local,
+  ) async {
+    final inventory = _Inventory();
+    final budget = _Budget();
+    final payloads = <String, List<int>>{};
+    final chapters = local.chapters.encode();
+    budget.add(chapters.length);
+    inventory.addChapters(ChapterProgressArchive.decode(chapters));
+    if (local.chapters.rows.isNotEmpty) {
+      payloads['chapter'] = await videoCodec.encode(chapters);
+    }
+    for (final bytes in local.resources.values) {
+      budget.add(bytes.length);
+    }
+    for (final entry in {
+      'comic': local.comic,
+      'settings': local.settings,
+      'video': local.video,
+    }.entries) {
+      final bytes = await _encode(
+        entry.key,
+        utf8.encode(jsonEncode(entry.value)),
       );
-    },
-  );
+      budget.add(bytes.length);
+      await _validate(entry.key, '${entry.key}_1.bin', bytes, inventory);
+      payloads[entry.key] = bytes;
+    }
+    final artwork = local.appearance.toJson();
+    inventory.add('appearance', artwork);
+    _verifyResources(local.appearance, local.resources);
+    payloads['appearance'] = utf8.encode(jsonEncode(artwork));
+    guard?.call();
+    return (payloads, inventory);
+  }
 
   Future<void> commit(
-    FullCloudReplacePlan plan,
-  ) => runExclusiveStorageOperation(() async {
-    if (!identical(plan._owner, this) || plan._used)
-      throw const FullCloudReplaceStale();
+    FullCloudReplacePlan plan, {
+    void Function()? onWriteStarting,
+    void Function(int checked, int total)? onCloudCheckProgress,
+  }) => runExclusiveStorageOperation(() async {
+    if (!identical(plan._owner, this) || plan._used) {
+      throw const FullCloudReplaceStale(FullCloudReplaceStaleReason.preview);
+    }
     plan._used = true;
     var changed = false;
     try {
       guard?.call();
-      if ((await captureLocal()).fingerprint != plan._local.fingerprint)
-        throw const FullCloudReplaceStale();
+      // The confirmation is the point at which the local data is chosen.
+      // Once captured, all checks and writes use this one local snapshot.
+      final local = await captureLocal();
+      final (payloads, _) = await _prepareLocal(local);
       final current = Map<String, String>.of(plan._current.digests);
       final legacy = Map<String, String>.of(plan._legacy.digests);
-      await _check(adapter, current);
-      if (adapter.legacyReader != null)
-        await _check(adapter.legacyReader!, legacy);
+      final total = current.length + legacy.length;
+      var checked = 0;
+      void reportFile() => onCloudCheckProgress?.call(++checked, total);
+
+      onCloudCheckProgress?.call(checked, total);
+      await _check(adapter, current, onVerified: reportFile);
+      if (adapter.legacyReader case final legacyReader?) {
+        await _check(legacyReader, legacy, onVerified: reportFile);
+      }
       // Unique publication names leave the old committed snapshots readable
       // until the replacement set and both MD5 commit markers are verified.
       final random = Random.secure();
@@ -339,33 +341,18 @@ class FullCloudReplaceService {
         ).firstMatch(path.split('/').last);
         if (match != null) stamp = max(stamp, int.parse(match[1]!) + 1);
       }
-      final local = plan._local;
+      final artwork = payloads['appearance']!;
       final outgoing = <String, List<int>>{
         for (final entry in local.resources.entries)
           '$_root/appearance_resource_${entry.key}.bin': entry.value,
-        '$_root/comic_$stamp.bin': await _encode(
-          'comic',
-          utf8.encode(jsonEncode(local.comic)),
-        ),
-        '$_root/settings_$stamp.bin': await _encode(
-          'settings',
-          utf8.encode(jsonEncode(local.settings)),
-        ),
-        '$_root/video_library_$nonce.bin': await _encode(
-          'video',
-          utf8.encode(jsonEncode(local.video)),
-        ),
-        if (local.chapters.rows.isNotEmpty)
-          '$_root/chapter_progress_v1_$nonce.bin': await videoCodec.encode(
-            local.chapters.encode(),
-          ),
+        '$_root/comic_$stamp.bin': payloads['comic']!,
+        '$_root/settings_$stamp.bin': payloads['settings']!,
+        '$_root/video_library_$nonce.bin': payloads['video']!,
+        if (payloads['chapter'] case final chapter?)
+          '$_root/chapter_progress_v1_$nonce.bin': chapter,
+        '$_root/appearance_${nonce}_${_hash(artwork)}.bin': artwork,
       };
-      final artwork = utf8.encode(jsonEncode(local.appearance.toJson()));
-      outgoing['$_root/appearance_${nonce}_${_hash(artwork)}.bin'] = artwork;
       guard?.call();
-      await _check(adapter, current);
-      if (adapter.legacyReader != null)
-        await _check(adapter.legacyReader!, legacy);
       // First possible remote write. ensureRemoteReady also rechecks the existing
       // protection profile; preview never calls it or writes control information.
       // Persist only publication names/digests before a write can be interrupted.
@@ -385,6 +372,7 @@ class FullCloudReplaceService {
             ),
           ),
       });
+      onWriteStarting?.call();
       changed = true;
       await adapter.ensureRemoteReady();
       for (final entry in outgoing.entries) {
@@ -396,8 +384,11 @@ class FullCloudReplaceService {
           // Content-addressed image names are stable across retries. Only our
           // certified interrupted publication may be repaired at that name;
           // all other same-name content changes remain stale.
-          if (_pending[entry.key] != outgoingDigest)
-            throw const FullCloudReplaceStale();
+          if (_pending[entry.key] != outgoingDigest) {
+            throw const FullCloudReplaceStale(
+              FullCloudReplaceStaleReason.cloudData,
+            );
+          }
           await _checkFile(adapter, entry.key, existing);
         }
         await adapter.uploadRemoteFile(entry.key, entry.value);
@@ -449,10 +440,15 @@ class FullCloudReplaceService {
           legacy.remove(path);
         }
       }
-      await _check(adapter, current);
-      if (oldReader != null) await _check(oldReader, legacy);
       // Read the final archive through the same production format validators.
-      await _read(adapter, _Budget());
+      final published = await _read(adapter, _Budget());
+      if (_structured(published.digests) != _structured(current)) {
+        throw const FullCloudReplaceStale(
+          FullCloudReplaceStaleReason.cloudData,
+        );
+      }
+      await _checkListing(adapter, current);
+      if (oldReader != null) await _check(oldReader, legacy);
       guard?.call();
       if (!await (await SharedPreferences.getInstance()).remove(_pendingKey)) {
         throw StateError('Replacement recovery metadata cleanup failed');
@@ -522,17 +518,26 @@ class FullCloudReplaceService {
 
   Future<_ArchiveView> _read(
     ScopedSyncArchiveAdapter reader,
-    _Budget budget,
-  ) async {
+    _Budget budget, {
+    bool fresh = true,
+  }) async {
     final view = _ArchiveView();
+    final transport = reader.transport;
+    if (transport is BackupProtectionSyncAdapter) {
+      await transport.guardFullReplace();
+    }
     final paths = await _listing(reader);
     final resources = <String, List<int>>{};
     final manifests = <AppearanceSyncManifest>[];
     for (final path in paths) {
       guard?.call();
-      final transport = reader.transport;
       final bytes = transport is BackupProtectionSyncAdapter
-          ? await transport.readFreshForFullReplace(path, budget.remaining)
+          ? await transport.readForFullReplace(
+              path,
+              budget.remaining,
+              fresh: fresh,
+              checkProtection: false,
+            )
           : await reader.downloadBoundedFile(path, budget.remaining);
       budget.add(bytes.length);
       view.digests[path] = _hash(bytes);
@@ -606,17 +611,33 @@ class FullCloudReplaceService {
     for (final manifest in manifests) {
       _verifyResources(manifest, resources, incomplete: incomplete);
     }
+    if (transport is BackupProtectionSyncAdapter) {
+      await transport.guardFullReplace();
+    }
     return view;
   }
 
   Future<void> _check(
     ScopedSyncArchiveAdapter reader,
-    Map<String, String> expected,
-  ) async {
+    Map<String, String> expected, {
+    void Function()? onVerified,
+  }) async {
     guard?.call();
     await _checkListing(reader, expected);
-    for (final entry in expected.entries) {
-      await _checkFile(reader, entry.key, entry.value);
+    final files = expected.entries.toList();
+    const maxParallelReads = 4;
+    for (var start = 0; start < files.length; start += maxParallelReads) {
+      // The listings bracket fresh downloads of each exact payload and keep
+      // cloud protection checked without a separate list for every file.
+      await Future.wait([
+        for (final entry in files.skip(start).take(maxParallelReads))
+          _checkFile(
+            reader,
+            entry.key,
+            entry.value,
+            checkProtection: false,
+          ).then((_) => onVerified?.call()),
+      ]);
     }
     await _checkListing(reader, expected);
   }
@@ -630,20 +651,28 @@ class FullCloudReplaceService {
       await transport.guardFullReplace();
     final actual = await _listing(reader);
     final wanted = expected.keys.toList()..sort();
-    if (jsonEncode(actual) != jsonEncode(wanted))
-      throw const FullCloudReplaceStale();
+    if (jsonEncode(actual) != jsonEncode(wanted)) {
+      throw const FullCloudReplaceStale(FullCloudReplaceStaleReason.cloudData);
+    }
   }
 
   Future<void> _checkFile(
     ScopedSyncArchiveAdapter reader,
     String path,
-    String digest,
-  ) async {
+    String digest, {
+    bool checkProtection = true,
+  }) async {
     final transport = reader.transport;
     final bytes = transport is BackupProtectionSyncAdapter
-        ? await transport.readFreshForFullReplace(path, _Budget.fileLimit)
+        ? await transport.readForFullReplace(
+            path,
+            _Budget.fileLimit,
+            checkProtection: checkProtection,
+          )
         : await reader.downloadBoundedFile(path, _Budget.fileLimit);
-    if (_hash(bytes) != digest) throw const FullCloudReplaceStale();
+    if (_hash(bytes) != digest) {
+      throw const FullCloudReplaceStale(FullCloudReplaceStaleReason.cloudData);
+    }
   }
 }
 

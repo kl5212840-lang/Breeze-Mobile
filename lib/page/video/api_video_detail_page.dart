@@ -1,3 +1,5 @@
+import 'package:zephyr/page/video/video_cover_transition.dart';
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 import 'package:zephyr/widgets/app_interface_style.dart';
 import 'package:zephyr/page/video/video_detail_sections.dart';
 import 'package:zephyr/page/video/video_playback_download_adapter.dart';
@@ -59,6 +61,7 @@ class ApiVideoDetailPage extends StatefulWidget {
     this.store,
     this.siteClient,
     this.initialLocalSession,
+    this.coverTransition,
   });
   final ApiVideoRepository repository;
   final ApiVideoItem initialItem;
@@ -68,6 +71,7 @@ class ApiVideoDetailPage extends StatefulWidget {
   final VideoLibraryStore? store;
   final OmoSiteClient? siteClient;
   final NativePlaybackSession? initialLocalSession;
+  final ShelfCoverTransition? coverTransition;
   @override
   State<ApiVideoDetailPage> createState() => _ApiVideoDetailPageState();
 }
@@ -85,17 +89,21 @@ class _ApiVideoDetailPageState extends State<ApiVideoDetailPage>
   late final Future<void> _initialLibraryRead;
   static const _firstActionReadTimeout = Duration(seconds: 2);
   bool _detailsPresented = false;
+  Animation<double>? _coverRoute;
+  bool _coverArrived = false;
   bool get _initialDetailPending =>
       !_detailsPresented && widget.initialLocalSession == null;
   NativePlaybackSession? _initialSession;
   Uri? _currentWatch;
   Uri? _initialProgressWatch;
   Uri? _pendingWatch;
+  Uri? _discussionWatch;
   VideoDownloadResolutionOwner? _initialResolutionOwner;
   VideoEpisodeSequence? _initialEpisodeSequence;
   bool _initialPickerOpen = false;
   ModalRoute<dynamic>? _initialPickerRoute;
   final _playerKey = GlobalKey<NativeVideoPageState>();
+  final _detailAreaKey = GlobalKey();
   final _detailScroll = ScrollController();
   final _expandedCreditRoles = <String>{};
   final _candidateItems = <Uri, ApiVideoItem>{};
@@ -141,7 +149,7 @@ class _ApiVideoDetailPageState extends State<ApiVideoDetailPage>
     super.initState();
     final original = widget.repository;
     _initialSession = widget.initialLocalSession;
-    _currentWatch = _initialSession?.watchUrl;
+    _discussionWatch = _currentWatch = _initialSession?.watchUrl;
     if (original.network == null &&
         SourceNetworkPolicies.supports(original.source)) {
       final lease = _ownedLease = SourceNetworkPolicies.acquire(
@@ -176,7 +184,26 @@ class _ApiVideoDetailPageState extends State<ApiVideoDetailPage>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_posterTransition == null || _coverArrived) return;
+    final route = ModalRoute.of(context)?.animation;
+    if (identical(route, _coverRoute)) return;
+    _coverRoute?.removeStatusListener(_coverRouteChanged);
+    _coverRoute = route;
+    _coverArrived = route?.isCompleted ?? true;
+    if (!_coverArrived) route?.addStatusListener(_coverRouteChanged);
+  }
+
+  void _coverRouteChanged(AnimationStatus status) {
+    if (status != AnimationStatus.completed) return;
+    _coverRoute?.removeStatusListener(_coverRouteChanged);
+    setState(() => _coverArrived = true);
+  }
+
+  @override
   void dispose() {
+    _coverRoute?.removeStatusListener(_coverRouteChanged);
     _stopInitialResolution();
     _stopLineProbes();
     unawaited(_probeNetworkSubscription?.cancel());
@@ -811,6 +838,7 @@ class _ApiVideoDetailPageState extends State<ApiVideoDetailPage>
     _stopInitialResolution();
     _clearActionNotice();
     setState(() {
+      _discussionWatch ??= _pendingWatch ?? target;
       _pendingWatch = target;
       _resolvingLines.clear();
       _preparing = true;
@@ -882,6 +910,7 @@ class _ApiVideoDetailPageState extends State<ApiVideoDetailPage>
           _playbackItem = playback.item;
           _initialSession = playback.session;
           _currentWatch = playback.session.watchUrl;
+          _discussionWatch = _discussionWatchFor(playback.session.watchUrl);
           _initialProgressWatch = candidate == target ? null : target;
           _preparing = false;
         });
@@ -1085,14 +1114,12 @@ class _ApiVideoDetailPageState extends State<ApiVideoDetailPage>
     Future<void> Function(AsyncCallback)? hold,
   }) async {
     final client = widget.siteClient;
-    final id = _item.vodId, episodeId = watch.queryParameters['episode'] ?? '';
+    final discussionWatch = _discussionWatch ?? watch;
+    final id = _item.vodId;
+    final episodeId = discussionWatch.queryParameters['episode'] ?? '';
     if (client == null || id.isEmpty || (!work && episodeId.isEmpty)) return;
     Future<void> open() async {
-      final episode = _item.lines
-          .where((l) => l.id == watch.queryParameters['line'])
-          .expand((l) => l.episodes)
-          .where((e) => e.id == episodeId)
-          .firstOrNull;
+      final episode = _episodeIn(_item, discussionWatch);
       final website = episode?.webPlaybackUrls.firstOrNull ?? _item.detailUrl;
       final discussion =
           _item.discussionUrl ?? client.home.resolve('/square.html?vod_id=$id');
@@ -1127,19 +1154,29 @@ class _ApiVideoDetailPageState extends State<ApiVideoDetailPage>
     }
   }
 
-  Future<void> _related(ApiVideoItem item) => Navigator.of(context).push<void>(
-    videoPageRoute(
-      settings: videoDetailRouteSettings(_repository.source),
-      networkSource: _repository.source,
-      network: _repository.network,
-      builder: (_) => ApiVideoDetailPage(
-        repository: _repository,
-        initialItem: item,
-        store: _store,
-        siteClient: widget.siteClient,
-      ),
-    ),
-  );
+  Widget _relatedPoster(ApiVideoItem item, VideoCoverOrigin? origin) {
+    final thumbnail = VideoThumbnail(
+      url: item.coverUrl?.toString() ?? '',
+      referrer: item.detailUrl,
+    );
+    return origin?.poster(thumbnail) ?? thumbnail;
+  }
+
+  Future<void> _related(ApiVideoItem item, {ShelfCoverTransition? cover}) =>
+      Navigator.of(context).push<void>(
+        videoPageRoute(
+          settings: videoDetailRouteSettings(_repository.source),
+          networkSource: _repository.source,
+          network: _repository.network,
+          builder: (_) => ApiVideoDetailPage(
+            repository: _repository,
+            initialItem: item,
+            coverTransition: cover,
+            store: _store,
+            siteClient: widget.siteClient,
+          ),
+        ),
+      );
 
   Future<void> _credit(ApiVideoCredit credit) =>
       Navigator.of(context).push<void>(
@@ -1161,15 +1198,31 @@ class _ApiVideoDetailPageState extends State<ApiVideoDetailPage>
       _item;
 
   ApiVideoEpisode? _episodeFor(NativePlaybackSession session) =>
-      _playbackDetails(session.watchUrl).lines
-          .where((line) => line.id == session.watchUrl.queryParameters['line'])
-          .firstOrNull
-          ?.episodes
-          .where(
-            (episode) =>
-                episode.id == session.watchUrl.queryParameters['episode'],
-          )
-          .firstOrNull;
+      _episodeIn(_playbackDetails(session.watchUrl), session.watchUrl);
+
+  ApiVideoEpisode? _episodeIn(ApiVideoItem item, Uri watch) => item.lines
+      .where((line) => line.id == watch.queryParameters['line'])
+      .firstOrNull
+      ?.episodes
+      .where((episode) => episode.id == watch.queryParameters['episode'])
+      .firstOrNull;
+
+  Uri _discussionWatchFor(Uri next) {
+    final previous = _discussionWatch;
+    if (previous == null || previous == next) return next;
+    final episode = _episodeIn(_item, previous);
+    final line = _item.lines
+        .where((line) => line.id == next.queryParameters['line'])
+        .firstOrNull;
+    // A line can assign a different numeric ID to the same episode. The
+    // discussion keeps its existing owner when the episode match is verified.
+    if (episode != null &&
+        line != null &&
+        _item.matchingEpisode(line, episode)?.watchUrl == next) {
+      return previous;
+    }
+    return next;
+  }
 
   String _lineDetail(Uri? target) {
     if (_resolvingLines.contains(target)) return t.videoSource.lineResolving;
@@ -1486,13 +1539,25 @@ class _ApiVideoDetailPageState extends State<ApiVideoDetailPage>
     builder: (context) => VideoNetworkScope(
       source: _repository.source,
       network: _repository.network,
-      child: _buildPage(context),
+      child: CoverTransitionHost(
+        transition: _posterTransition,
+        child: _buildPage(context),
+      ),
     ),
   );
 
+  ShelfCoverTransition? get _posterTransition =>
+      _repository.capabilities.animePresentation
+      ? widget.coverTransition
+      : null;
+
   Widget _buildPage(BuildContext context) {
     final session = _initialSession;
-    if (session == null || _openingInitialLink) {
+    // The inline player's chrome changes width-dependent geometry. Finish the
+    // incoming poster flight in the layout it measured before mounting it.
+    if (session == null ||
+        _openingInitialLink ||
+        (_coverRoute != null && !_coverArrived)) {
       return Scaffold(
         backgroundColor: Theme.of(context).colorScheme.surface,
         body: VideoPageSafeArea(
@@ -1824,6 +1889,7 @@ class _ApiVideoDetailPageState extends State<ApiVideoDetailPage>
         if (mounted) {
           setState(() {
             _currentWatch = loaded.session.watchUrl;
+            _discussionWatch = _discussionWatchFor(loaded.session.watchUrl);
             _playbackItem = _candidateItems.remove(_currentWatch);
           });
         }
@@ -1965,6 +2031,8 @@ class _ApiVideoDetailPageState extends State<ApiVideoDetailPage>
     Widget? tools,
   }) {
     return Theme(
+      // Preparation and the mounted player share one details subtree.
+      key: _detailAreaKey,
       data: videoBrowseTheme(Theme.of(context)),
       child: Builder(
         builder: (context) => _themedDetailArea(
@@ -1985,7 +2053,7 @@ class _ApiVideoDetailPageState extends State<ApiVideoDetailPage>
     Future<void> Function(AsyncCallback)? hold,
     Widget? tools,
   }) {
-    if (_initialDetailPending) {
+    if (_initialDetailPending && _posterTransition == null) {
       return Center(
         key: const ValueKey('api-detail.initial-loading'),
         child: Text(
@@ -2004,9 +2072,10 @@ class _ApiVideoDetailPageState extends State<ApiVideoDetailPage>
         tools: tools,
       );
     }
-    final current = session?.watchUrl ?? _currentWatch ?? _pendingWatch;
+    final current =
+        _discussionWatch ?? session?.watchUrl ?? _currentWatch ?? _pendingWatch;
     final episodeId = current?.queryParameters['episode'] ?? '';
-    final episode = session == null ? null : _episodeFor(session);
+    final episode = current == null ? null : _episodeIn(_item, current);
     return Column(
       children: [
         Row(
@@ -2030,7 +2099,9 @@ class _ApiVideoDetailPageState extends State<ApiVideoDetailPage>
                           ? Theme.of(context).colorScheme.primary
                           : Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
-                    onPressed: () => _selectDetailTab(selected),
+                    onPressed: _initialDetailPending
+                        ? null
+                        : () => _selectDetailTab(selected),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -2067,6 +2138,7 @@ class _ApiVideoDetailPageState extends State<ApiVideoDetailPage>
               ),
               _commentsMounted && _item.vodId.isNotEmpty && episodeId.isNotEmpty
                   ? OmoDiscussionPanel(
+                      key: ValueKey((client, _item.vodId, episodeId)),
                       client: client,
                       vodId: _item.vodId,
                       episodeId: episodeId,
@@ -2118,6 +2190,16 @@ class _ApiVideoDetailPageState extends State<ApiVideoDetailPage>
     });
   }
 
+  Widget _singleResourceLine(ThemeData theme, ColorScheme colors) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Text(
+      t.videoPlayback.singleResourceLine,
+      style: theme.textTheme.bodySmall?.copyWith(
+        color: colors.onSurfaceVariant,
+      ),
+    ),
+  );
+
   Widget _details(
     BuildContext context,
     NativePlaybackSession? session, {
@@ -2127,6 +2209,7 @@ class _ApiVideoDetailPageState extends State<ApiVideoDetailPage>
   }) {
     final theme = Theme.of(context), colors = theme.colorScheme;
     final saved = _library?.contains(_repository.source, _item.id) == true;
+    final anime = _repository.capabilities.animePresentation;
     const creditTextPadding = 12.0;
     Widget labeled(
       String label,
@@ -2394,24 +2477,9 @@ class _ApiVideoDetailPageState extends State<ApiVideoDetailPage>
             ?.episodes
             .length ??
         0;
-    return ListView(
-      key: PageStorageKey('api-detail.${_item.id}'),
-      controller: _detailScroll,
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-      children: [
-        if (_item.lines.length == 1)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(
-              t.videoPlayback.singleResourceLine,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colors.onSurfaceVariant,
-              ),
-            ),
-          ),
-        if (_repository.capabilities.animePresentation &&
-            _item.coverUrl != null)
-          Row(
+    final workHeading =
+        anime && (_item.coverUrl != null || _posterTransition != null)
+        ? Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               ClipRRect(
@@ -2424,9 +2492,16 @@ class _ApiVideoDetailPageState extends State<ApiVideoDetailPage>
                       _item.sourceDuration,
                       clockFallback: _item.remarks,
                     ),
-                    child: VideoThumbnail(
-                      url: '${_item.coverUrl}',
-                      referrer: _item.detailUrl,
+                    child: VideoCoverDestination(
+                      transition: _posterTransition,
+                      radius: 10,
+                      imageIdentity: _item.coverUrl,
+                      blendDecodedImage: true,
+                      builder: (onImageReady) => VideoThumbnail(
+                        url: _item.coverUrl?.toString() ?? '',
+                        referrer: _item.detailUrl,
+                        onImageReady: onImageReady,
+                      ),
                     ),
                   ),
                 ),
@@ -2435,8 +2510,32 @@ class _ApiVideoDetailPageState extends State<ApiVideoDetailPage>
               Expanded(child: heading),
             ],
           )
-        else
-          heading,
+        : heading;
+    Widget detailList({required List<Widget> children}) => ListView(
+      key: PageStorageKey('api-detail.${_item.id}'),
+      controller: _detailScroll,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+      children: children,
+    );
+    if (_initialDetailPending) {
+      return detailList(
+        children: [
+          workHeading,
+          Padding(
+            key: const ValueKey('api-detail.initial-loading'),
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Text(t.common.loading, style: theme.textTheme.bodyMedium),
+          ),
+        ],
+      );
+    }
+    return detailList(
+      children: [
+        if (_item.lines.length == 1 && !anime)
+          _singleResourceLine(theme, colors),
+        workHeading,
+        if (_item.lines.length == 1 && anime)
+          _singleResourceLine(theme, colors),
         const SizedBox(height: 12),
         if (tools != null) ...[
           DecoratedBox(
@@ -2641,10 +2740,17 @@ class _ApiVideoDetailPageState extends State<ApiVideoDetailPage>
               separatorBuilder: (_, _) => const SizedBox(width: 12),
               itemBuilder: (_, index) {
                 final item = _item.related[index];
-                return SizedBox(
+                Widget card(VideoCoverOrigin? origin) => SizedBox(
                   width: 128,
                   child: InkWell(
-                    onTap: () => _visit(() => _related(item), navigate),
+                    onTap: origin == null
+                        ? () => _visit(() => _related(item), navigate)
+                        : () => origin.open(
+                            (cover) => _visit(
+                              () => _related(item, cover: cover),
+                              navigate,
+                            ),
+                          ),
                     borderRadius: BorderRadius.circular(10),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2659,10 +2765,7 @@ class _ApiVideoDetailPageState extends State<ApiVideoDetailPage>
                                 item.sourceDuration,
                                 clockFallback: item.remarks,
                               ),
-                              child: VideoThumbnail(
-                                url: item.coverUrl?.toString() ?? '',
-                                referrer: item.detailUrl,
-                              ),
+                              child: _relatedPoster(item, origin),
                             ),
                           ),
                         ),
@@ -2677,6 +2780,13 @@ class _ApiVideoDetailPageState extends State<ApiVideoDetailPage>
                     ),
                   ),
                 );
+                return _repository.capabilities.animePresentation
+                    ? VideoCoverSource(
+                        key: ValueKey((item.id, index)),
+                        radius: 10,
+                        builder: card,
+                      )
+                    : card(null);
               },
             ),
           ),

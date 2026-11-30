@@ -6,37 +6,25 @@ import 'package:zephyr/main.dart';
 class ImpellerConfig {
   static const MethodChannel _channel = MethodChannel('impeller_config');
 
-  static Future<bool> isForceEnableSupported() async {
-    if (!Platform.isAndroid) return false;
+  static Future<bool?> getUseCompatibilityRenderer() async {
+    if (!Platform.isAndroid) return null;
     try {
-      final result = await _channel.invokeMethod<bool>(
-        'isImpellerForceEnableSupported',
-      );
-      return result ?? false;
+      return await _channel.invokeMethod<bool>('getUseCompatibilityRenderer');
     } catch (e) {
-      logger.e('获取 Impeller 强制开关支持状态失败: $e');
-      return false;
+      logger.e('读取兼容渲染设置失败: $e');
+      return null;
     }
   }
 
-  static Future<void> setForceEnableImpeller(bool enable) async {
-    if (!Platform.isAndroid) return;
-    try {
-      await _channel.invokeMethod('setForceEnableImpeller', {'enable': enable});
-    } catch (e) {
-      logger.e('更新 Impeller 强制开关失败: $e');
-    }
-  }
-
-  static Future<bool> getForceEnableImpeller() async {
+  static Future<bool> setUseCompatibilityRenderer(bool enabled) async {
     if (!Platform.isAndroid) return false;
     try {
-      final result = await _channel.invokeMethod<bool>(
-        'getForceEnableImpeller',
-      );
-      return result ?? false;
+      await _channel.invokeMethod<void>('setUseCompatibilityRenderer', {
+        'enabled': enabled,
+      });
+      return true;
     } catch (e) {
-      logger.e('获取 Impeller 强制开关值失败: $e');
+      logger.e('保存兼容渲染设置失败: $e');
       return false;
     }
   }

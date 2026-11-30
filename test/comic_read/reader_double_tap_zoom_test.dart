@@ -333,6 +333,47 @@ void main() {
     );
   }
 
+  testWidgets('zoomed handoff can be disabled without disabling image pan', (
+    tester,
+  ) async {
+    final settings = await _mount(
+      tester,
+      setting: const ReadSettingState(
+        doubleTapZoom: true,
+        zoomedContinuousScroll: false,
+      ),
+      scrollPages: true,
+    );
+    final frame = tester.getRect(find.byType(InteractiveViewer));
+    final viewer = tester.state<_ViewerState>(find.byType(_Viewer));
+    viewer._scroll.jumpTo(300);
+    await tester.pump();
+    await _doubleTap(tester, localPosition: const Offset(200, 350));
+    await tester.pumpAndSettle();
+
+    Future<void> dragToBoundary() async {
+      final finger = await tester.startGesture(frame.center);
+      await tester.pump(const Duration(milliseconds: 60));
+      await finger.moveBy(const Offset(0, -40));
+      await tester.pump(const Duration(milliseconds: 60));
+      await finger.moveBy(const Offset(0, -150));
+      await tester.pump();
+      await finger.cancel();
+      await tester.pumpAndSettle();
+    }
+
+    await dragToBoundary();
+    expect(viewer.transform.value.storage[13], closeTo(-750, .001));
+    expect(viewer._scroll.offset, 300);
+
+    settings.updateReadSetting(
+      (current) => current.copyWith(zoomedContinuousScroll: true),
+    );
+    await tester.pump();
+    await dragToBoundary();
+    expect(viewer._scroll.offset, greaterThan(300));
+  });
+
   testWidgets('a pinched viewport passes a continuous drag to the list', (
     tester,
   ) async {

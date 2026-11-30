@@ -16,7 +16,9 @@ import 'package:zephyr/page/comic_follow/cubit/comic_follow_cubit.dart';
 import 'package:zephyr/page/comic_follow/view/follow_display.dart';
 import 'package:zephyr/page/comic_follow/widgets/comic_follow_reminder_widgets.dart';
 import 'package:zephyr/page/comic_follow/widgets/comic_follow_row_actions.dart';
+import 'package:zephyr/page/bookshelf/widgets/bookshelf_search_header.dart';
 import 'package:zephyr/page/search/widget/search_input_dialog.dart';
+import 'package:zephyr/page/search/widget/search_field_surface.dart';
 import 'package:zephyr/page/search/method/keyword_search_scope.dart';
 import 'package:zephyr/page/search/widget/keyword_scope_menu.dart';
 import 'package:zephyr/page/search/widget/search_keyboard.dart';
@@ -31,7 +33,9 @@ import 'package:zephyr/util/text/public_search_text.dart';
 import 'package:zephyr/util/json/shelf_metadata_fields.dart';
 import 'package:zephyr/widgets/breeze_theme_colors.dart';
 import 'package:zephyr/widgets/comic_entry/models/models.dart';
+import 'package:zephyr/widgets/comic_simplify_entry/comic_simplify_entry_info.dart';
 import 'package:zephyr/widgets/comic_simplify_entry/cover.dart';
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 import 'package:zephyr/widgets/collection_cover_privacy.dart';
 import 'package:zephyr/widgets/collection_cover_settings.dart';
 import 'package:zephyr/widgets/collection_press_feedback.dart';
@@ -180,6 +184,7 @@ class _ComicFollowPageContentState extends State<_ComicFollowPageContent> {
   final _normalizedSearch = <(String, String, String, String), String>{};
   KeywordSearchScope _keywordScope = KeywordSearchScope.all;
   bool _searching = false;
+  int _searchSession = 0;
   String _query = '';
 
   Future<void> _markAllRead() async {
@@ -192,7 +197,7 @@ class _ComicFollowPageContentState extends State<_ComicFollowPageContent> {
     }
   }
 
-  void _toggleSearch() {
+  void _toggleSearch({bool focusImmediately = true}) {
     widget.openRow.value = null;
     if (_searching) {
       _searchFocus.unfocus();
@@ -202,11 +207,19 @@ class _ComicFollowPageContentState extends State<_ComicFollowPageContent> {
       });
       return;
     }
+    final session = ++_searchSession;
     setState(() => _searching = true);
+    if (focusImmediately) _focusSearch(session);
+  }
+
+  void _focusSearch(int session) {
     requestSearchKeyboard(
       _searchFocus,
       isCurrent: () =>
-          mounted && _searching && ModalRoute.of(context)?.isCurrent != false,
+          mounted &&
+          _searching &&
+          session == _searchSession &&
+          ModalRoute.of(context)?.isCurrent != false,
     );
   }
 
@@ -228,6 +241,63 @@ class _ComicFollowPageContentState extends State<_ComicFollowPageContent> {
     );
     final toolbarHeight = (MediaQuery.textScalerOf(context).scale(24) * 1.34)
         .clamp(60.0, double.infinity);
+    final nativeSearch = usesSystemSearchSurface(context);
+    final continuousSearch = nativeSearch || usesAndroidSearchSurface(context);
+    final session = _searchSession;
+    void toggleSearch() => _toggleSearch(focusImmediately: !nativeSearch);
+    final height = SearchToolbarScope.stableHeight(context, toolbarHeight);
+    final extent = CollectionToolbarMetrics.actionExtentOf(context);
+    final back = widget.embedded
+        ? null
+        : TapRegion(groupId: widget.openRow, child: const SourceBackButton());
+    final heading = Text(
+      t.comicFollow.title,
+      style: Theme.of(context).textTheme.headlineSmall,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+    final trigger = BlocSelector<ComicFollowCubit, ComicFollowState, bool>(
+      selector: (state) => state.items.isNotEmpty,
+      builder: (context, hasItems) => hasItems
+          ? SourceChromeIconButton(
+              key: const ValueKey('follow-search-toggle'),
+              tooltip: t.bookshelf.searchList,
+              icon: Icons.search_rounded,
+              symbol: 'magnifyingglass',
+              onPressed: toggleSearch,
+            )
+          : SizedBox(width: extent),
+    );
+    final actions = [
+      const CollectionCoverPrivacyButton(key: ValueKey('follow-cover-privacy')),
+      _FollowMoreButton(onMarkAllRead: _markAllRead),
+    ];
+    Widget editor(Animation<double>? opacity, SearchFieldReveal? reveal) =>
+        SearchQueryField(
+          key: const ValueKey('follow-search-input'),
+          onClose: toggleSearch,
+          closeKey: ValueKey(
+            continuousSearch ? 'follow-search-close' : 'follow-search-toggle',
+          ),
+          query: _query,
+          queryRevision: session,
+          inline: true,
+          animateExpansion: opacity == null,
+          inlineContentOpacity: opacity,
+          inlineReveal: reveal,
+          focusNode: _searchFocus,
+          leadingControlWidth: KeywordScopeMenu.leadingWidth(context),
+          leadingControl: KeywordScopeMenu(
+            compact: true,
+            scope: _keywordScope,
+            onChanged: (scope) => setState(() => _keywordScope = scope),
+          ),
+          hintText: t.bookshelf.searchList,
+          semanticLabel: t.bookshelf.searchList,
+          onChanged: (value) => setState(() => _query = value),
+          onSubmitted: (_) => _searchFocus.unfocus(),
+        );
+    final inset = _followContentInset + outerInset;
     return PopScope(
       canPop: !_searching,
       onPopInvokedWithResult: (didPop, _) {
@@ -238,92 +308,60 @@ class _ComicFollowPageContentState extends State<_ComicFollowPageContent> {
           appBar: SearchToolbarScope.appBar(
             context,
             (_) => AppBar(
-              automaticallyImplyLeading: !widget.embedded && !_searching,
-              leading: widget.embedded || _searching
+              automaticallyImplyLeading: false,
+              leading: back == null || continuousSearch || _searching
                   ? null
                   : Padding(
                       padding: EdgeInsetsDirectional.only(start: outerInset),
-                      child: TapRegion(
-                        groupId: widget.openRow,
-                        child: CollectionToolbarMetrics.leading(
-                          context,
-                          const SourceBackButton(),
-                        ),
-                      ),
+                      child: CollectionToolbarMetrics.leading(context, back),
                     ),
               leadingWidth:
                   CollectionToolbarMetrics.leadingExtentOf(context) +
                   outerInset,
-              titleSpacing: widget.embedded || _searching
-                  ? _followContentInset + outerInset
+              titleSpacing: continuousSearch || widget.embedded || _searching
+                  ? inset
                   : 0,
-              toolbarHeight: SearchToolbarScope.stableHeight(
-                context,
-                toolbarHeight,
-              ),
-              title: _searching
-                  ? SearchQueryField(
-                      key: const ValueKey('follow-search-input'),
-                      onClose: _toggleSearch,
-                      closeKey: const ValueKey('follow-search-toggle'),
-                      query: _query,
-                      inline: true,
-                      animateExpansion: true,
-                      focusNode: _searchFocus,
-                      leadingControlWidth: KeywordScopeMenu.leadingWidth(
-                        context,
-                      ),
-                      leadingControl: KeywordScopeMenu(
-                        compact: true,
-                        scope: _keywordScope,
-                        onChanged: (scope) =>
-                            setState(() => _keywordScope = scope),
-                      ),
-                      hintText: t.bookshelf.searchList,
-                      semanticLabel: t.bookshelf.searchList,
-                      onChanged: (value) => setState(() => _query = value),
-                      onSubmitted: (_) => _searchFocus.unfocus(),
-                    )
-                  : Text(
-                      t.comicFollow.title,
-                      style: Theme.of(context).textTheme.headlineSmall,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-              scrolledUnderElevation: 0,
-              actionsPadding: EdgeInsetsDirectional.only(
-                end: outerInset + _followContentInset,
-              ),
-              actions: [
-                if (!_searching)
-                  BlocSelector<ComicFollowCubit, ComicFollowState, bool>(
-                    selector: (state) => state.items.isNotEmpty,
-                    builder: (context, hasItems) => hasItems || _searching
-                        ? SourceChromeIconButton(
-                            key: const ValueKey('follow-search-toggle'),
-                            tooltip: _searching
-                                ? t.common.close
-                                : t.bookshelf.searchList,
-                            icon: _searching
-                                ? Icons.close_rounded
-                                : Icons.search_rounded,
-                            symbol: _searching ? 'xmark' : 'magnifyingglass',
-                            onPressed: _toggleSearch,
-                          )
-                        : SizedBox(
-                            width: CollectionToolbarMetrics.actionExtentOf(
-                              context,
+              toolbarHeight: height,
+              title: continuousSearch
+                  ? BookshelfSearchHeader(
+                      expanded: _searching,
+                      height: height,
+                      heading: heading,
+                      trigger: trigger,
+                      onReopen: () {
+                        if (context
+                            .read<ComicFollowCubit>()
+                            .state
+                            .items
+                            .isNotEmpty) {
+                          toggleSearch();
+                        }
+                      },
+                      leadingAction: back == null
+                          ? null
+                          : Padding(
+                              padding: const EdgeInsetsDirectional.only(
+                                end: CollectionToolbarMetrics.searchControlGap,
+                              ),
+                              child: back,
                             ),
-                          ),
-                  ),
-                if (!_searching)
-                  const CollectionCoverPrivacyButton(
-                    key: ValueKey('follow-cover-privacy'),
-                  ),
-                if (!_searching) _FollowMoreButton(onMarkAllRead: _markAllRead),
-              ],
+                      actionGap: 0,
+                      onOpened: nativeSearch
+                          ? () => _focusSearch(session)
+                          : null,
+                      trailingActions: actions,
+                      editor: editor,
+                    )
+                  : _searching
+                  ? editor(null, null)
+                  : heading,
+              scrolledUnderElevation: 0,
+              actionsPadding: EdgeInsetsDirectional.only(end: inset),
+              actions: continuousSearch || _searching
+                  ? null
+                  : [trigger, ...actions],
             ),
-            searching: _searching,
+            searching: continuousSearch || _searching,
           ),
           body: SafeArea(
             top: false,
@@ -825,7 +863,12 @@ class _FollowCard extends StatelessWidget {
   static const _maximumCoverWidth = 96.0;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => CoverTransitionSource(
+    key: ValueKey((follow.source, follow.comicId)),
+    builder: _buildCard,
+  );
+
+  Widget _buildCard(BuildContext context, ShelfCoverAnchor anchor) {
     final theme = Theme.of(context);
     final cover = resolveFollowCover(follow);
 
@@ -843,7 +886,7 @@ class _FollowCard extends StatelessWidget {
           highlightColor: CollectionPressFeedback.surfaceHighlight(context),
           onTap: () {
             openRow.value = null;
-            unawaited(_openDetail(context));
+            unawaited(_openDetail(context, cover, anchor));
           },
           onLongPress: () => openRow.value = follow.uniqueKey,
           child: Padding(
@@ -887,7 +930,7 @@ class _FollowCard extends StatelessWidget {
                           ? CrossAxisAlignment.center
                           : CrossAxisAlignment.start,
                       children: [
-                        _buildCover(cover, coverWidth, coverHeight),
+                        _buildCover(cover, coverWidth, coverHeight, anchor),
                         const SizedBox(width: 12),
                         Expanded(
                           child: chaptersBelow
@@ -951,53 +994,61 @@ class _FollowCard extends StatelessWidget {
     if (removed) showSuccessToast(t.comicFollow.unfollowed);
   }
 
-  Widget _buildCover(UnifiedComicCover cover, double width, double height) =>
-      CollectionCoverFitBuilder(
-        builder: (context, fit) => Stack(
-          clipBehavior: Clip.none,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: CoverWidget(
-                key: ValueKey('follow-cover-${follow.uniqueKey}'),
-                fileServer: cover.url,
-                path: cover.cachePath,
-                id: follow.comicId,
-                pictureType: PictureType.cover,
-                from: follow.source,
-                roundedCorner: false,
-                width: width,
-                height: height,
-                fit: fit,
-                containBackground: true,
-              ),
-            ),
-            if (hasUnreadUpdate)
-              PositionedDirectional(
-                top: -4,
-                start: -4,
-                child: ComicFollowReminderBadge(
-                  child: IgnorePointer(
-                    child: SizedBox.square(
-                      key: ValueKey('follow-update-dot-${follow.uniqueKey}'),
-                      dimension: 14,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: CupertinoColors.systemRed.resolveFrom(context),
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: Theme.of(context).colorScheme.surface,
-                            width: 2,
-                          ),
-                        ),
+  Widget _buildCover(
+    UnifiedComicCover cover,
+    double width,
+    double height,
+    ShelfCoverAnchor anchor,
+  ) => CollectionCoverFitBuilder(
+    builder: (context, fit) => Stack(
+      clipBehavior: Clip.none,
+      children: [
+        ClipRRect(
+          key: ValueKey('follow-cover-${follow.uniqueKey}'),
+          borderRadius: BorderRadius.circular(10),
+          child: CoverWidget(
+            key: anchor.coverKey,
+            fileServer: cover.url,
+            path: cover.cachePath,
+            id: follow.comicId,
+            pictureType: PictureType.cover,
+            from: follow.source,
+            roundedCorner: false,
+            width: width,
+            height: height,
+            fit: fit,
+            containBackground: true,
+            shelfAnchor: anchor,
+            shelfHeroEnabled: true,
+            transitionRadius: 10,
+          ),
+        ),
+        if (hasUnreadUpdate)
+          PositionedDirectional(
+            top: -4,
+            start: -4,
+            child: ComicFollowReminderBadge(
+              child: IgnorePointer(
+                child: SizedBox.square(
+                  key: ValueKey('follow-update-dot-${follow.uniqueKey}'),
+                  dimension: 14,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: CupertinoColors.systemRed.resolveFrom(context),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: Theme.of(context).colorScheme.surface,
+                        width: 2,
                       ),
                     ),
                   ),
                 ),
               ),
-          ],
-        ),
-      );
+            ),
+          ),
+      ],
+    ),
+  );
 
   Widget _buildTitleRow(ThemeData theme) => Text(
     follow.title,
@@ -1240,12 +1291,30 @@ class _FollowCard extends StatelessWidget {
     ],
   );
 
-  Future<void> _openDetail(BuildContext context) async {
+  Future<void> _openDetail(
+    BuildContext context,
+    UnifiedComicCover cover,
+    ShelfCoverAnchor anchor,
+  ) async {
+    if (ModalRoute.isCurrentOf(context) == false) return;
+    final preview = await CoverWidget.captureComicPreview(
+      ComicSimplifyEntryInfo(
+        title: follow.title,
+        id: follow.comicId,
+        fileServer: cover.url,
+        path: cover.cachePath,
+        pictureType: PictureType.cover,
+        from: follow.source,
+      ),
+      anchor,
+    );
+    if (!context.mounted || ModalRoute.isCurrentOf(context) == false) return;
     await context.pushRoute(
       ComicInfoRoute(
         comicId: follow.comicId,
         from: follow.source,
         type: ComicEntryType.normal,
+        shelfPreview: preview,
       ),
     );
     if (context.mounted) {

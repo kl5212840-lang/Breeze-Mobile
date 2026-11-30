@@ -827,6 +827,11 @@ class PluginInfo {
 
   String originScript;
 
+  /// Clock of the executable, independent of ordering and runtime status.
+  @Property(type: PropertyType.date)
+  @JsonKey(includeIfNull: false, fromJson: parsePluginScriptTimestamp)
+  DateTime? scriptUpdatedAt;
+
   bool lastLoadSuccess;
 
   String? lastLoadError;
@@ -859,6 +864,7 @@ class PluginInfo {
     required this.uuid,
     required this.version,
     required this.originScript,
+    this.scriptUpdatedAt,
     required this.insertedAt,
     required this.updatedAt,
     required this.isEnabled,
@@ -881,6 +887,16 @@ class PluginInfo {
   String toString() {
     return jsonEncode(toJson());
   }
+}
+
+DateTime? parsePluginScriptTimestamp(Object? raw) {
+  if (raw == null) return null;
+  final milliseconds = raw is int ? raw : int.tryParse(raw.toString());
+  if (milliseconds != null) {
+    if (milliseconds <= 0 || milliseconds > 8640000000000000) return null;
+    return DateTime.fromMillisecondsSinceEpoch(milliseconds, isUtc: true);
+  }
+  return DateTime.tryParse(raw.toString())?.toUtc();
 }
 
 @Entity()

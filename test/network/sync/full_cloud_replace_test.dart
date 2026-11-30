@@ -16,6 +16,7 @@ import 'package:zephyr/network/sync/full_cloud_replace.dart';
 import 'package:zephyr/network/sync/sync_archive_adapter.dart';
 import 'package:zephyr/network/sync/sync_archive_context.dart';
 import 'package:zephyr/network/sync/sync_payload_compatibility.dart';
+import 'package:zephyr/network/sync/sync_service.dart';
 import 'package:zephyr/object_box/model.dart';
 import 'package:zephyr/page/video/video_library_store.dart';
 import 'package:zephyr/service/backup_security/backup_security.dart';
@@ -93,6 +94,216 @@ void main() {
     objectbox.comicReadPreferenceBox.removeAll();
     await LocalPluginInstallationState.instance.reload();
   });
+
+  test('the replacement guard checks only the active connection', () {
+    var state = const GlobalSettingState(
+      syncSetting: SyncSettingState(
+        syncServiceType: SyncServiceType.webdav,
+        webdavSetting: WebDavSettingState(
+          host: 'https://example.invalid/',
+          username: 'fixture',
+          password: 'fixture',
+        ),
+        settingsSyncTime: 100,
+      ),
+    );
+    final service = FullCloudReplaceService.fromState(() => state);
+
+    state = state.copyWith(
+      coverTransitionEnabled: false,
+      syncSetting: state.syncSetting.copyWith(
+        settingsSyncTime: 101,
+        syncPlugins: true,
+        syncSettings: true,
+        autoSync: false,
+      ),
+    );
+    expect(service.guard!, returnsNormally);
+
+    state = state.copyWith(
+      syncSetting: state.syncSetting.copyWith.webdavSetting(
+        host: 'https://changed.example.invalid/',
+      ),
+    );
+    expect(
+      service.guard!,
+      throwsA(
+        isA<FullCloudReplaceStale>().having(
+          (error) => error.reason,
+          'reason',
+          FullCloudReplaceStaleReason.connection,
+        ),
+      ),
+    );
+  });
+
+  test(
+    '52 current S3 files, one confirmed local snapshot and bounded verification',
+    () async {
+      final previousHttpOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      addTearDown(() => HttpOverrides.global = previousHttpOverrides);
+      final cloud = FullReplaceMemoryServer()
+        ..comic(_comic('current-only'))
+        ..comic(_comic('legacy-only'), legacy: true);
+      for (var stamp = 2; stamp <= 51; stamp++) {
+        cloud.comic(_comic('current-only'), stamp: stamp);
+      }
+      const unrelated = 'unrelated.txt';
+      cloud.files[unrelated] = utf8.encode('keep');
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      var requestCount = 0;
+      var firstPut = 0;
+      final confirmTimer = Stopwatch();
+      var firstPutMs = 0;
+      var changedDuringVerification = false;
+      server.listen((request) async {
+        requestCount++;
+        if (request.method == 'PUT' && firstPut == 0) {
+          firstPut = requestCount;
+          firstPutMs = confirmTimer.elapsedMilliseconds;
+        } else if (request.method == 'GET') {
+          if (confirmTimer.isRunning &&
+              firstPut == 0 &&
+              !changedDuringVerification) {
+            changedDuringVerification = true;
+            objectbox.unifiedFavoriteBox.put(
+              createTestFavorite('saved-during-verification'),
+            );
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        final object = request.uri.pathSegments.skip(1).join('/');
+        final response = request.response;
+        switch (request.method) {
+          case 'GET' when object.isEmpty:
+            final prefix = request.uri.queryParameters['prefix'] ?? '';
+            response.headers.contentType = ContentType('application', 'xml');
+            response.write(
+              '<ListBucketResult><Name>fixture</Name>'
+              '<IsTruncated>false</IsTruncated>',
+            );
+            for (final entry in cloud.files.entries) {
+              if (!entry.key.startsWith(prefix)) continue;
+              response.write(
+                '<Contents><Key>${entry.key}</Key>'
+                '<Size>${entry.value.length}</Size>'
+                '<LastModified>2026-11-29T00:00:00.000Z</LastModified>'
+                '</Contents>',
+              );
+            }
+            response.write('</ListBucketResult>');
+          case 'GET':
+            final value = cloud.files[object];
+            if (value == null) {
+              response.statusCode = HttpStatus.notFound;
+              response.write('<Error><Code>NoSuchKey</Code></Error>');
+            } else {
+              response.contentLength = value.length;
+              response.add(value);
+            }
+          case 'PUT':
+            final bytes = await request.fold(
+              <int>[],
+              (acc, part) => acc..addAll(part),
+            );
+            cloud.files[object] = bytes;
+            cloud.writes.add('put:$object');
+            response.headers.set('ETag', '"${md5.convert(bytes)}"');
+          case 'DELETE':
+            cloud.files.remove(object);
+            cloud.writes.add('delete:$object');
+            response.statusCode = HttpStatus.noContent;
+          default:
+            response.statusCode = HttpStatus.methodNotAllowed;
+        }
+        await response.close();
+      });
+      final state = GlobalSettingState(
+        syncSetting: SyncSettingState(
+          syncServiceType: SyncServiceType.s3,
+          s3Setting: S3SettingState(
+            endpoint: '127.0.0.1',
+            port: server.port,
+            useSSL: false,
+            pathStyle: true,
+            region: 'us-east-1',
+            bucket: 'fixture',
+            accessKey: 'fixture',
+            secretKey: 'fixture',
+          ),
+        ),
+      );
+      final plugin = PluginInfo(
+        uuid: 'fixture-plugin',
+        version: '1',
+        originScript: 'fixture',
+        insertedAt: DateTime.utc(2025),
+        updatedAt: DateTime.utc(2025),
+        isEnabled: true,
+        isDeleted: false,
+        lastLoadSuccess: false,
+        debug: false,
+      );
+      plugin.id = objectbox.pluginInfoBox.put(plugin);
+      objectbox.unifiedFavoriteBox.put(createTestFavorite('confirmed-local'));
+      final service = cloud.service(
+        () => FullCloudLocalSnapshot.capture(state),
+        adapter: createSyncArchiveAdapter(state),
+      );
+      final plan = await service.preview();
+      expect(plan.currentFiles, 52);
+      expect(cloud.writes, isEmpty);
+      plugin.lastLoadSuccess = true;
+      plugin.getInfoJson = '{"name":"Fixture runtime"}';
+      objectbox.pluginInfoBox.put(plugin);
+      objectbox.unifiedFavoriteBox.put(
+        createTestFavorite('added-before-confirmation'),
+      );
+      var writeStarts = 0;
+      final verification = <(int, int)>[];
+      final requestsAtConfirmation = requestCount;
+      confirmTimer.start();
+      await service.commit(
+        plan,
+        onCloudCheckProgress: (checked, total) =>
+            verification.add((checked, total)),
+        onWriteStarting: () {
+          expect(cloud.writes, isEmpty);
+          writeStarts++;
+        },
+      );
+      final requestsBeforePut = firstPut - requestsAtConfirmation - 1;
+      // ignore: avoid_print
+      print(
+        '52 files: $requestsBeforePut requests, ${firstPutMs}ms before first PUT',
+      );
+      expect(requestsBeforePut, lessThan(70));
+      expect(writeStarts, 1);
+      expect(verification, [for (var n = 0; n <= 54; n++) (n, 54)]);
+      expect(cloud.writes.where((op) => op.startsWith('put:')), isNotEmpty);
+      expect(cloud.files.containsKey(cloud.path('comic_1.bin')), isFalse);
+      expect(
+        cloud.files.containsKey(cloud.path('comic_1.bin', legacy: true)),
+        isFalse,
+      );
+      expect(cloud.files[unrelated], utf8.encode('keep'));
+      final archive = await readComicArchiveData(
+        createSyncArchiveAdapter(state)!,
+        codec: const ComicSyncCodec(
+          encode: identityFullReplaceCodec,
+          decode: identityFullReplaceCodec,
+        ),
+      );
+      expect(
+        (archive!['favorites'] as List).map((row) => row['uniqueKey']),
+        unorderedEquals(['confirmed-local', 'added-before-confirmation']),
+      );
+      expect(changedDuringVerification, isTrue);
+      expect(objectbox.unifiedFavoriteBox.count(), 3);
+    },
+  );
 
   test(
     'preview is read-only and cancellation leaves both archives and all preferences intact',
@@ -245,25 +456,52 @@ void main() {
       cloud.comic(_comic('after'));
       await expectLater(
         service.commit(plan),
-        throwsA(isA<FullCloudReplaceStale>()),
+        throwsA(
+          isA<FullCloudReplaceStale>().having(
+            (error) => error.reason,
+            'reason',
+            FullCloudReplaceStaleReason.cloudData,
+          ),
+        ),
       );
       expect(cloud.writes, isEmpty);
     },
   );
 
   test(
-    'local edits after preview require another preview and do not upload stale intent',
+    'confirmation captures the latest local data once and publishes that snapshot',
     () async {
-      final cloud = FullReplaceMemoryServer();
-      var local = emptyFullReplaceSnapshot(comic: _comic('before'));
-      final service = cloud.service(() => local);
+      final cloud = FullReplaceMemoryServer()..comic(_comic('remote'));
+      var local = emptyFullReplaceSnapshot(comic: _comic('preview'));
+      var captures = 0;
+      final service = cloud.service(() {
+        captures++;
+        return local;
+      });
       final plan = await service.preview();
-      local = emptyFullReplaceSnapshot(comic: _comic('after'));
-      await expectLater(
-        service.commit(plan),
-        throwsA(isA<FullCloudReplaceStale>()),
+      local = emptyFullReplaceSnapshot(comic: _comic('at-confirmation'));
+      var changedLocal = false;
+      cloud.beforeRead = (_) {
+        changedLocal = true;
+        local = emptyFullReplaceSnapshot(comic: _comic('after'));
+      };
+      var writeStarted = false;
+      await service.commit(plan, onWriteStarting: () => writeStarted = true);
+      expect(changedLocal, isTrue);
+      expect(writeStarted, isTrue);
+      final result = await readComicArchiveData(
+        cloud.adapters(),
+        codec: const ComicSyncCodec(
+          encode: identityFullReplaceCodec,
+          decode: identityFullReplaceCodec,
+        ),
       );
-      expect(cloud.writes, isEmpty);
+      expect(
+        (result!['favorites'] as List).single['uniqueKey'],
+        'at-confirmation',
+      );
+      expect((local.comic['favorites'] as List).single['uniqueKey'], 'after');
+      expect(captures, 2);
     },
   );
 
@@ -498,11 +736,13 @@ void main() {
         Uint8List.fromList(img.encodePng(img.Image(width: 9, height: 9))),
       );
       final before = {for (final k in prefs.getKeys()) k: prefs.get(k)};
-      final snapshot = await FullCloudLocalSnapshot.capture(
-        const GlobalSettingState(),
-        library: VideoLibraryStore(deviceId: 'fixture'),
-        images: images,
-      );
+      Future<FullCloudLocalSnapshot> capture() =>
+          FullCloudLocalSnapshot.capture(
+            const GlobalSettingState(),
+            library: VideoLibraryStore(deviceId: 'fixture'),
+            images: images,
+          );
+      final snapshot = await capture();
       expect(
         (snapshot.settings['pluginConfigs'] as List).single['name'],
         'removed-source',
@@ -532,19 +772,10 @@ void main() {
       expect(serialized, isNot(contains('/private/download')));
       expect(serialized, isNot(contains(dir.path)));
       expect({for (final k in prefs.getKeys()) k: prefs.get(k)}, before);
-      // Capture does not re-stamp an unchanged unjournalled observed preference.
-      expect(
-        (await FullCloudLocalSnapshot.capture(
-          const GlobalSettingState(),
-          library: VideoLibraryStore(deviceId: 'fixture'),
-          images: images,
-        )).fingerprint,
-        snapshot.fingerprint,
-      );
-      // Use the real captured envelope with the production readers, including
-      // checksum byte ordering and the folder-cover manifest format gate.
+      // Repeat the real capture at confirmation and verify the production
+      // checksum and folder-cover manifest on readback.
       final cloud = FullReplaceMemoryServer();
-      final service = cloud.service(() => snapshot);
+      final service = cloud.service(capture);
       await service.commit(await service.preview());
       expect(
         cloud.files.keys.where((p) => p.contains('/appearance_resource_')),

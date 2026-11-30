@@ -101,6 +101,25 @@ class _FileVideoPlatform extends VideoPlayerPlatform {
   Future<Duration> getPosition(int id) async => position;
 }
 
+Future<void> _waitForManagedReadLeaseRelease(WidgetTester tester) async {
+  for (var frame = 0; frame < 80; frame++) {
+    try {
+      VideoLocalResources.requireNoReadLeases();
+      return;
+    } on ManagedVideoResourceBusy {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+  }
+  expect(
+    VideoLocalResources.requireNoReadLeases,
+    returnsNormally,
+    reason: 'The managed file must be available after native disposal.',
+  );
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final page = Uri.parse('https://hanime1.me/watch?v=5');
@@ -441,8 +460,9 @@ void main() {
           );
           platform.disposal!.complete();
           await frames(() => platform.events.isEmpty);
-          await tester.pump();
-          VideoLocalResources.requireNoReadLeases();
+          // Event bookkeeping can finish before the disposal future releases
+          // the native player's read lease.
+          await _waitForManagedReadLeaseRelease(tester);
           await tester.runAsync(() => VideoLocalResources.remove(id));
         } finally {
           if (!platform.disposal!.isCompleted) platform.disposal!.complete();
@@ -503,8 +523,7 @@ void main() {
           isEmpty,
           reason: 'The failing native player must acknowledge disposal.',
         );
-        await tester.pump();
-        VideoLocalResources.requireNoReadLeases();
+        await _waitForManagedReadLeaseRelease(tester);
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
         for (var i = 0; i < 80 && platform.events.isNotEmpty; i++) {
@@ -663,7 +682,7 @@ void main() {
           await frames(() => platform.events.isEmpty);
           await tester.pump();
         }
-        VideoLocalResources.requireNoReadLeases();
+        await _waitForManagedReadLeaseRelease(tester);
         expect(tester.takeException(), isNull);
       },
     );

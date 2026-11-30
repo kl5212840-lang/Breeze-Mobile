@@ -56,11 +56,12 @@ extension FolderShelfEventPatterns on FolderShelfEvent {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( FolderShelfLoadRequested value)?  loadRequested,TResult Function( FolderShelfEnterFolder value)?  enterFolder,TResult Function( FolderShelfSetFacets value)?  setFacets,TResult Function( FolderShelfGoBack value)?  goBack,TResult Function( FolderShelfGoHome value)?  goHome,TResult Function( FolderShelfToggleSort value)?  toggleSort,TResult Function( FolderShelfCreateFolder value)?  createFolder,TResult Function( FolderShelfDeleteFolder value)?  deleteFolder,TResult Function( FolderShelfRenameFolder value)?  renameFolder,TResult Function( FolderShelfEnterSelectionMode value)?  enterSelectionMode,TResult Function( FolderShelfExitSelectionMode value)?  exitSelectionMode,TResult Function( FolderShelfToggleFolderSelection value)?  toggleFolderSelection,TResult Function( FolderShelfToggleComicSelection value)?  toggleComicSelection,TResult Function( FolderShelfClearSelection value)?  clearSelection,TResult Function( FolderShelfSelectAll value)?  selectAll,TResult Function( FolderShelfMoveSelected value)?  moveSelected,TResult Function( FolderShelfCopySelected value)?  copySelected,TResult Function( FolderShelfDeleteSelected value)?  deleteSelected,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( FolderShelfLoadRequested value)?  loadRequested,TResult Function( FolderShelfNextPage value)?  nextPage,TResult Function( FolderShelfEnterFolder value)?  enterFolder,TResult Function( FolderShelfSetFacets value)?  setFacets,TResult Function( FolderShelfGoBack value)?  goBack,TResult Function( FolderShelfGoHome value)?  goHome,TResult Function( FolderShelfToggleSort value)?  toggleSort,TResult Function( FolderShelfCreateFolder value)?  createFolder,TResult Function( FolderShelfDeleteFolder value)?  deleteFolder,TResult Function( FolderShelfRenameFolder value)?  renameFolder,TResult Function( FolderShelfEnterSelectionMode value)?  enterSelectionMode,TResult Function( FolderShelfExitSelectionMode value)?  exitSelectionMode,TResult Function( FolderShelfToggleFolderSelection value)?  toggleFolderSelection,TResult Function( FolderShelfToggleComicSelection value)?  toggleComicSelection,TResult Function( FolderShelfClearSelection value)?  clearSelection,TResult Function( FolderShelfSelectAll value)?  selectAll,TResult Function( FolderShelfMoveSelected value)?  moveSelected,TResult Function( FolderShelfCopySelected value)?  copySelected,TResult Function( FolderShelfDeleteSelected value)?  deleteSelected,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case FolderShelfLoadRequested() when loadRequested != null:
-return loadRequested(_that);case FolderShelfEnterFolder() when enterFolder != null:
+return loadRequested(_that);case FolderShelfNextPage() when nextPage != null:
+return nextPage(_that);case FolderShelfEnterFolder() when enterFolder != null:
 return enterFolder(_that);case FolderShelfSetFacets() when setFacets != null:
 return setFacets(_that);case FolderShelfGoBack() when goBack != null:
 return goBack(_that);case FolderShelfGoHome() when goHome != null:
@@ -95,11 +96,12 @@ return deleteSelected(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( FolderShelfLoadRequested value)  loadRequested,required TResult Function( FolderShelfEnterFolder value)  enterFolder,required TResult Function( FolderShelfSetFacets value)  setFacets,required TResult Function( FolderShelfGoBack value)  goBack,required TResult Function( FolderShelfGoHome value)  goHome,required TResult Function( FolderShelfToggleSort value)  toggleSort,required TResult Function( FolderShelfCreateFolder value)  createFolder,required TResult Function( FolderShelfDeleteFolder value)  deleteFolder,required TResult Function( FolderShelfRenameFolder value)  renameFolder,required TResult Function( FolderShelfEnterSelectionMode value)  enterSelectionMode,required TResult Function( FolderShelfExitSelectionMode value)  exitSelectionMode,required TResult Function( FolderShelfToggleFolderSelection value)  toggleFolderSelection,required TResult Function( FolderShelfToggleComicSelection value)  toggleComicSelection,required TResult Function( FolderShelfClearSelection value)  clearSelection,required TResult Function( FolderShelfSelectAll value)  selectAll,required TResult Function( FolderShelfMoveSelected value)  moveSelected,required TResult Function( FolderShelfCopySelected value)  copySelected,required TResult Function( FolderShelfDeleteSelected value)  deleteSelected,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( FolderShelfLoadRequested value)  loadRequested,required TResult Function( FolderShelfNextPage value)  nextPage,required TResult Function( FolderShelfEnterFolder value)  enterFolder,required TResult Function( FolderShelfSetFacets value)  setFacets,required TResult Function( FolderShelfGoBack value)  goBack,required TResult Function( FolderShelfGoHome value)  goHome,required TResult Function( FolderShelfToggleSort value)  toggleSort,required TResult Function( FolderShelfCreateFolder value)  createFolder,required TResult Function( FolderShelfDeleteFolder value)  deleteFolder,required TResult Function( FolderShelfRenameFolder value)  renameFolder,required TResult Function( FolderShelfEnterSelectionMode value)  enterSelectionMode,required TResult Function( FolderShelfExitSelectionMode value)  exitSelectionMode,required TResult Function( FolderShelfToggleFolderSelection value)  toggleFolderSelection,required TResult Function( FolderShelfToggleComicSelection value)  toggleComicSelection,required TResult Function( FolderShelfClearSelection value)  clearSelection,required TResult Function( FolderShelfSelectAll value)  selectAll,required TResult Function( FolderShelfMoveSelected value)  moveSelected,required TResult Function( FolderShelfCopySelected value)  copySelected,required TResult Function( FolderShelfDeleteSelected value)  deleteSelected,}){
 final _that = this;
 switch (_that) {
 case FolderShelfLoadRequested():
-return loadRequested(_that);case FolderShelfEnterFolder():
+return loadRequested(_that);case FolderShelfNextPage():
+return nextPage(_that);case FolderShelfEnterFolder():
 return enterFolder(_that);case FolderShelfSetFacets():
 return setFacets(_that);case FolderShelfGoBack():
 return goBack(_that);case FolderShelfGoHome():
@@ -130,11 +132,12 @@ return deleteSelected(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( FolderShelfLoadRequested value)?  loadRequested,TResult? Function( FolderShelfEnterFolder value)?  enterFolder,TResult? Function( FolderShelfSetFacets value)?  setFacets,TResult? Function( FolderShelfGoBack value)?  goBack,TResult? Function( FolderShelfGoHome value)?  goHome,TResult? Function( FolderShelfToggleSort value)?  toggleSort,TResult? Function( FolderShelfCreateFolder value)?  createFolder,TResult? Function( FolderShelfDeleteFolder value)?  deleteFolder,TResult? Function( FolderShelfRenameFolder value)?  renameFolder,TResult? Function( FolderShelfEnterSelectionMode value)?  enterSelectionMode,TResult? Function( FolderShelfExitSelectionMode value)?  exitSelectionMode,TResult? Function( FolderShelfToggleFolderSelection value)?  toggleFolderSelection,TResult? Function( FolderShelfToggleComicSelection value)?  toggleComicSelection,TResult? Function( FolderShelfClearSelection value)?  clearSelection,TResult? Function( FolderShelfSelectAll value)?  selectAll,TResult? Function( FolderShelfMoveSelected value)?  moveSelected,TResult? Function( FolderShelfCopySelected value)?  copySelected,TResult? Function( FolderShelfDeleteSelected value)?  deleteSelected,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( FolderShelfLoadRequested value)?  loadRequested,TResult? Function( FolderShelfNextPage value)?  nextPage,TResult? Function( FolderShelfEnterFolder value)?  enterFolder,TResult? Function( FolderShelfSetFacets value)?  setFacets,TResult? Function( FolderShelfGoBack value)?  goBack,TResult? Function( FolderShelfGoHome value)?  goHome,TResult? Function( FolderShelfToggleSort value)?  toggleSort,TResult? Function( FolderShelfCreateFolder value)?  createFolder,TResult? Function( FolderShelfDeleteFolder value)?  deleteFolder,TResult? Function( FolderShelfRenameFolder value)?  renameFolder,TResult? Function( FolderShelfEnterSelectionMode value)?  enterSelectionMode,TResult? Function( FolderShelfExitSelectionMode value)?  exitSelectionMode,TResult? Function( FolderShelfToggleFolderSelection value)?  toggleFolderSelection,TResult? Function( FolderShelfToggleComicSelection value)?  toggleComicSelection,TResult? Function( FolderShelfClearSelection value)?  clearSelection,TResult? Function( FolderShelfSelectAll value)?  selectAll,TResult? Function( FolderShelfMoveSelected value)?  moveSelected,TResult? Function( FolderShelfCopySelected value)?  copySelected,TResult? Function( FolderShelfDeleteSelected value)?  deleteSelected,}){
 final _that = this;
 switch (_that) {
 case FolderShelfLoadRequested() when loadRequested != null:
-return loadRequested(_that);case FolderShelfEnterFolder() when enterFolder != null:
+return loadRequested(_that);case FolderShelfNextPage() when nextPage != null:
+return nextPage(_that);case FolderShelfEnterFolder() when enterFolder != null:
 return enterFolder(_that);case FolderShelfSetFacets() when setFacets != null:
 return setFacets(_that);case FolderShelfGoBack() when goBack != null:
 return goBack(_that);case FolderShelfGoHome() when goHome != null:
@@ -168,10 +171,11 @@ return deleteSelected(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( SearchStatusState? search)?  loadRequested,TResult Function( String path)?  enterFolder,TResult Function( ShelfFacetSelection selection)?  setFacets,TResult Function()?  goBack,TResult Function()?  goHome,TResult Function()?  toggleSort,TResult Function( String name)?  createFolder,TResult Function( String path)?  deleteFolder,TResult Function( String path,  String newName)?  renameFolder,TResult Function()?  enterSelectionMode,TResult Function()?  exitSelectionMode,TResult Function( String path)?  toggleFolderSelection,TResult Function( String comicUniqueKey)?  toggleComicSelection,TResult Function()?  clearSelection,TResult Function()?  selectAll,TResult Function( Set<String> targetPaths,  Set<String>? sourceFolderPaths)?  moveSelected,TResult Function( Set<String> targetPaths)?  copySelected,TResult Function()?  deleteSelected,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( SearchStatusState? search)?  loadRequested,TResult Function( bool retry)?  nextPage,TResult Function( String path)?  enterFolder,TResult Function( ShelfFacetSelection selection)?  setFacets,TResult Function()?  goBack,TResult Function()?  goHome,TResult Function()?  toggleSort,TResult Function( String name)?  createFolder,TResult Function( String path)?  deleteFolder,TResult Function( String path,  String newName)?  renameFolder,TResult Function()?  enterSelectionMode,TResult Function()?  exitSelectionMode,TResult Function( String path)?  toggleFolderSelection,TResult Function( String comicUniqueKey)?  toggleComicSelection,TResult Function()?  clearSelection,TResult Function()?  selectAll,TResult Function( Set<String> targetPaths,  Set<String>? sourceFolderPaths)?  moveSelected,TResult Function( Set<String> targetPaths)?  copySelected,TResult Function()?  deleteSelected,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case FolderShelfLoadRequested() when loadRequested != null:
-return loadRequested(_that.search);case FolderShelfEnterFolder() when enterFolder != null:
+return loadRequested(_that.search);case FolderShelfNextPage() when nextPage != null:
+return nextPage(_that.retry);case FolderShelfEnterFolder() when enterFolder != null:
 return enterFolder(_that.path);case FolderShelfSetFacets() when setFacets != null:
 return setFacets(_that.selection);case FolderShelfGoBack() when goBack != null:
 return goBack();case FolderShelfGoHome() when goHome != null:
@@ -206,10 +210,11 @@ return deleteSelected();case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( SearchStatusState? search)  loadRequested,required TResult Function( String path)  enterFolder,required TResult Function( ShelfFacetSelection selection)  setFacets,required TResult Function()  goBack,required TResult Function()  goHome,required TResult Function()  toggleSort,required TResult Function( String name)  createFolder,required TResult Function( String path)  deleteFolder,required TResult Function( String path,  String newName)  renameFolder,required TResult Function()  enterSelectionMode,required TResult Function()  exitSelectionMode,required TResult Function( String path)  toggleFolderSelection,required TResult Function( String comicUniqueKey)  toggleComicSelection,required TResult Function()  clearSelection,required TResult Function()  selectAll,required TResult Function( Set<String> targetPaths,  Set<String>? sourceFolderPaths)  moveSelected,required TResult Function( Set<String> targetPaths)  copySelected,required TResult Function()  deleteSelected,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( SearchStatusState? search)  loadRequested,required TResult Function( bool retry)  nextPage,required TResult Function( String path)  enterFolder,required TResult Function( ShelfFacetSelection selection)  setFacets,required TResult Function()  goBack,required TResult Function()  goHome,required TResult Function()  toggleSort,required TResult Function( String name)  createFolder,required TResult Function( String path)  deleteFolder,required TResult Function( String path,  String newName)  renameFolder,required TResult Function()  enterSelectionMode,required TResult Function()  exitSelectionMode,required TResult Function( String path)  toggleFolderSelection,required TResult Function( String comicUniqueKey)  toggleComicSelection,required TResult Function()  clearSelection,required TResult Function()  selectAll,required TResult Function( Set<String> targetPaths,  Set<String>? sourceFolderPaths)  moveSelected,required TResult Function( Set<String> targetPaths)  copySelected,required TResult Function()  deleteSelected,}) {final _that = this;
 switch (_that) {
 case FolderShelfLoadRequested():
-return loadRequested(_that.search);case FolderShelfEnterFolder():
+return loadRequested(_that.search);case FolderShelfNextPage():
+return nextPage(_that.retry);case FolderShelfEnterFolder():
 return enterFolder(_that.path);case FolderShelfSetFacets():
 return setFacets(_that.selection);case FolderShelfGoBack():
 return goBack();case FolderShelfGoHome():
@@ -240,10 +245,11 @@ return deleteSelected();}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( SearchStatusState? search)?  loadRequested,TResult? Function( String path)?  enterFolder,TResult? Function( ShelfFacetSelection selection)?  setFacets,TResult? Function()?  goBack,TResult? Function()?  goHome,TResult? Function()?  toggleSort,TResult? Function( String name)?  createFolder,TResult? Function( String path)?  deleteFolder,TResult? Function( String path,  String newName)?  renameFolder,TResult? Function()?  enterSelectionMode,TResult? Function()?  exitSelectionMode,TResult? Function( String path)?  toggleFolderSelection,TResult? Function( String comicUniqueKey)?  toggleComicSelection,TResult? Function()?  clearSelection,TResult? Function()?  selectAll,TResult? Function( Set<String> targetPaths,  Set<String>? sourceFolderPaths)?  moveSelected,TResult? Function( Set<String> targetPaths)?  copySelected,TResult? Function()?  deleteSelected,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( SearchStatusState? search)?  loadRequested,TResult? Function( bool retry)?  nextPage,TResult? Function( String path)?  enterFolder,TResult? Function( ShelfFacetSelection selection)?  setFacets,TResult? Function()?  goBack,TResult? Function()?  goHome,TResult? Function()?  toggleSort,TResult? Function( String name)?  createFolder,TResult? Function( String path)?  deleteFolder,TResult? Function( String path,  String newName)?  renameFolder,TResult? Function()?  enterSelectionMode,TResult? Function()?  exitSelectionMode,TResult? Function( String path)?  toggleFolderSelection,TResult? Function( String comicUniqueKey)?  toggleComicSelection,TResult? Function()?  clearSelection,TResult? Function()?  selectAll,TResult? Function( Set<String> targetPaths,  Set<String>? sourceFolderPaths)?  moveSelected,TResult? Function( Set<String> targetPaths)?  copySelected,TResult? Function()?  deleteSelected,}) {final _that = this;
 switch (_that) {
 case FolderShelfLoadRequested() when loadRequested != null:
-return loadRequested(_that.search);case FolderShelfEnterFolder() when enterFolder != null:
+return loadRequested(_that.search);case FolderShelfNextPage() when nextPage != null:
+return nextPage(_that.retry);case FolderShelfEnterFolder() when enterFolder != null:
 return enterFolder(_that.path);case FolderShelfSetFacets() when setFacets != null:
 return setFacets(_that.selection);case FolderShelfGoBack() when goBack != null:
 return goBack();case FolderShelfGoHome() when goHome != null:
@@ -346,6 +352,74 @@ $SearchStatusStateCopyWith<$Res>? get search {
     return _then(_self.copyWith(search: value));
   });
 }
+}
+
+/// @nodoc
+
+
+class FolderShelfNextPage implements FolderShelfEvent {
+  const FolderShelfNextPage({this.retry = false});
+
+
+@JsonKey() final  bool retry;
+
+/// Create a copy of FolderShelfEvent
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$FolderShelfNextPageCopyWith<FolderShelfNextPage> get copyWith => _$FolderShelfNextPageCopyWithImpl<FolderShelfNextPage>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is FolderShelfNextPage&&(identical(other.retry, retry) || other.retry == retry));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,retry);
+}
+
+@override
+String toString() {
+    return 'FolderShelfEvent.nextPage(retry: $retry)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $FolderShelfNextPageCopyWith<$Res> implements $FolderShelfEventCopyWith<$Res> {
+  factory $FolderShelfNextPageCopyWith(FolderShelfNextPage value, $Res Function(FolderShelfNextPage) _then) = _$FolderShelfNextPageCopyWithImpl;
+@useResult
+$Res call({
+ bool retry
+});
+
+
+
+
+}
+/// @nodoc
+class _$FolderShelfNextPageCopyWithImpl<$Res>
+    implements $FolderShelfNextPageCopyWith<$Res> {
+  _$FolderShelfNextPageCopyWithImpl(this._self, this._then);
+
+  final FolderShelfNextPage _self;
+  final $Res Function(FolderShelfNextPage) _then;
+
+/// Create a copy of FolderShelfEvent
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? retry = null,}) {
+  return _then(FolderShelfNextPage(
+retry: null == retry ? _self.retry : retry // ignore: cast_nullable_to_non_nullable
+as bool,
+  ));
+}
+
+
 }
 
 /// @nodoc

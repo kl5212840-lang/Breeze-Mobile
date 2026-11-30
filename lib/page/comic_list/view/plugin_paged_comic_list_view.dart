@@ -1037,15 +1037,18 @@ class _PluginPagedComicListBodyState extends State<_PluginPagedComicListBody>
       onEntrySecondaryTapDown: selection == null
           ? null
           : (entry, _) => selection.toggle(entry.id),
-      onEntryTap: selection != null
-          ? (entry) => selection.toggle(entry.id)
-          : widget.cloudFavorite
-          ? (info) async {
+      onEntryTap: selection == null
+          ? null
+          : (entry) => selection.toggle(entry.id),
+      onOpenWithPreview: selection == null && widget.cloudFavorite
+          ? (preview) async {
+              final info = preview.info;
               await context.pushRoute(
                 ComicInfoRoute(
                   comicId: info.id,
                   type: ComicEntryType.normal,
                   from: info.source.trim().isEmpty ? info.from : info.source,
+                  shelfPreview: preview,
                 ),
               );
               if (context.mounted) {

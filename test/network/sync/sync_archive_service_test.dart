@@ -23,6 +23,7 @@ import 'package:zephyr/network/sync/appearance_image_sync.dart';
 import 'package:zephyr/network/sync/portable_preferences.dart';
 import 'package:zephyr/network/sync/sync_archive_context.dart';
 import 'package:zephyr/network/sync/sync_archive_service.dart';
+import 'package:zephyr/network/sync/sync_operation_queue.dart';
 import 'package:zephyr/network/sync/sync_payload_compatibility.dart';
 import 'package:zephyr/network/sync/sync_service.dart';
 import 'package:zephyr/network/sync/sync_failure.dart';
@@ -609,6 +610,37 @@ void main() {
       },
     );
   }
+
+  test('an automatic round cannot invalidate a replacement preview', () async {
+    final server = _Server();
+    var starts = 0;
+    Future<SyncRunResult> run() => autoSync(
+      _state(),
+      archives: server.adapters(),
+      codecs: _codecs,
+      hooks: SyncArchiveHooks(
+        recoveryDirectory: hooks.recoveryDirectory,
+        appearanceImages: hooks.appearanceImages,
+        onStarted: () => starts++,
+      ),
+    );
+
+    final releaseStorage = Completer<void>();
+    final storage = runExclusiveStorageOperation(() => releaseStorage.future);
+    final alreadyQueued = run();
+    final endReview = syncStorageOperations.pauseAutomaticSync();
+    addTearDown(endReview);
+    releaseStorage.complete();
+    await storage;
+    await alreadyQueued;
+    await run();
+    expect(starts, 0);
+    expect(server.mutations, isEmpty);
+
+    endReview();
+    await run();
+    expect(starts, 1);
+  });
 
   for (final notification in ['enabled', 'disabled', 'inactive', 'future']) {
     test(

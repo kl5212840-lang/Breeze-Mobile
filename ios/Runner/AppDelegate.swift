@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import UniformTypeIdentifiers
 import AVFAudio
 import MediaPlayer
 import Darwin
@@ -417,6 +418,7 @@ private final class VideoDeviceControls {
   private lazy var hlsAssetDownloadPresenter = HlsAssetDownloadPresenter()
   private lazy var backgroundFileTransfer = BackgroundFileTransfer()
   private var routingConfigExporter: RoutingConfigExporter?
+  private var localComicFolderPicker: LocalComicFolderPicker?
   private var backupSecurity: BackupSecurityStore?
   private let appIconSettings = AppIconSettings()
 #if DEBUG
@@ -490,6 +492,7 @@ private final class VideoDeviceControls {
       hlsAssetDownloadPresenter.attach(messenger: registrar.messenger())
       backgroundFileTransfer.attach(registrar.messenger())
       routingConfigExporter = RoutingConfigExporter(messenger: registrar.messenger())
+      localComicFolderPicker = LocalComicFolderPicker(messenger: registrar.messenger())
       backupSecurity = BackupSecurityStore(messenger: registrar.messenger())
 #if DEBUG
       nativeCompositionDiagnostics = NativeCompositionDiagnostics(messenger: registrar.messenger())
@@ -743,7 +746,7 @@ private final class VideoControlFactory: NSObject, FlutterPlatformViewFactory {
     switch (args as? [String: Any])?["kind"] as? String {
     case "segmented":
       return VideoSegmentedControlView(frame: frame, id: viewId, arguments: args, messenger: messenger)
-    case "iconGroup":
+    case "iconGroup", "mediaGlassSurface":
       return VideoIconGroupView(frame: frame, id: viewId, arguments: args, messenger: messenger)
     default:
       return VideoControlView(frame: frame, id: viewId, arguments: args, messenger: messenger)
@@ -1253,9 +1256,11 @@ private func runSettingsControlsProbe(messenger: FlutterBinaryMessenger) {
 
 @discardableResult
 private func configureVideoControlButton(_ button: VideoMenuButton, _ args: [String: Any]) -> UIColor? {
-  button.overrideUserInterfaceStyle = (args["dark"] as? Bool == true) ? .dark : .light
+  let adaptiveGlass = args["mediaGlass"] as? Bool == true
+  button.overrideUserInterfaceStyle = adaptiveGlass ? .unspecified
+    : (args["dark"] as? Bool == true ? .dark : .light)
   let light = args["light"] as? Bool == true
-  let accent = light ? UIColor.white : videoThemeColor(args["accent"])
+  let accent = adaptiveGlass ? UIColor.label : (light ? UIColor.white : videoThemeColor(args["accent"]))
   button.tintColor = accent
   var config: UIButton.Configuration
   let flatSurface = args["flatSurface"] as? Bool == true
@@ -1274,6 +1279,7 @@ private func configureVideoControlButton(_ button: VideoMenuButton, _ args: [Str
   }
   config.title = args["label"] as? String
   let size = (args["iconSize"] as? NSNumber)?.doubleValue ?? 18
+  let weight: UIImage.SymbolWeight = args["emphasizesSymbol"] as? Bool == true ? .semibold : .medium
   let playerControl = args["backgroundInset"] != nil
   if let symbol = args["symbol"] as? String, !symbol.isEmpty {
     if symbol == "breeze.more.vertical" || symbol == "breeze.more.on-cover" {
@@ -1299,7 +1305,7 @@ private func configureVideoControlButton(_ button: VideoMenuButton, _ args: [Str
         }
       }.withRenderingMode(onCover ? .alwaysOriginal : .alwaysTemplate)
     } else if playerControl, let image = UIImage(systemName: symbol,
-        withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .medium)) {
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: weight)) {
       // Symbol pointSize is a font metric, not a square image boundary.
       // Fit the complete symbol into a stable content canvas. Keep the
       // 44pt button and 36pt glass plate independent of the symbol's ratio.
@@ -1314,7 +1320,7 @@ private func configureVideoControlButton(_ button: VideoMenuButton, _ args: [Str
       }.withRenderingMode(.alwaysTemplate)
     } else {
       config.image = UIImage(systemName: symbol)
-      config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: size, weight: .medium)
+      config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: size, weight: weight)
     }
   }
   config.imagePadding = playerControl ? 0 : 5
@@ -1360,7 +1366,7 @@ private func configureVideoControlButton(_ button: VideoMenuButton, _ args: [Str
     config.background.backgroundColor = UIColor.secondarySystemBackground
       .withAlphaComponent(UIAccessibility.isReduceTransparencyEnabled ? 1 : 0.82)
   }
-  config.baseForegroundColor = light ? .white
+  config.baseForegroundColor = adaptiveGlass ? .label : light ? .white
     : flatSurface ? .label
       : (args["selectionIndicator"] as? Bool == true || args["secondaryForeground"] as? Bool == true)
         ? .secondaryLabel : accent ?? .label
@@ -1403,16 +1409,71 @@ private func configureVideoControlButton(_ button: VideoMenuButton, _ args: [Str
 private final class VideoIconGroupContainer: UIView {
   var orderedButtons: [VideoMenuButton] = []
   var rightToLeft = false
+  var buttonSpacing: CGFloat = 0
+  private var usesMediaGlass = false
+  private var darkMediaGlass = false
+  private lazy var mediaSurface: UIVisualEffectView = {
+    let surface = UIVisualEffectView()
+    if #available(iOS 26.0, *) { surface.cornerConfiguration = .capsule() }
+    NotificationCenter.default.addObserver(self, selector: #selector(refreshMediaGlass),
+      name: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(refreshMediaGlass),
+      name: UIAccessibility.darkerSystemColorsStatusDidChangeNotification, object: nil)
+    return surface
+  }()
+
+  var buttonHost: UIView {
+    usesMediaGlass ? mediaSurface.contentView : self
+  }
+
+  func setMediaGlassEnabled(_ enabled: Bool, dark: Bool) {
+    guard enabled != usesMediaGlass || dark != darkMediaGlass else { return }
+    usesMediaGlass = enabled
+    darkMediaGlass = dark
+    if !enabled {
+      for button in orderedButtons { addSubview(button) }
+      mediaSurface.removeFromSuperview()
+      return
+    }
+    if mediaSurface.superview == nil {
+      insertSubview(mediaSurface, at: 0)
+      for button in orderedButtons { buttonHost.addSubview(button) }
+    }
+    mediaSurface.overrideUserInterfaceStyle = dark ? .dark : .unspecified
+    refreshMediaGlass()
+  }
+
+  @objc private func refreshMediaGlass() {
+    guard usesMediaGlass else { return }
+    mediaSurface.backgroundColor = .clear
+    if UIAccessibility.isReduceTransparencyEnabled || UIAccessibility.isDarkerSystemColorsEnabled {
+      mediaSurface.effect = nil
+      mediaSurface.backgroundColor = .secondarySystemBackground
+    } else if #available(iOS 26.0, *) {
+      let effect = UIGlassEffect(style: .regular)
+      if darkMediaGlass { effect.tintColor = UIColor.black.withAlphaComponent(0.32) }
+      mediaSurface.effect = effect
+    } else {
+      mediaSurface.effect = UIBlurEffect(style: darkMediaGlass ? .systemMaterialDark : .systemMaterial)
+    }
+  }
 
   override func layoutSubviews() {
     super.layoutSubviews()
+    if usesMediaGlass {
+      mediaSurface.frame = bounds
+      mediaSurface.layer.cornerRadius = bounds.height / 2
+      mediaSurface.contentView.layer.cornerRadius = bounds.height / 2
+    }
     let extent: CGFloat = 44
     for (index, button) in orderedButtons.enumerated() {
-      let offset = CGFloat(index) * extent
+      let offset = CGFloat(index) * (extent + buttonSpacing)
       let x = rightToLeft ? bounds.maxX - extent - offset : bounds.minX + offset
       button.frame = CGRect(x: x, y: bounds.midY - extent / 2, width: extent, height: extent)
     }
   }
+
+  deinit { NotificationCenter.default.removeObserver(self) }
 }
 
 private final class VideoIconGroupView: NSObject, FlutterPlatformView {
@@ -1446,6 +1507,11 @@ private final class VideoIconGroupView: NSObject, FlutterPlatformView {
   func view() -> UIView { container }
 
   private func configure(_ args: [String: Any]) {
+    container.setMediaGlassEnabled(
+      args["mediaGlass"] as? Bool == true,
+      dark: args["dark"] as? Bool == true)
+    container.isUserInteractionEnabled = args["kind"] as? String != "mediaGlassSurface"
+    container.buttonSpacing = CGFloat((args["spacing"] as? NSNumber)?.doubleValue ?? 0)
     var nextDefinitions: [String: [String: Any]] = [:]
     var ordered: [VideoMenuButton] = []
     for definition in args["buttons"] as? [[String: Any]] ?? [] {
@@ -1461,7 +1527,7 @@ private final class VideoIconGroupView: NSObject, FlutterPlatformView {
             self.buttons[id] === button else { return }
           self.channel.invokeMethod("select", arguments: id)
         }, for: .primaryActionTriggered)
-        container.addSubview(button)
+        container.buttonHost.addSubview(button)
         buttons[id] = button
       }
       // The platform creation reply can repeat the initial arguments.
@@ -2035,6 +2101,91 @@ private final class VideoCompactMenu: UIControl {
   }
 
   deinit { NotificationCenter.default.removeObserver(self) }
+}
+
+/// Leaves the user-selected Files URL scoped only until Dart finishes staging.
+private final class LocalComicFolderPicker: NSObject, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
+  private let channel: FlutterMethodChannel
+  private var pending: (UIDocumentPickerViewController, FlutterResult)?
+  private var scopedURL: URL?
+
+  init(messenger: FlutterBinaryMessenger) {
+    channel = FlutterMethodChannel(name: "breeze.local_comic.folder", binaryMessenger: messenger)
+    super.init()
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self else {
+        result(FlutterError(code: "unavailable", message: nil, details: nil))
+        return
+      }
+      if call.method == "release" {
+        self.releaseFolder()
+        result(nil)
+      } else if call.method == "pick" {
+        self.pick(result)
+      } else {
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  private func pick(_ result: @escaping FlutterResult) {
+    guard pending == nil, scopedURL == nil else {
+      result(FlutterError(code: "busy", message: nil, details: nil))
+      return
+    }
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    let window = scenes.first(where: { $0.activationState == .foregroundActive })?
+      .windows.first(where: { $0.isKeyWindow })
+    guard var presenter = window?.rootViewController else {
+      result(FlutterError(code: "unavailable", message: nil, details: nil))
+      return
+    }
+    while let child = presenter.presentedViewController { presenter = child }
+    guard !presenter.isBeingDismissed, !(presenter is UIDocumentPickerViewController),
+          !(presenter is UIAlertController) else {
+      result(FlutterError(code: "busy", message: nil, details: nil))
+      return
+    }
+    let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
+    picker.delegate = self
+    picker.presentationController?.delegate = self
+    pending = (picker, result)
+    presenter.present(picker, animated: true)
+  }
+
+  func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    guard let (picker, result) = pending, picker === controller else { return }
+    pending = nil
+    guard let url = urls.first, url.isFileURL else { result(nil); return }
+    if url.startAccessingSecurityScopedResource() { scopedURL = url }
+    var directory: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: url.path, isDirectory: &directory),
+          directory.boolValue else {
+      releaseFolder()
+      result(FlutterError(code: "unavailable", message: nil, details: nil))
+      return
+    }
+    result(url.path)
+  }
+
+  func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    guard let (picker, result) = pending, picker === controller else { return }
+    pending = nil
+    result(nil)
+  }
+
+  func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+    if let picker = presentationController.presentedViewController as? UIDocumentPickerViewController {
+      documentPickerWasCancelled(picker)
+    }
+  }
+
+  private func releaseFolder() {
+    scopedURL?.stopAccessingSecurityScopedResource()
+    scopedURL = nil
+  }
+
+  deinit { releaseFolder() }
 }
 
 /// Separate from the site browser: only an explicit user share action reaches

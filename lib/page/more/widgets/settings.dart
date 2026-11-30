@@ -8,6 +8,8 @@ import 'package:zephyr/config/router/router.gr.dart';
 import 'package:zephyr/page/comic_follow/comic_follow_navigation.dart';
 import 'package:zephyr/page/download/download_center_navigation.dart';
 import 'package:zephyr/page/navigation/main_navigation_layout.dart';
+import 'package:zephyr/page/search/view/search_bookmarks_page.dart';
+import 'package:zephyr/service/update/check_update.dart';
 import 'package:zephyr/widgets/toast.dart';
 import 'package:zephyr/i18n/strings.g.dart';
 import 'package:zephyr/page/comic_follow/cubit/comic_follow_cubit.dart';
@@ -22,6 +24,9 @@ class SettingsWidget extends StatelessWidget {
       (GlobalSettingCubit? cubit) => cubit?.state.mainNavigationSlots,
     );
     final layout = MainNavigationLayout.decode(slots ?? '');
+    final showBookmarks = context.select(
+      (GlobalSettingCubit? cubit) => cubit?.state.showSearchBookmarks ?? true,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -82,11 +87,33 @@ class SettingsWidget extends StatelessWidget {
         const SizedBox(height: 8),
         const Divider(height: 1, thickness: 0.3),
         _buildSectionTitle(context, t.more.others, Icons.more_horiz),
+        if (showBookmarks)
+          _row(
+            'search-bookmarks',
+            leading: const Icon(Icons.bookmark_outline),
+            title: Text(t.searchBookmark.title),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                settings: const RouteSettings(name: 'breeze.search-bookmarks'),
+                builder: (_) => const SearchBookmarksPage(),
+              ),
+            ),
+          ),
         _row(
           'changelog',
           leading: const Icon(Icons.history),
           title: Text(t.more.changelog),
-          trailing: const Icon(Icons.chevron_right),
+          trailing: ValueListenableBuilder(
+            valueListenable: appUpdateChangelogBadge,
+            builder: (context, hasUpdate, _) => Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (hasUpdate) Badge(label: Text(t.update.newVersion)),
+                const Icon(Icons.chevron_right),
+              ],
+            ),
+          ),
           onTap: () => context.pushRoute(ChangelogRoute()),
         ),
         _row(

@@ -14,7 +14,9 @@ import 'package:zephyr/widgets/picture_bloc/bloc/picture_bloc.dart';
 import 'package:zephyr/widgets/picture_bloc/models/picture_info.dart';
 import 'package:zephyr/type/enum.dart';
 import 'package:zephyr/widgets/comic_simplify_entry/comic_simplify_entry.dart';
+import 'package:zephyr/widgets/comic_simplify_entry/comic_simplify_entry_info.dart';
 import 'package:zephyr/page/source_shell/source_experience_scope.dart';
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 
 /// Decode inside a size budget while preserving the source aspect ratio.
 /// The display fit is a paint choice and does not alter the image cache key.
@@ -41,6 +43,11 @@ class CoverWidget extends StatefulWidget {
   final IconData categoryFallbackIcon;
   final BoxFit fit;
   final bool containBackground;
+  final ShelfCoverAnchor? shelfAnchor;
+  final bool shelfHeroEnabled;
+  final bool buildShelfHero;
+  final double? transitionRadius;
+  final Widget? transitionPreview;
 
   const CoverWidget({
     super.key,
@@ -55,7 +62,25 @@ class CoverWidget extends StatefulWidget {
     this.categoryFallbackIcon = Icons.auto_stories_outlined,
     this.fit = BoxFit.cover,
     this.containBackground = false,
+    this.shelfAnchor,
+    this.shelfHeroEnabled = false,
+    this.buildShelfHero = true,
+    this.transitionRadius,
+    this.transitionPreview,
   });
+
+  static Future<ShelfComicPreview> captureComicPreview(
+    ComicSimplifyEntryInfo info,
+    ShelfCoverAnchor anchor,
+  ) async =>
+      ShelfComicPreview(info: info, cover: await captureShelfCover(anchor));
+
+  static Future<ShelfCoverTransition?> captureShelfCover(
+    ShelfCoverAnchor anchor,
+  ) async {
+    final state = anchor.coverKey.currentState;
+    return state is _CoverWidgetState ? state._captureShelfCover(anchor) : null;
+  }
 
   @override
   State<CoverWidget> createState() => _CoverWidgetState();
@@ -66,6 +91,65 @@ class _CoverWidgetState extends State<CoverWidget> {
   late PictureBloc _bloc;
   ImageProvider? _imageProvider;
   ({String path, int width, int height})? _imageKey;
+  FilterQuality _filterQuality = FilterQuality.low;
+
+  BoxFit get _fit => widget.pictureType == PictureType.user
+      ? widget.fit
+      : CollectionCoverFitScope.maybeOf(context) ?? widget.fit;
+
+  bool _usesSoftBackground(BoxFit fit) =>
+      widget.pictureType != PictureType.user &&
+      fit == BoxFit.contain &&
+      (widget.containBackground ||
+          CollectionCoverFitScope.maybeOf(context) != null);
+
+  Future<ShelfCoverTransition?> _captureShelfCover(
+    ShelfCoverAnchor anchor,
+  ) async {
+    if (!anchor.canCapture) return null;
+    final image = _imageProvider;
+    final status = await image?.obtainCacheStatus(
+      configuration: createLocalImageConfiguration(context),
+    );
+    if (!mounted || !anchor.canCapture) return null;
+    final size = anchor.coverSize;
+    if (size == null || size.isEmpty) return null;
+    final privacy = CollectionCoverPrivacyScope.of(context);
+    final protected =
+        widget.pictureType != PictureType.user && privacy?.enabled == true;
+    final controller = CollectionCoverPrivacyController.instance;
+    final settings = controller.state.value;
+    final hasArtwork =
+        protected &&
+        settings.ready &&
+        settings.enabled &&
+        settings.style == CollectionCoverStyle.custom &&
+        (controller.localImagePath.value?.isNotEmpty ?? false);
+    final hasCoverFile =
+        image == _imageProvider &&
+        _bloc.state.status == PictureLoadStatus.success;
+    final hasDecodedCover =
+        hasCoverFile &&
+        status != null &&
+        !status.pending &&
+        (status.keepAlive || status.live);
+    if (!hasDecodedCover && !hasArtwork) return null;
+    final fit = _fit;
+    return ShelfCoverTransition(
+      anchor: anchor,
+      image: hasDecodedCover ? image : null,
+      size: size,
+      fit: fit,
+      softBackground: _usesSoftBackground(fit),
+      filterQuality: _filterQuality,
+      shelfRadius:
+          widget.transitionRadius ??
+          (widget.roundedCorner ? kComicCardBorderRadius : 0),
+      privacyEnabled: protected,
+      replacementFit: privacy?.replacementFit ?? BoxFit.cover,
+      cachedPath: hasCoverFile ? _bloc.state.imagePath : null,
+    );
+  }
 
   @override
   void initState() {
@@ -117,20 +201,14 @@ class _CoverWidgetState extends State<CoverWidget> {
 
   @override
   Widget build(BuildContext context) {
-    final fit = widget.pictureType == PictureType.user
-        ? widget.fit
-        : CollectionCoverFitScope.maybeOf(context) ?? widget.fit;
-    final softBackground =
-        widget.pictureType != PictureType.user &&
-        fit == BoxFit.contain &&
-        (widget.containBackground ||
-            CollectionCoverFitScope.maybeOf(context) != null);
+    final fit = _fit;
+    final softBackground = _usesSoftBackground(fit);
     final width = widget.width ?? context.screenWidth * 0.3;
     final height = widget.height ?? (context.screenWidth * 0.3) / 0.75;
     final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
     final decodeWidth = ((width * devicePixelRatio) * 1.2).round();
     final decodeHeight = ((height * devicePixelRatio) * 1.2).round();
-    return BlocProvider.value(
+    final surface = BlocProvider.value(
       value: _bloc,
       child: SizedBox(
         width: width,
@@ -154,6 +232,7 @@ class _CoverWidgetState extends State<CoverWidget> {
                 Widget pixels, {
                 Widget? feedback,
                 ImageProvider? image,
+                bool useTransitionPreview = false,
               }) => PictureRecoveryRegion(
                 bloc: _bloc,
                 child: ColoredBox(
@@ -161,12 +240,15 @@ class _CoverWidgetState extends State<CoverWidget> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      CollectionCoverPrivacy(
-                        enabled: widget.pictureType != PictureType.user,
-                        fit: fit,
-                        image: image,
-                        child: pixels,
-                      ),
+                      (useTransitionPreview
+                              ? widget.transitionPreview
+                              : null) ??
+                          CollectionCoverPrivacy(
+                            enabled: widget.pictureType != PictureType.user,
+                            fit: fit,
+                            image: image,
+                            child: pixels,
+                          ),
                       ?feedback,
                     ],
                   ),
@@ -184,7 +266,7 @@ class _CoverWidgetState extends State<CoverWidget> {
                     );
               switch (state.status) {
                 case PictureLoadStatus.initial:
-                  return surface(fallback);
+                  return surface(fallback, useTransitionPreview: true);
                 case PictureLoadStatus.success:
                   final key = (
                     path: state.imagePath!,
@@ -201,40 +283,74 @@ class _CoverWidgetState extends State<CoverWidget> {
                   }
                   final image = _imageProvider!;
                   final bloc = _bloc;
+                  void reportDecodeError(Object error, StackTrace? stackTrace) {
+                    unawaited(
+                      bloc.reportDecodeFailure(error, imagePath: key.path),
+                    );
+                    logger.d(
+                      '图片解码失败: ${key.path}',
+                      error: error,
+                      stackTrace: stackTrace,
+                    );
+                  }
+
+                  if (widget.transitionPreview != null) {
+                    return SourceImageFilterQualityBuilder(
+                      source: widget.from,
+                      builder: (context, filterQuality) {
+                        _filterQuality = filterQuality;
+                        return Image(
+                          image: image,
+                          fit: fit,
+                          filterQuality: filterQuality,
+                          excludeFromSemantics: true,
+                          frameBuilder: (context, child, frame, _) =>
+                              frame == null
+                              ? surface(fallback, useTransitionPreview: true)
+                              : surface(
+                                  SoftCoverBackground(
+                                    image: image,
+                                    enabled: softBackground,
+                                    child: child,
+                                  ),
+                                  image: image,
+                                ),
+                          errorBuilder: (_, error, stackTrace) {
+                            reportDecodeError(error, stackTrace);
+                            return surface(
+                              fallback,
+                              useTransitionPreview: true,
+                            );
+                          },
+                        );
+                      },
+                    );
+                  }
                   return surface(
                     SourceImageFilterQualityBuilder(
                       source: widget.from,
-                      builder: (context, filterQuality) => RepaintBoundary(
-                        child: SoftCoverBackground(
-                          image: image,
-                          enabled: softBackground,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(
-                                widget.roundedCorner ? 5.0 : 0.0,
-                              ),
-                              image: DecorationImage(
-                                fit: fit,
-                                filterQuality: filterQuality,
-                                image: image,
-                                onError: (error, stackTrace) {
-                                  unawaited(
-                                    bloc.reportDecodeFailure(
-                                      error,
-                                      imagePath: key.path,
-                                    ),
-                                  );
-                                  logger.d(
-                                    '图片解码失败: ${key.path}',
-                                    error: error,
-                                    stackTrace: stackTrace,
-                                  );
-                                },
+                      builder: (context, filterQuality) {
+                        _filterQuality = filterQuality;
+                        return RepaintBoundary(
+                          child: SoftCoverBackground(
+                            image: image,
+                            enabled: softBackground,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(
+                                  widget.roundedCorner ? 5.0 : 0.0,
+                                ),
+                                image: DecorationImage(
+                                  fit: fit,
+                                  filterQuality: filterQuality,
+                                  image: image,
+                                  onError: reportDecodeError,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
+                        );
+                      },
                     ),
                     image: image,
                   );
@@ -245,7 +361,7 @@ class _CoverWidgetState extends State<CoverWidget> {
                     PictureType.favourite,
                     PictureType.category,
                   }.contains(widget.pictureType)) {
-                    return surface(fallback);
+                    return surface(fallback, useTransitionPreview: true);
                   }
                   if (_bloc.pictureNotFound) {
                     return surface(
@@ -268,6 +384,12 @@ class _CoverWidgetState extends State<CoverWidget> {
         ),
       ),
     );
+    return widget.shelfAnchor?.buildHero(
+          child: surface,
+          enabled: widget.shelfHeroEnabled,
+          buildHero: widget.buildShelfHero,
+        ) ??
+        surface;
   }
 }
 

@@ -174,6 +174,9 @@ abstract class GlobalSettingState with _$GlobalSettingState {
     @JsonKey(fromJson: normalizeNavigationTransparency)
     @Default(defaultNavigationTransparency)
     int navigationTransparency,
+    @JsonKey(fromJson: normalizeGlassRefractionStrength)
+    @Default(defaultGlassRefractionStrength)
+    int glassRefractionStrength,
     @Default(SyncSettingState()) SyncSettingState syncSetting,
     @Default([]) List<String> maskedKeywords,
     @Default(true) bool socks5ProxyEnabled,
@@ -197,9 +200,21 @@ abstract class GlobalSettingState with _$GlobalSettingState {
     @Default('work') String downloadCompletionNotice,
     @Default(false) bool oldPageRollbackEnabled,
     @Default(false) bool cloudFavoritePreferred,
+    @Default(false) bool autoSiteFavoriteOnLocalAdd,
+    bool? showScrollbars,
+    @Default(false) bool alwaysShowScrollbars,
+    @Default(true) bool showComicDetailLike,
+    @Default(true) bool showComicDetailComments,
+    @Default(true) bool showComicDetailLocalFavorite,
+    @Default(true) bool showComicDetailSiteFavorite,
+    @Default(true) bool showSourceHome,
+    @Default(true) bool showSourceSiteFavorites,
+    @Default(true) bool showSearchBookmarks,
+    @Default(3) int searchBookmarkProbeCount,
     @Default(false) bool autoFollowOnCollect,
     @Default(false) bool leftHandModeEnabled,
     @Default(false) bool clickCoverToStartReading,
+    @Default(true) bool coverTransitionEnabled,
     @Default([]) List<String> searchHistory,
     @Default(ProxySettingState()) ProxySettingState proxySetting,
     @Default(1280.0) double windowWidth,
@@ -314,6 +329,7 @@ abstract class SyncSettingState with _$SyncSettingState {
     @Default(false) bool syncSettings,
     @Default(false) bool syncPlugins,
     @Default(true) bool autoSync,
+    @Default(300) int autoSyncIntervalSeconds,
     @Default(true) bool syncNotify,
     @Default(0) int settingsSyncTime,
   }) = _SyncSettingState;
@@ -352,6 +368,8 @@ abstract class ReadSettingState with _$ReadSettingState {
     @Default(1) int preloadChapterCount,
     @Default(false) bool landscapeReader,
     @Default(false) bool doublePageMode,
+    @Default(false) bool autoDoublePageInLandscape,
+    @Default(true) bool zoomedContinuousScroll,
     @Default(false) bool doublePageSeamless,
     @Default(false) bool doublePageLeadingBlank,
     @Default(false) bool sidePaddingEnabled,

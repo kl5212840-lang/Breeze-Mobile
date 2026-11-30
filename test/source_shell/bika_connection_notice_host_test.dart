@@ -91,6 +91,6 @@ void main() {
       expect(alert, findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
       preference.dispose();
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   }
 }

@@ -38,7 +38,8 @@ class ObjectBox {
     store.close();
   }
 
-  ObjectBox._create(this.store) {
+  /// Wraps a Store supplied by an ObjectBox worker. The worker owns its lifetime.
+  ObjectBox.fromStore(this.store) {
     _bikaComicHistoryBox = store.box<BikaComicHistory>();
     _bikaComicDownloadBox = store.box<BikaComicDownload>();
 
@@ -85,12 +86,12 @@ class ObjectBox {
       try {
         // 1. 尝试直接 Attach (这是最快且最轻量的)
         final store = Store.attach(getObjectBoxModel(), dbPath);
-        return ObjectBox._create(store);
+        return ObjectBox.fromStore(store);
       } catch (e) {
         // 2. 如果 Attach 失败，尝试 Open
         try {
           final store = await openStore(directory: dbPath);
-          return ObjectBox._create(store);
+          return ObjectBox.fromStore(store);
         } catch (innerError) {
           // 3. 并发核心处理：如果是由于锁冲突导致的 10199 错误
           if (innerError.toString().contains('10199') ||

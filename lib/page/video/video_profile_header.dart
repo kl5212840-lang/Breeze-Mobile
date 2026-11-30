@@ -73,6 +73,7 @@ class VideoProfileHeader extends StatelessWidget {
                 key: const ValueKey('video-profile.account-avatar'),
                 size: compact ? 52 : 64,
                 hasAccount: hasIdentity,
+                glassRim: !publicProfile,
                 label: t.videoSiteAccount.title,
                 onPressed: signedIn ? onAccountSettings : null,
                 child: hasIdentity && avatar.isNotEmpty

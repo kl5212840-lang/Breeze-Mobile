@@ -4,6 +4,7 @@ use ciborium::ser::into_writer;
 use dashmap::DashMap;
 use ferrous_opencc::{OpenCC, config::BuiltinConfig};
 use flutter_rust_bridge::DartFnFuture;
+use rquickjs_playground::bytecode_cache::BundleBytecodeCache;
 use rquickjs_playground::web_runtime::{HttpReadScope, cancel_http_read_group};
 use rquickjs_playground::{
     AsyncHostRuntime, AsyncHostRuntimeBuilder, BridgeRuntimeConfig, HttpClientConfig,
@@ -17,7 +18,7 @@ use rquickjs_playground::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, LazyLock, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::{Mutex as AsyncMutex, Notify, RwLock, Semaphore};
 use tokio::time;
@@ -66,7 +67,8 @@ impl QjsFetchImageResult {
 static QJS_RUNTIMES: OnceLock<RwLock<QjsRuntimeMap>> = OnceLock::new();
 static QJS_IN_FLIGHT_TASKS: OnceLock<RwLock<QjsInFlightTaskMap>> = OnceLock::new();
 static QJS_TRACKED_TASKS: OnceLock<RwLock<QjsTrackedTaskMap>> = OnceLock::new();
-static QJS_RUNTIME_INIT_LOCK: OnceLock<AsyncMutex<()>> = OnceLock::new();
+static QJS_RUNTIME_INIT_LOCKS: LazyLock<Mutex<HashMap<String, Weak<AsyncMutex<()>>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 const BIKA_JS_BUNDLE: &str = include_str!("../../assets/bika-comic.bundle.cjs");
 const JM_JS_BUNDLE: &str = include_str!("../../assets/jm-comic.bundle.cjs");
@@ -385,8 +387,15 @@ fn qjs_tracked_task_map() -> &'static RwLock<QjsTrackedTaskMap> {
     QJS_TRACKED_TASKS.get_or_init(|| RwLock::new(HashMap::new()))
 }
 
-fn qjs_runtime_init_lock() -> &'static AsyncMutex<()> {
-    QJS_RUNTIME_INIT_LOCK.get_or_init(|| AsyncMutex::new(()))
+fn qjs_runtime_init_lock(runtime_name: &str) -> Arc<AsyncMutex<()>> {
+    let mut locks = QJS_RUNTIME_INIT_LOCKS.lock().unwrap();
+    if let Some(lock) = locks.get(runtime_name).and_then(Weak::upgrade) {
+        return lock;
+    }
+    locks.retain(|_, lock| lock.strong_count() > 0);
+    let lock = Arc::new(AsyncMutex::new(()));
+    locks.insert(runtime_name.to_owned(), Arc::downgrade(&lock));
+    lock
 }
 
 fn host_cache_store_cell() -> &'static DashMap<String, HostCacheEntry> {
@@ -912,7 +921,8 @@ async fn qjs_runtime_with_options(
         }
     }
 
-    let _init_guard = qjs_runtime_init_lock().lock().await;
+    let runtime_lock = qjs_runtime_init_lock(runtime_name);
+    let _init_guard = runtime_lock.lock().await;
 
     {
         let map = qjs_runtime_map().read().await;
@@ -980,23 +990,22 @@ async fn create_qjs_runtime_with_bundle_and_options(
         )));
     }
 
-    let _init_guard = qjs_runtime_init_lock().lock().await;
+    let runtime_lock = qjs_runtime_init_lock(runtime_name);
+    let _init_guard = runtime_lock.lock().await;
 
-    {
-        let map = qjs_runtime_map().read().await;
-        if let Some(existing_runtime) = map.get(runtime_name) {
-            ensure_runtime_options(runtime_name, existing_runtime, options, network_proxy)?;
-            replace_bundle_inner(existing_runtime, bundle_name, bundle_js).await?;
-            tracing::info!(
-                "{}",
-                rquickjs_playground::tr!(
-                    "reused-qjs-instance-and-replaced-bundle",
-                    runtime_name = runtime_name,
-                    bundle_name = bundle_name
-                )
-            );
-            return Ok(());
-        }
+    let existing_runtime = qjs_runtime_map().read().await.get(runtime_name).cloned();
+    if let Some(existing_runtime) = existing_runtime {
+        ensure_runtime_options(runtime_name, &existing_runtime, options, network_proxy)?;
+        replace_bundle_inner(&existing_runtime, bundle_name, bundle_js).await?;
+        tracing::info!(
+            "{}",
+            rquickjs_playground::tr!(
+                "reused-qjs-instance-and-replaced-bundle",
+                runtime_name = runtime_name,
+                bundle_name = bundle_name
+            )
+        );
+        return Ok(());
     }
 
     let new_runtime =
@@ -1107,8 +1116,26 @@ fn cancel_runtime_tasks_many(runtime: &AsyncHostRuntime, task_ids: &[u64]) -> bo
     runtime.cancel_many(task_ids.to_vec())
 }
 
+static PLUGIN_BYTECODE_CACHE: OnceLock<BundleBytecodeCache> = OnceLock::new();
+
+pub fn configure_bytecode_cache(directory: String, build_revision: String) {
+    if directory.is_empty() || build_revision.is_empty() {
+        return;
+    }
+    let _ = PLUGIN_BYTECODE_CACHE.set(BundleBytecodeCache::new(directory.into(), build_revision));
+}
+
 async fn load_bundle_inner(runtime: &AsyncHostRuntime, name: &str, bundle_js: &str) -> Result<()> {
-    runtime.bundle_load(name, bundle_js).await.map_err(|err| {
+    let load = match PLUGIN_BYTECODE_CACHE.get() {
+        Some(cache) => cache
+            .load_bundle(runtime, name, bundle_js)
+            .await
+            .map(|hit| {
+                tracing::debug!(plugin_runtime = name, hit, "Plugin bytecode cache");
+            }),
+        None => runtime.bundle_load(name, bundle_js).await,
+    };
+    load.map_err(|err| {
         anyhow!(rquickjs_playground::tr!(
             "failed-to-load-qjs-bundle",
             err = err
@@ -1128,7 +1155,13 @@ async fn replace_bundle_inner(
         ))
     })?;
 
+    // Publication happens only after the new script has evaluated and
+    // registered its exports. A failed candidate leaves the old one callable.
+    load_bundle_inner(runtime, name, bundle_js).await?;
     for existing in names {
+        if existing == name {
+            continue;
+        }
         runtime.bundle_unload(&existing).await.map_err(|err| {
             anyhow!(rquickjs_playground::tr!(
                 "failed-to-unload-old-bundle",
@@ -1138,7 +1171,7 @@ async fn replace_bundle_inner(
         })?;
     }
 
-    load_bundle_inner(runtime, name, bundle_js).await
+    Ok(())
 }
 
 async fn call_loaded_bundle_start(
@@ -1221,6 +1254,10 @@ async fn call_current_bundle_start(
     args: &Value,
     task_group_key: &str,
 ) -> Result<u64> {
+    // Preserve the bundle selected for dispatch until its call is queued.
+    // The lock is released before waiting for any plugin result.
+    let runtime_lock = qjs_runtime_init_lock(runtime_name);
+    let _dispatch_guard = runtime_lock.lock().await;
     let Some(name) = current_bundle_name(runtime).await? else {
         return Err(anyhow!(rquickjs_playground::tr!(
             "current-runtime-has-no-bundle-loaded-please-call"
@@ -1257,7 +1294,7 @@ async fn load_bundle_js_from_url(runtime_name: &str, bundle_url: &str) -> Result
     }
 
     let runtime = qjs_runtime(runtime_name).await?;
-    let request = runtime.http_client().get(bundle_url);
+    let request = runtime.http_client()?.get(bundle_url);
     let response = request
         .send()
         .await
@@ -1422,6 +1459,8 @@ pub async fn qjs_replace_bundle(
     bundle_js: String,
 ) -> Result<()> {
     let runtime = qjs_runtime(&runtime_name).await?;
+    let runtime_lock = qjs_runtime_init_lock(&runtime_name);
+    let _replace_guard = runtime_lock.lock().await;
     replace_bundle_inner(&runtime, &bundle_name, &bundle_js).await
 }
 
@@ -1528,6 +1567,8 @@ fn value_to_task_output(data: &Value) -> Result<TrackedQjsTaskOutput, String> {
 
 pub async fn qjs_clear_bundle(runtime_name: String) -> Result<bool> {
     let runtime = qjs_runtime(&runtime_name).await?;
+    let runtime_lock = qjs_runtime_init_lock(&runtime_name);
+    let _clear_guard = runtime_lock.lock().await;
     let Some(name) = current_bundle_name(&runtime).await? else {
         return Ok(false);
     };
@@ -1548,7 +1589,8 @@ pub async fn qjs_drop_runtime(runtime_name: String) -> Result<bool> {
         return Err(anyhow!("runtime_name 不能为空"));
     }
 
-    let _init_guard = qjs_runtime_init_lock().lock().await;
+    let runtime_lock = qjs_runtime_init_lock(&runtime_name);
+    let _init_guard = runtime_lock.lock().await;
 
     let mut map = qjs_runtime_map().write().await;
     let runtime = map.remove(&runtime_name);
@@ -2029,6 +2071,139 @@ mod tests {
         qjs_fetch_image, qjs_task_call,
     };
     use rquickjs_playground::HttpClientConfig;
+
+    #[tokio::test]
+    async fn atomic_bundle_replacement_keeps_previous_source_until_success() {
+        let runtime = format!("test-atomic-bundle-{}", std::process::id());
+        let install = |name: &str, script: &str| {
+            super::QjsRuntimeBuilder::new(runtime.clone()).bundle(name, script)
+        };
+        install("original", "module.exports = { run: () => 'original' };")
+            .build()
+            .await
+            .expect("install original");
+
+        let call = || {
+            qjs_task_call(
+                runtime.clone(),
+                "test-atomic-bundle".into(),
+                false,
+                None,
+                None,
+                "run".into(),
+                "[]".into(),
+            )
+        };
+        let failed = install("original", "throw new Error('invalid replacement');")
+            .build()
+            .await;
+        assert!(failed.is_err(), "invalid candidate must be rejected");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&call().await.expect("call after failed replace"))
+                .unwrap(),
+            json!("original"),
+        );
+
+        let (replace, during_replace) = tokio::join!(
+            install("candidate", "module.exports = { run: () => 'candidate' };").build(),
+            call(),
+        );
+        replace.expect("install candidate");
+        let concurrent_value = serde_json::from_slice::<Value>(
+            &during_replace.expect("concurrent dispatch requires a published bundle"),
+        )
+        .unwrap();
+        assert!(concurrent_value == json!("original") || concurrent_value == json!("candidate"));
+        assert_eq!(
+            serde_json::from_slice::<Value>(&call().await.expect("call candidate")).unwrap(),
+            json!("candidate"),
+        );
+        qjs_drop_runtime(runtime).await.expect("drop runtime");
+    }
+
+    #[tokio::test]
+    async fn local_plugin_bytecode_hit_and_corruption_fall_back_to_source() {
+        let name = format!("test-plugin-bytecode-{}", std::process::id());
+        let directory = std::env::temp_dir().join(&name);
+        let _ = tokio::fs::remove_dir_all(&directory).await;
+        let cache = super::BundleBytecodeCache::new(directory.clone(), "test-build".into());
+        let first = super::qjs_runtime(&name).await.expect("create runtime");
+        let script = "
+            globalThis.cacheTestCalls = (globalThis.cacheTestCalls || 0) + 1;
+            if (globalThis.cacheTestFail) throw new Error('fixture refuses to run');
+            module.exports = { run: () => 'fixture' };
+        ";
+        assert!(!cache.load_bundle(&first, &name, script).await.unwrap());
+        let entry = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Ok(mut entries) = tokio::fs::read_dir(&directory).await
+                    && let Ok(Some(entry)) = entries.next_entry().await
+                    && entry.path().extension().is_some_and(|ext| ext == "bc")
+                {
+                    break entry.path();
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("write compiled bytecode");
+
+        let restored = super::qjs_runtime(&format!("{name}-restored"))
+            .await
+            .unwrap();
+        assert!(cache.load_bundle(&restored, &name, script).await.unwrap());
+        assert_eq!(
+            restored
+                .bundle_call(&name, "run", &json!([]))
+                .await
+                .unwrap(),
+            json!("fixture"),
+        );
+        let failing = super::qjs_runtime(&format!("{name}-failing"))
+            .await
+            .unwrap();
+        failing
+            .spawn("globalThis.cacheTestFail = true")
+            .unwrap()
+            .wait_async()
+            .await
+            .unwrap();
+        let failure = cache
+            .load_bundle(&failing, &name, script)
+            .await
+            .unwrap_err();
+        assert!(failure.contains("fixture refuses to run"));
+        let calls = failing
+            .spawn("globalThis.cacheTestCalls")
+            .unwrap()
+            .wait_async()
+            .await
+            .unwrap();
+        assert_eq!(
+            calls, "1",
+            "a valid wrapper must not execute twice on an error"
+        );
+        qjs_drop_runtime(format!("{name}-failing")).await.unwrap();
+
+        // Even a valid file is ignored after the application revision changes.
+        let new_app = super::BundleBytecodeCache::new(directory.clone(), "next-build".into());
+        assert!(!new_app.load_bundle(&restored, &name, script).await.unwrap());
+
+        let mut corrupted = tokio::fs::read(&entry).await.unwrap();
+        *corrupted.last_mut().unwrap() ^= 1;
+        tokio::fs::write(&entry, corrupted).await.unwrap();
+        assert!(!cache.load_bundle(&restored, &name, script).await.unwrap());
+        assert_eq!(
+            restored
+                .bundle_call(&name, "run", &json!([]))
+                .await
+                .unwrap(),
+            json!("fixture"),
+        );
+        qjs_drop_runtime(name.clone()).await.unwrap();
+        qjs_drop_runtime(format!("{name}-restored")).await.unwrap();
+        let _ = tokio::fs::remove_dir_all(directory).await;
+    }
 
     #[test]
     fn proxy_configuration_clears_both_routes_and_preserves_security() {

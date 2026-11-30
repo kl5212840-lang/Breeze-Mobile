@@ -37,6 +37,9 @@ _GlobalSettingState _$GlobalSettingStateFromJson(
   navigationTransparency: json['navigationTransparency'] == null
       ? defaultNavigationTransparency
       : normalizeNavigationTransparency(json['navigationTransparency']),
+  glassRefractionStrength: json['glassRefractionStrength'] == null
+      ? defaultGlassRefractionStrength
+      : normalizeGlassRefractionStrength(json['glassRefractionStrength']),
   syncSetting: json['syncSetting'] == null
       ? const SyncSettingState()
       : SyncSettingState.fromJson(json['syncSetting'] as Map<String, dynamic>),
@@ -68,9 +71,25 @@ _GlobalSettingState _$GlobalSettingStateFromJson(
       json['downloadCompletionNotice'] as String? ?? 'work',
   oldPageRollbackEnabled: json['oldPageRollbackEnabled'] as bool? ?? false,
   cloudFavoritePreferred: json['cloudFavoritePreferred'] as bool? ?? false,
+  autoSiteFavoriteOnLocalAdd:
+      json['autoSiteFavoriteOnLocalAdd'] as bool? ?? false,
+  showScrollbars: json['showScrollbars'] as bool?,
+  alwaysShowScrollbars: json['alwaysShowScrollbars'] as bool? ?? false,
+  showComicDetailLike: json['showComicDetailLike'] as bool? ?? true,
+  showComicDetailComments: json['showComicDetailComments'] as bool? ?? true,
+  showComicDetailLocalFavorite:
+      json['showComicDetailLocalFavorite'] as bool? ?? true,
+  showComicDetailSiteFavorite:
+      json['showComicDetailSiteFavorite'] as bool? ?? true,
+  showSourceHome: json['showSourceHome'] as bool? ?? true,
+  showSourceSiteFavorites: json['showSourceSiteFavorites'] as bool? ?? true,
+  showSearchBookmarks: json['showSearchBookmarks'] as bool? ?? true,
+  searchBookmarkProbeCount:
+      (json['searchBookmarkProbeCount'] as num?)?.toInt() ?? 3,
   autoFollowOnCollect: json['autoFollowOnCollect'] as bool? ?? false,
   leftHandModeEnabled: json['leftHandModeEnabled'] as bool? ?? false,
   clickCoverToStartReading: json['clickCoverToStartReading'] as bool? ?? false,
+  coverTransitionEnabled: json['coverTransitionEnabled'] as bool? ?? true,
   searchHistory:
       (json['searchHistory'] as List<dynamic>?)
           ?.map((e) => e as String)
@@ -130,6 +149,7 @@ Map<String, dynamic> _$GlobalSettingStateToJson(_GlobalSettingState instance) =>
       'mainNavigationSlots': instance.mainNavigationSlots,
       'navigationHidesOnScroll': instance.navigationHidesOnScroll,
       'navigationTransparency': instance.navigationTransparency,
+      'glassRefractionStrength': instance.glassRefractionStrength,
       'syncSetting': instance.syncSetting.toJson(),
       'maskedKeywords': instance.maskedKeywords,
       'socks5ProxyEnabled': instance.socks5ProxyEnabled,
@@ -151,9 +171,21 @@ Map<String, dynamic> _$GlobalSettingStateToJson(_GlobalSettingState instance) =>
       'downloadCompletionNotice': instance.downloadCompletionNotice,
       'oldPageRollbackEnabled': instance.oldPageRollbackEnabled,
       'cloudFavoritePreferred': instance.cloudFavoritePreferred,
+      'autoSiteFavoriteOnLocalAdd': instance.autoSiteFavoriteOnLocalAdd,
+      'showScrollbars': instance.showScrollbars,
+      'alwaysShowScrollbars': instance.alwaysShowScrollbars,
+      'showComicDetailLike': instance.showComicDetailLike,
+      'showComicDetailComments': instance.showComicDetailComments,
+      'showComicDetailLocalFavorite': instance.showComicDetailLocalFavorite,
+      'showComicDetailSiteFavorite': instance.showComicDetailSiteFavorite,
+      'showSourceHome': instance.showSourceHome,
+      'showSourceSiteFavorites': instance.showSourceSiteFavorites,
+      'showSearchBookmarks': instance.showSearchBookmarks,
+      'searchBookmarkProbeCount': instance.searchBookmarkProbeCount,
       'autoFollowOnCollect': instance.autoFollowOnCollect,
       'leftHandModeEnabled': instance.leftHandModeEnabled,
       'clickCoverToStartReading': instance.clickCoverToStartReading,
+      'coverTransitionEnabled': instance.coverTransitionEnabled,
       'searchHistory': instance.searchHistory,
       'proxySetting': instance.proxySetting.toJson(),
       'windowWidth': instance.windowWidth,
@@ -297,6 +329,8 @@ _SyncSettingState _$SyncSettingStateFromJson(Map<String, dynamic> json) =>
       syncSettings: json['syncSettings'] as bool? ?? false,
       syncPlugins: json['syncPlugins'] as bool? ?? false,
       autoSync: json['autoSync'] as bool? ?? true,
+      autoSyncIntervalSeconds:
+          (json['autoSyncIntervalSeconds'] as num?)?.toInt() ?? 300,
       syncNotify: json['syncNotify'] as bool? ?? true,
       settingsSyncTime: (json['settingsSyncTime'] as num?)?.toInt() ?? 0,
     );
@@ -310,6 +344,7 @@ Map<String, dynamic> _$SyncSettingStateToJson(_SyncSettingState instance) =>
       'syncSettings': instance.syncSettings,
       'syncPlugins': instance.syncPlugins,
       'autoSync': instance.autoSync,
+      'autoSyncIntervalSeconds': instance.autoSyncIntervalSeconds,
       'syncNotify': instance.syncNotify,
       'settingsSyncTime': instance.settingsSyncTime,
     };
@@ -363,6 +398,9 @@ _ReadSettingState _$ReadSettingStateFromJson(Map<String, dynamic> json) =>
       preloadChapterCount: (json['preloadChapterCount'] as num?)?.toInt() ?? 1,
       landscapeReader: json['landscapeReader'] as bool? ?? false,
       doublePageMode: json['doublePageMode'] as bool? ?? false,
+      autoDoublePageInLandscape:
+          json['autoDoublePageInLandscape'] as bool? ?? false,
+      zoomedContinuousScroll: json['zoomedContinuousScroll'] as bool? ?? true,
       doublePageSeamless: json['doublePageSeamless'] as bool? ?? false,
       doublePageLeadingBlank: json['doublePageLeadingBlank'] as bool? ?? false,
       sidePaddingEnabled: json['sidePaddingEnabled'] as bool? ?? false,
@@ -424,6 +462,8 @@ Map<String, dynamic> _$ReadSettingStateToJson(
   'preloadChapterCount': instance.preloadChapterCount,
   'landscapeReader': instance.landscapeReader,
   'doublePageMode': instance.doublePageMode,
+  'autoDoublePageInLandscape': instance.autoDoublePageInLandscape,
+  'zoomedContinuousScroll': instance.zoomedContinuousScroll,
   'doublePageSeamless': instance.doublePageSeamless,
   'doublePageLeadingBlank': instance.doublePageLeadingBlank,
   'sidePaddingEnabled': instance.sidePaddingEnabled,

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/services.dart';
 import 'package:objectbox/objectbox.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -361,6 +362,7 @@ const _portableBackupGlobalKeys = {
   'autoFollowOnCollect',
   'leftHandModeEnabled',
   'clickCoverToStartReading',
+  'coverTransitionEnabled',
   'searchHistory',
   'readSetting',
   'chineseConvertMode',
@@ -424,7 +426,7 @@ Map<String, dynamic> _portableBackupDatabase(Map<String, dynamic> database) {
   for (final row in (database['pluginConfig'] as List).whereType<Map>()) {
     if (row['name'] case final String name) {
       if (row['config'] case final String config) {
-        row['config'] = stripCopyDeviceRouteSettings(name, config);
+        row['config'] = stripDeviceRouteSettings(name, config);
       }
     }
   }
@@ -501,7 +503,7 @@ Future<String> _exportBreezeBackup({
     }
     await File(
       p.join(tempDir.path, 'objectbox.json'),
-    ).writeAsString(jsonEncode(database));
+    ).writeAsString(await compute(jsonEncode, database));
 
     // read() waits for queued library mutations before taking the snapshot.
     final library = await VideoLibraryStore.shared.read();
@@ -515,7 +517,7 @@ Future<String> _exportBreezeBackup({
     }
     await File(
       p.join(tempDir.path, 'sync-settings.json'),
-    ).writeAsString(jsonEncode(settingsMetadata));
+    ).writeAsString(await compute(jsonEncode, settingsMetadata));
     final preferences = await PortablePreferences.capture();
     await File(p.join(tempDir.path, 'portable-data.json')).writeAsString(
       jsonEncode({
@@ -871,7 +873,8 @@ Future<bool> _importExtractedBreezeData(
   final incomingChapters = await readBackupChapterProgress(
     Directory(extractDir),
   );
-  final raw = _decodeBackupJson(
+  final raw = await compute(
+    _decodeBackupJson,
     await File(p.join(extractDir, 'objectbox.json')).readAsString(),
   );
   const entityNames = {
@@ -904,7 +907,10 @@ Future<bool> _importExtractedBreezeData(
   VideoLibrarySnapshot? incomingLibrary;
   final portableFile = File(p.join(extractDir, 'portable-data.json'));
   if (await portableFile.exists()) {
-    final portable = _decodeBackupJson(await portableFile.readAsString());
+    final portable = await compute(
+      _decodeBackupJson,
+      await portableFile.readAsString(),
+    );
     if (portable is! Map<String, dynamic> ||
         portable['format'] != 'breeze-portable-data' ||
         portable['version'] != 1 ||
@@ -1208,7 +1214,7 @@ Future<bool> _importExtractedBreezeData(
             in (raw['pluginConfig'] as List? ?? const []).whereType<Map>()) {
           if (row['name'] case final String name) {
             if (row['config'] case final String config) {
-              row['config'] = preserveCopyDeviceRouteSettings(
+              row['config'] = preserveDeviceRouteSettings(
                 name,
                 current[name.trim()],
                 config,
@@ -1668,13 +1674,16 @@ void _restoreUserSetting(List<dynamic>? list) {
 
   final row = _withDefaultId(Map<String, dynamic>.from(list.first as Map));
   final backup = UserSetting.fromJson(row);
+  var hasCoverTransition = false;
   try {
     SyncPayloadCompatibility.keys(row, backup.toJson().keys);
     if (backup.globalSettingData?.isNotEmpty == true) {
+      final raw = _decodeBackupJson(backup.globalSettingData!);
       SyncPayloadCompatibility.tree(
-        _decodeBackupJson(backup.globalSettingData!),
+        raw,
         jsonDecode(jsonEncode(const GlobalSettingState().toJson())),
       );
+      hasCoverTransition = raw is Map && raw['coverTransitionEnabled'] is bool;
     }
   } on SyncCompatibilityException {
     throw const BackupCompatibilityException();
@@ -1688,6 +1697,7 @@ void _restoreUserSetting(List<dynamic>? list) {
       current.globalSetting = _mergeGlobalSettingForImport(
         backup.globalSetting,
         current.globalSetting,
+        hasCoverTransition: hasCoverTransition,
       );
     }
     if (backup.bikaSettingData != null && backup.bikaSettingData!.isNotEmpty) {
@@ -1706,6 +1716,7 @@ void _restoreUserSetting(List<dynamic>? list) {
       backup.globalSetting = _mergeGlobalSettingForImport(
         backup.globalSetting,
         const GlobalSettingState(),
+        hasCoverTransition: hasCoverTransition,
       );
     }
     objectbox.userSettingBox.put(backup);
@@ -1727,8 +1738,9 @@ void _restoreUserSetting(List<dynamic>? list) {
 /// - Android 后台保活（[androidKeepAliveEnabled]）
 GlobalSettingState _mergeGlobalSettingForImport(
   GlobalSettingState backup,
-  GlobalSettingState current,
-) {
+  GlobalSettingState current, {
+  required bool hasCoverTransition,
+}) {
   final local =
       jsonDecode(jsonEncode(current.toJson())) as Map<String, dynamic>;
   final incoming =
@@ -1738,6 +1750,9 @@ GlobalSettingState _mergeGlobalSettingForImport(
     ..._portableBackupGlobal(incoming),
   });
   return restored.copyWith(
+    coverTransitionEnabled: hasCoverTransition
+        ? restored.coverTransitionEnabled
+        : current.coverTransitionEnabled,
     eInkSetting: restored.eInkSetting.copyWith(
       detectionHandled: current.eInkSetting.detectionHandled,
     ),

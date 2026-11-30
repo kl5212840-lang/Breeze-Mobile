@@ -80,6 +80,83 @@ extension _ComicReadInitPart on _ComicReadPageState {
         });
   }
 
+  void _updateReaderLayout(ReadSettingState setting) {
+    final previous = _displayedLayout;
+    _displayedLayout = setting;
+    if (previous?.landscapeReader != setting.landscapeReader ||
+        previous?.autoDoublePageInLandscape !=
+            setting.autoDoublePageInLandscape) {
+      _setReaderLandscape(setting.landscapeReader);
+    }
+    if (previous == null ||
+        !_hasReadyReaderPages ||
+        !_historyController.hasRestoredPosition) {
+      return;
+    }
+    if (previous.readMode != setting.readMode) {
+      _layoutRevision++;
+      _changingLayout = false;
+      _layoutPageAnchor = null;
+      return;
+    }
+    final previousBlank =
+        previous.doublePageMode && previous.doublePageLeadingBlank;
+    final nextBlank = setting.doublePageMode && setting.doublePageLeadingBlank;
+    if (previous.doublePageMode == setting.doublePageMode &&
+        previousBlank == nextBlank) {
+      return;
+    }
+
+    final slot = context.read<ReaderCubit>().state.currentSlot;
+    final pages = _resolveChapterPages(_seamless, slot, previous);
+    final primary = pages.firstOrNull;
+    final remembered = _layoutPageAnchor;
+    final page =
+        remembered?.slot == slot && remembered?.chapterId == primary?.chapterId
+        ? remembered?.page
+        : primary?.pageIndex;
+    final transition = _seamless.transitionNextOrderByGlobalSlot(
+      slot,
+      previous,
+    );
+    final target = _seamless.isSeamlessEnabled()
+        ? _seamless.resolveViewportSlot(
+            chapterId: primary?.chapterId,
+            page: page,
+            transitionOrder: transition,
+            readSetting: setting,
+          )
+        : page == null
+        ? null
+        : getSlotIndexFromStoredHistoryPage(
+            storedHistoryPage: page + 1,
+            enableDoublePage: setting.doublePageMode,
+            insertLeadingBlank: nextBlank,
+          );
+    if (target == null) return;
+
+    final revision = ++_layoutRevision;
+    _changingLayout = true;
+    _layoutPageAnchor = primary == null || page == null
+        ? null
+        : (slot: target, chapterId: primary.chapterId, page: page);
+    bool ownsLayout() =>
+        mounted &&
+        revision == _layoutRevision &&
+        _historyController.ownsSession;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!ownsLayout()) return;
+      _inputController.resetViewerTransformIfNeeded();
+      await _jumpToGlobalSlot(target, isStillActive: ownsLayout);
+      await WidgetsBinding.instance.endOfFrame;
+      if (!ownsLayout()) return;
+      _changingLayout = false;
+      _observeChapterPages(target);
+      _prefetchImagesAroundSlot(target, setting);
+    });
+  }
+
   // 初始化历史记录控制器，处理进度恢复与落盘。
   void _initHistoryController() {
     // 周期性保存的回调可能在 widget 卸载后仍被触发一次，
@@ -89,6 +166,7 @@ extension _ComicReadInitPart on _ComicReadPageState {
     final readerCubit = context.read<ReaderCubit>();
     final seamlessCubit = context.read<ReaderSeamlessCubit>();
     ReadSettingState effectiveSetting() =>
+        _displayedLayout ??
         ComicReadPreferenceService.resolveEffective(
           globalSettingCubit.state.readSetting,
           perComicCubit.state.override,
@@ -116,12 +194,21 @@ extension _ComicReadInitPart on _ComicReadPageState {
     HistorySnapshot? lastDecodedSnapshot;
     List<ReaderChapterPage> displayedPages(int slot, ReadSettingState setting) {
       final pages = chapterPages(slot, setting);
+      final anchor = _layoutPageAnchor;
       return [
         for (final page in pages)
           if (decodedPages.contains((page.chapterId, page.pageIndex)))
             (
               chapterId: page.chapterId,
-              pageIndex: page.pageIndex,
+              pageIndex:
+                  anchor != null &&
+                      anchor.slot == slot &&
+                      anchor.chapterId == page.chapterId &&
+                      anchor.page >= page.pageIndex &&
+                      anchor.page <= page.lastVisiblePage &&
+                      decodedPages.contains((page.chapterId, anchor.page))
+                  ? anchor.page
+                  : page.pageIndex,
               lastVisiblePage:
                   decodedPages.contains((page.chapterId, page.lastVisiblePage))
                   ? page.lastVisiblePage
@@ -146,6 +233,8 @@ extension _ComicReadInitPart on _ComicReadPageState {
     }
 
     _observeChapterPages = (slot) {
+      if (_changingLayout) return;
+      if (_layoutPageAnchor?.slot != slot) _layoutPageAnchor = null;
       final setting = effectiveSetting();
       _historyController.observePages(() {
         final pages = displayedPages(slot, setting);
@@ -168,11 +257,20 @@ extension _ComicReadInitPart on _ComicReadPageState {
       from: widget.from,
       comicInfo: widget.comicInfo,
       stringSelectCubit: context.read<StringSelectCubit>(),
-      getSnapshot: () => decodedSnapshot(
-        displayedPages(readerCubit.state.currentSlot, effectiveSetting()),
-      ),
+      getSnapshot: () => _changingLayout
+          ? lastDecodedSnapshot
+          : decodedSnapshot(
+              displayedPages(readerCubit.state.currentSlot, effectiveSetting()),
+            ),
       getEntryChapterId: () => _initialEpInfo.epId,
       getEntryPageCount: () => _initialEpInfo.docs.length,
+      onRestoredPage: (page, slot) {
+        _layoutPageAnchor = (
+          slot: slot,
+          chapterId: _initialEpInfo.epId,
+          page: page,
+        );
+      },
       getEntryChapterKeys: () {
         final download = comicInfo;
         return download is UnifiedComicDownload

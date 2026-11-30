@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:persistent_bottom_nav_bar/persistent_bottom_nav_bar.dart';
 import 'package:zephyr/page/navigation_bar.dart' as app;
 import 'package:zephyr/page/video/video_native_navigation.dart';
+import 'package:zephyr/widgets/android_glass_plate.dart';
 import 'package:zephyr/widgets/app_interface_style.dart';
 import 'package:zephyr/widgets/breeze_navigation_bar.dart';
 import 'package:zephyr/widgets/native_material_surface.dart';
@@ -136,7 +137,10 @@ void main() {
         const ValueKey('android-navigation-selection'),
       );
       expect(shell, findsOneWidget);
-      expect(tester.widget<NativeMaterialSurface>(shell).androidGlass, isTrue);
+      expect(
+        tester.widget<NativeMaterialSurface>(shell).androidRole,
+        AndroidGlassRole.navigation,
+      );
       expect(tester.widget<NativeMaterialSurface>(shell).floating, isTrue);
       expect(
         find.descendant(of: shell, matching: find.byType(BackdropFilter)),
@@ -162,24 +166,36 @@ void main() {
       await interrupted.cancel();
       await tester.pumpAndSettle();
       expect(controller.index, 0);
-      expect(tester.getRect(shell), const Rect.fromLTRB(12, 732, 378, 812));
+      expect(tester.getRect(shell), const Rect.fromLTRB(19, 749, 371, 818));
       expect(tester.getRect(list).bottom, 844);
-      expect(NativeNavigationInset.of(tester.element(list)), 112);
+      expect(NativeNavigationInset.of(tester.element(list)), 95);
       expect(find.text('4'), findsOneWidget);
+      // A distant tap and an interrupted return leave the highlight at the
+      // destination from its first frame, even while the fill fades in.
+      await tester.tap(destinations.last);
+      await tester.pump();
+      expect(tester.getCenter(selection), tester.getCenter(destinations.last));
+      await tester.pump(const Duration(milliseconds: 45));
+      await tester.tap(destinations.first);
+      await tester.pump();
+      expect(tester.getCenter(selection), tester.getCenter(destinations.first));
+      await tester.pumpAndSettle();
       for (final (index, label) in labels.indexed) {
         final tab = find.descendant(of: nav, matching: find.text(label));
         expect(tab, findsOneWidget);
         final target = tester.getRect(destinations.at(index));
+        expect(target.width, greaterThanOrEqualTo(44));
+        expect(target.height, greaterThanOrEqualTo(44));
         expect(target.top, tester.getRect(shell).top);
         expect(target.bottom, tester.getRect(shell).bottom);
         await tester.tap(tab);
         await tester.pumpAndSettle();
         expect(tester.widget<VideoNativeNavigation>(nav).currentIndex, index);
         final plate = tester.getRect(selection);
-        expect(plate.left, closeTo(target.left + 4, .01));
-        expect(plate.right, closeTo(target.right - 4, .01));
-        expect(plate.top, target.top + 5);
-        expect(plate.bottom, target.bottom - 5);
+        expect(plate.left, closeTo(target.left - 4, .01));
+        expect(plate.right, closeTo(target.right + 4, .01));
+        expect(plate.top, target.top + 4);
+        expect(plate.bottom, target.bottom - 4);
         expect(plate.contains(tester.getCenter(tab)), isTrue);
         expect(find.text('$label-0').hitTestable(), findsOneWidget);
       }
@@ -195,11 +211,22 @@ void main() {
       expect(last.hitTestable(), findsOneWidget);
       expect(tester.getRect(last).bottom, lessThan(tester.getRect(shell).top));
 
+      tester.view.padding = const FakeViewPadding(top: 52);
+      tester.view.viewPadding = const FakeViewPadding(top: 52);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(shell).bottom, 822);
+      expect(NativeNavigationInset.of(tester.element(list)), 91);
+      expect(tester.getRect(list).bottom, 844);
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(last.hitTestable(), findsOneWidget);
+      expect(tester.getRect(last).bottom, lessThan(tester.getRect(shell).top));
+
       tester.view.padding = const FakeViewPadding(top: 52, bottom: 48);
       tester.view.viewPadding = const FakeViewPadding(top: 52, bottom: 48);
       await tester.pumpAndSettle();
-      expect(tester.getRect(shell).bottom, 788);
-      expect(NativeNavigationInset.of(tester.element(list)), 136);
+      expect(tester.getRect(shell).bottom, 794);
+      expect(NativeNavigationInset.of(tester.element(list)), 119);
       expect(tester.getRect(list).bottom, 844);
 
       tester.view.padding = const FakeViewPadding(top: 52);

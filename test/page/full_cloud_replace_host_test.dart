@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:zephyr/i18n/strings.g.dart';
+import 'package:zephyr/network/sync/sync_operation_queue.dart';
 import 'package:zephyr/page/setting/global/full_cloud_replace_page.dart';
 import 'package:zephyr/widgets/app_interface_style.dart';
 
@@ -17,6 +18,23 @@ void main() {
   Future<void> reveal(WidgetTester tester, String key) async {
     await tester.scrollUntilVisible(find.byKey(ValueKey(key)), 180,
       scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> settleCloudOperation(WidgetTester tester) async {
+    // Comic archive validation runs in a real isolate. Let it finish while
+    // pumping the progress indicator in the widget test's fake clock.
+    await tester.pump();
+    final progress = find.byType(CircularProgressIndicator);
+    final elapsed = Stopwatch()..start();
+    while (progress.evaluate().isNotEmpty &&
+        elapsed.elapsed < const Duration(seconds: 5)) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(progress, findsNothing);
     await tester.pumpAndSettle();
   }
 
@@ -39,12 +57,14 @@ void main() {
             home: FullCloudReplacePage(createService: () => service))));
         await tester.pumpAndSettle();
         expect(cloud.writes, isEmpty);
+        expect(syncStorageOperations.automaticSyncPaused, isFalse);
         expect(find.text(t.settings.cloudReplaceTitle), findsOneWidget);
         await reveal(tester, 'cloud-replace.preview');
         expect(find.text(t.settings.cloudReplacePreview), findsOneWidget);
         await tester.tap(find.byKey(const ValueKey('cloud-replace.preview')));
-        await tester.pumpAndSettle();
+        await settleCloudOperation(tester);
         expect(cloud.writes, isEmpty);
+        expect(syncStorageOperations.automaticSyncPaused, isTrue);
         expect(cloud.ensureCalls, 0);
         await reveal(tester, 'cloud-replace.confirm');
         expect(find.text(t.settings.cloudReplaceReview), findsOneWidget);
@@ -58,17 +78,45 @@ void main() {
         await tester.tap(find.text(t.common.cancel));
         await tester.pumpAndSettle();
         expect(cloud.writes, isEmpty);
+        expect(syncStorageOperations.automaticSyncPaused, isTrue);
         expect(find.byKey(const ValueKey('cloud-replace.confirm')), findsOneWidget);
         await tester.tap(find.byKey(const ValueKey('cloud-replace.confirm')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('cloud-replace.final-confirm')));
-        await tester.pumpAndSettle();
+        await settleCloudOperation(tester);
         expect(find.byKey(const ValueKey('cloud-replace.success')), findsOneWidget);
         expect(cloud.writes, isNotEmpty);
+        expect(syncStorageOperations.automaticSyncPaused, isFalse);
         expect(tester.takeException(), isNull);
       });
     }
   }
+
+  testWidgets('a cloud change explains why no file was replaced and releases automatic sync', (tester) async {
+    final cloud = FullReplaceMemoryServer()
+      ..comic({'version': 'v1', 'favorites': []});
+    await tester.pumpWidget(MaterialApp(home: FullCloudReplacePage(
+      createService: () => cloud.service(emptyFullReplaceSnapshot))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('cloud-replace.preview')));
+    await settleCloudOperation(tester);
+    expect(syncStorageOperations.automaticSyncPaused, isTrue);
+    cloud.comic({'version': 'v1', 'favorites': []}, stamp: 2);
+    await reveal(tester, 'cloud-replace.confirm');
+    await tester.tap(find.byKey(const ValueKey('cloud-replace.confirm')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('cloud-replace.final-confirm')));
+    await settleCloudOperation(tester);
+    expect(find.text(t.settings.cloudReplaceRemoteChanged), findsOneWidget);
+    expect(cloud.writes, isEmpty);
+    expect(syncStorageOperations.automaticSyncPaused, isFalse);
+
+    await tester.tap(find.byKey(const ValueKey('cloud-replace.preview')));
+    await settleCloudOperation(tester);
+    expect(syncStorageOperations.automaticSyncPaused, isTrue);
+    await tester.pumpWidget(const SizedBox());
+    expect(syncStorageOperations.automaticSyncPaused, isFalse);
+  });
 
   testWidgets('partial failure remains visible, never reports success, and retry rereads actual remote', (tester) async {
     final cloud = FullReplaceMemoryServer()..truncateFailedPut = true;
@@ -78,23 +126,24 @@ void main() {
     await tester.pumpAndSettle();
     await reveal(tester, 'cloud-replace.preview');
     await tester.tap(find.byKey(const ValueKey('cloud-replace.preview')));
-    await tester.pumpAndSettle();
+    await settleCloudOperation(tester);
     await reveal(tester, 'cloud-replace.confirm');
     await tester.tap(find.byKey(const ValueKey('cloud-replace.confirm')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('cloud-replace.final-confirm')));
-    await tester.pumpAndSettle();
+    await settleCloudOperation(tester);
     expect(find.text(t.settings.cloudReplacePartial), findsOneWidget);
     expect(find.byKey(const ValueKey('cloud-replace.success')), findsNothing);
+    expect(syncStorageOperations.automaticSyncPaused, isFalse);
     cloud.failPut = null;
     await reveal(tester, 'cloud-replace.preview');
     await tester.tap(find.byKey(const ValueKey('cloud-replace.preview')));
-    await tester.pumpAndSettle();
+    await settleCloudOperation(tester);
     await reveal(tester, 'cloud-replace.confirm');
     await tester.tap(find.byKey(const ValueKey('cloud-replace.confirm')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('cloud-replace.final-confirm')));
-    await tester.pumpAndSettle();
+    await settleCloudOperation(tester);
     expect(find.byKey(const ValueKey('cloud-replace.success')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

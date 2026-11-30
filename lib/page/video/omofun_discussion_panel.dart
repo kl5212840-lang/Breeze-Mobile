@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:zephyr/page/comments/widgets/comment_row.dart';
 import 'package:zephyr/page/video/omo_network.dart';
 import 'package:zephyr/page/video/video_thumbnail.dart';
 import 'package:html/parser.dart' as html;
@@ -47,13 +50,30 @@ class OmoDiscussionPanel extends StatefulWidget {
     this.commentsOnly = true,
     this.embedded = false,
     this.onWebsite,
-  });
+  }) : _replyId = null,
+       _replyPreviews = const [];
+
+  const OmoDiscussionPanel._replies(
+    this._replyId,
+    this._replyPreviews, {
+    super.key,
+    required this.client,
+    required this.vodId,
+    required this.episodeId,
+    required this.website,
+    required this.discussion,
+  }) : work = false,
+       commentsOnly = true,
+       embedded = true,
+       onWebsite = null;
   final OmoSiteClient client;
   final String vodId, episodeId;
   final Uri website, discussion;
   final bool work, commentsOnly;
   final bool embedded;
   final ValueChanged<Uri>? onWebsite;
+  final String? _replyId;
+  final List<Map<String, dynamic>> _replyPreviews;
   @override
   State<OmoDiscussionPanel> createState() => _DiscussionPanelState();
 }
@@ -61,17 +81,7 @@ class OmoDiscussionPanel extends StatefulWidget {
 class _DiscussionPanelState extends State<OmoDiscussionPanel> {
   late bool _work = !widget.commentsOnly && widget.work;
   List<Map<String, dynamic>> _items = [];
-  Map<String, dynamic>? _parent;
-  ({
-    List<Map<String, dynamic>> items,
-    String? next,
-    bool more,
-    int offset,
-    int unmapped,
-    Object? error,
-    double scroll,
-  })?
-  _rootThread;
+  final _expandedReplies = <String>{};
   String? _next;
   bool _loading = true, _more = false;
   int _offset = 0, _epoch = 0, _unmapped = 0;
@@ -79,22 +89,48 @@ class _DiscussionPanelState extends State<OmoDiscussionPanel> {
   final _liking = <String>{}, _uncertainLikes = <String>{};
   final _likeErrors = <String, Object>{};
   final _scroll = ScrollController();
+  late int _commentSession;
+  bool get _inline => widget._replyId != null;
   @override
   void initState() {
     super.initState();
-    _load();
+    _commentSession = widget.client.commentSession;
+    widget.client.addListener(_onClientChanged);
+    _load(useCachedReplies: true);
   }
 
   @override
   void didUpdateWidget(covariant OmoDiscussionPanel old) {
     super.didUpdateWidget(old);
-    if (old.vodId != widget.vodId || old.episodeId != widget.episodeId) {
-      _parent = null;
-      _rootThread = null;
-      _work = !widget.commentsOnly && widget.episodeId.isEmpty;
-      _offset = 0;
-      _load();
+    if (old.client != widget.client) {
+      old.client.removeListener(_onClientChanged);
+      _commentSession = widget.client.commentSession;
+      widget.client.addListener(_onClientChanged);
     }
+    if (old.client != widget.client ||
+        old.vodId != widget.vodId ||
+        old.episodeId != widget.episodeId ||
+        old._replyId != widget._replyId) {
+      _clearThreadState();
+      _work = !widget.commentsOnly && widget.work;
+      _load(useCachedReplies: true);
+    }
+  }
+
+  void _onClientChanged() {
+    if (_commentSession == widget.client.commentSession) return;
+    _commentSession = widget.client.commentSession;
+    _clearThreadState();
+    _load();
+  }
+
+  void _clearThreadState() {
+    _expandedReplies.clear();
+    _uncertainLikes.addAll(_liking);
+    _likeErrors.clear();
+    _offset = _unmapped = 0;
+    _more = false;
+    _next = null;
   }
 
   void _open(Uri url) {
@@ -108,36 +144,59 @@ class _DiscussionPanelState extends State<OmoDiscussionPanel> {
   @override
   void dispose() {
     _epoch++;
+    widget.client.removeListener(_onClientChanged);
     _scroll.dispose();
     super.dispose();
   }
 
-  Future<void> _load({bool append = false}) async {
+  Future<void> _load({
+    bool append = false,
+    bool useCachedReplies = false,
+  }) async {
     if (append && (_loading || !_more)) return;
     final epoch = ++_epoch;
     setState(() {
       _loading = true;
       _error = null;
-      if (!append) _items = [];
+      if (!append) _items = widget._replyPreviews;
     });
     try {
-      final data = _work
-          ? await widget.client.discussions(
+      final replyId = widget._replyId;
+      final Map<String, dynamic> data;
+      if (_work) {
+        data = await widget.client.discussions(
+          widget.vodId,
+          pageUrl: append ? _next : null,
+        );
+      } else if (!append && replyId != null) {
+        final cached = useCachedReplies
+            ? widget.client.cachedFirstReplies(
+                widget.vodId,
+                widget.episodeId,
+                replyId,
+              )
+            : null;
+        data =
+            cached ??
+            await widget.client.readFirstReplies(
               widget.vodId,
-              pageUrl: append ? _next : null,
-            )
-          : await widget.client.comments(
-              vodId: widget.vodId,
-              episodeId: widget.episodeId,
-              commentId: _parent?['id']?.toString(),
-              offset: append ? _offset : 0,
+              widget.episodeId,
+              replyId,
             );
+      } else {
+        data = await widget.client.comments(
+          vodId: widget.vodId,
+          episodeId: widget.episodeId,
+          commentId: replyId,
+          offset: append ? _offset : 0,
+        );
+      }
       if (!mounted || epoch != _epoch) return;
       final kind = _work
           ? 'discussions'
-          : _parent == null
-          ? 'comments'
-          : 'replies';
+          : _inline
+          ? 'replies'
+          : 'comments';
       if (data['kind'] != kind) throw const OmoSiteException('unavailable');
       final rows = asJsonList(data['items'])
           .map(
@@ -194,7 +253,7 @@ class _DiscussionPanelState extends State<OmoDiscussionPanel> {
       final result = await widget.client.comments(
         vodId: widget.vodId,
         episodeId: widget.episodeId,
-        commentId: _parent?['id']?.toString(),
+        commentId: widget._replyId,
         offset: apiVideoInt(row['_offset']),
       );
       if (!ownsReadback()) return;
@@ -210,7 +269,9 @@ class _DiscussionPanelState extends State<OmoDiscussionPanel> {
         final index = _items.indexWhere(
           (value) => value['id'].toString() == id,
         );
-        if (index >= 0) _items[index] = {...current, '_offset': row['_offset']};
+        if (index >= 0) {
+          _items[index] = {...row, ...current, '_offset': row['_offset']};
+        }
         if (!refreshOnly && current['liked'] != wanted) {
           _likeErrors[id] = writeError ?? const OmoSiteException('unconfirmed');
         }
@@ -239,55 +300,11 @@ class _DiscussionPanelState extends State<OmoDiscussionPanel> {
     }
   }
 
-  void _openReplies(Map<String, dynamic> row) {
-    setState(() {
-      _rootThread ??= (
-        items: _items,
-        next: _next,
-        more: _more,
-        offset: _offset,
-        unmapped: _unmapped,
-        error: _error,
-        scroll: _scroll.hasClients ? _scroll.offset : 0,
-      );
-      // Returning to a retained row after an unfinished write requires a
-      // readback before another write can be offered.
-      _uncertainLikes.addAll(_liking);
-      _parent = row;
-    });
-    _load();
-  }
-
-  void _returnFromReplies() {
-    final root = _rootThread;
-    if (_parent == null || root == null) return;
-    final epoch = ++_epoch;
-    setState(() {
-      _parent = null;
-      _rootThread = null;
-      _items = root.items;
-      _next = root.next;
-      _more = root.more;
-      _offset = root.offset;
-      _unmapped = root.unmapped;
-      _error = root.error;
-      _loading = false;
-    });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || epoch != _epoch || !_scroll.hasClients) return;
-      final position = _scroll.position;
-      _scroll.jumpTo(
-        root.scroll.clamp(position.minScrollExtent, position.maxScrollExtent),
-      );
-    });
-  }
-
   void _section(bool work) {
-    if (work == _work && _parent == null) return;
+    if (work == _work) return;
     setState(() {
+      _clearThreadState();
       _work = work;
-      _parent = null;
-      _rootThread = null;
     });
     _load();
   }
@@ -296,47 +313,26 @@ class _DiscussionPanelState extends State<OmoDiscussionPanel> {
       (html.parseFragment(apiVideoText(value, 10000)).text ?? '').trim();
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !widget.embedded || _parent == null,
-    onPopInvokedWithResult: (didPop, _) {
-      if (!didPop && _parent != null) _returnFromReplies();
-    },
-    child: SizedBox(
+  Widget build(BuildContext context) {
+    final content = _buildList(context);
+    if (_inline) return content;
+    return SizedBox(
       height: widget.embedded ? null : MediaQuery.sizeOf(context).height * .78,
       child: Column(
         children: [
-          if (!widget.embedded || _parent != null)
-            Row(
-              children: [
-                if (_parent != null)
-                  IconButton(
-                    tooltip: t.common.back,
-                    icon: const Icon(Icons.arrow_back_rounded),
-                    onPressed: _returnFromReplies,
-                  ),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                    child: Text(
-                      _parent == null
-                          ? t.videoCommunity.comments
-                          : t.videoCommunity.replies,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                  ),
-                ),
-                if (!widget.embedded)
-                  IconButton(
-                    tooltip: t.common.close,
-                    icon: const Icon(Icons.close_rounded),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-              ],
+          if (!widget.embedded)
+            ListTile(
+              title: Text(
+                t.videoCommunity.comments,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              trailing: IconButton(
+                tooltip: t.common.close,
+                icon: const Icon(Icons.close_rounded),
+                onPressed: () => Navigator.pop(context),
+              ),
             ),
-          if (_parent == null && !widget.commentsOnly)
+          if (!widget.commentsOnly)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: SegmentedButton<bool>(
@@ -355,337 +351,18 @@ class _DiscussionPanelState extends State<OmoDiscussionPanel> {
                 onSelectionChanged: (v) => _section(v.single),
               ),
             ),
-          if (_loading) const LinearProgressIndicator(),
-          if (!_loading && _items.isNotEmpty)
+          if (_items.isNotEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
               child: Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: Text(
                   t.videoSource.loadedComments(count: _items.length),
-                  style: Theme.of(context).textTheme.bodySmall,
+                  style: _secondaryStyle(context),
                 ),
               ),
             ),
-          Expanded(
-            child: _error != null && _items.isEmpty
-                ? ApiVideoEmpty(
-                    title: omoSiteError(_error),
-                    action: TextButton(
-                      onPressed: () => _load(),
-                      child: Text(t.common.retry),
-                    ),
-                  )
-                : !_loading && _items.isEmpty
-                ? ApiVideoEmpty(title: t.videoSource.noDiscussion)
-                : ListView.separated(
-                    controller: _scroll,
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                    itemCount: _items.length + 1,
-                    separatorBuilder: (_, _) =>
-                        const Divider(height: 17, indent: 48),
-                    itemBuilder: (_, index) {
-                      if (index == _items.length) {
-                        return Column(
-                          children: [
-                            if (_unmapped > 0)
-                              Text(t.videoSource.siteListFallback),
-                            if (_error != null) Text(omoSiteError(_error)),
-                            if (_more)
-                              TextButton(
-                                onPressed: _loading
-                                    ? null
-                                    : () => _load(append: true),
-                                child: Text(t.common.nextPage),
-                              ),
-                          ],
-                        );
-                      }
-                      final row = _items[index], author = _plain(row['author']);
-                      final replies = apiVideoInt(row['replies'], -1),
-                          likes = apiVideoInt(row['likes'], -1);
-                      final theme = Theme.of(context),
-                          colors = theme.colorScheme;
-                      final id = row['id'].toString(),
-                          date = _plain(row['createdAt']);
-                      final avatar = _plain(row['avatar']).isEmpty
-                          ? null
-                          : Uri.tryParse(_plain(row['avatar']));
-                      final avatarUrl = avatar == null
-                          ? ''
-                          : widget.client.home.resolveUri(avatar).toString();
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          ClipOval(
-                            child: SizedBox(
-                              width: 36,
-                              height: 36,
-                              child: VideoThumbnail(
-                                url: avatarUrl,
-                                referrer: widget.client.home,
-                                cacheWidth: 108,
-                                retryOnTap: false,
-                                placeholderIcon: Icons.person_outline_rounded,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                if (author.isNotEmpty)
-                                  Text(
-                                    author,
-                                    style: theme.textTheme.labelLarge?.copyWith(
-                                      fontWeight: FontWeight.w500,
-                                      color: colors.onSurfaceVariant,
-                                    ),
-                                  ),
-                                const SizedBox(height: 4),
-                                SelectableText(
-                                  _plain(row['text']),
-                                  style: theme.textTheme.bodyLarge?.copyWith(
-                                    height: 1.45,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Wrap(
-                                        spacing: 8,
-                                        crossAxisAlignment:
-                                            WrapCrossAlignment.center,
-                                        children: [
-                                          Text(
-                                            date.length >= 16
-                                                ? date.substring(0, 16)
-                                                : date,
-                                            style: theme.textTheme.bodySmall
-                                                ?.copyWith(
-                                                  color:
-                                                      colors.onSurfaceVariant,
-                                                ),
-                                          ),
-                                          if (!_work &&
-                                              replies > 0 &&
-                                              asJsonList(
-                                                row['previewReplies'],
-                                              ).isEmpty)
-                                            TextButton(
-                                              onPressed: () =>
-                                                  _openReplies(row),
-                                              style: TextButton.styleFrom(
-                                                minimumSize: const Size(44, 44),
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 4,
-                                                    ),
-                                              ),
-                                              child: Text(
-                                                t.videoSource.commentReplies(
-                                                  count: replies,
-                                                ),
-                                                style:
-                                                    theme.textTheme.bodySmall,
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    if (_work)
-                                      TextButton.icon(
-                                        onPressed: () {
-                                          final url = apiVideoHttps(
-                                            row['url'],
-                                            origin: widget.client.home,
-                                          );
-                                          if (url != null) _open(url);
-                                        },
-                                        icon: const Icon(
-                                          Icons.forum_outlined,
-                                          size: 18,
-                                        ),
-                                        label: Text(t.common.open),
-                                      )
-                                    else if (likes >= 0)
-                                      Tooltip(
-                                        message: _uncertainLikes.contains(id)
-                                            ? t.common.retry
-                                            : row['liked'] == true
-                                            ? t.videoCommunity.liked
-                                            : t.videoCommunity.like,
-                                        child: TextButton.icon(
-                                          key: ValueKey('omo-comment.like.$id'),
-                                          style: TextButton.styleFrom(
-                                            minimumSize: const Size(44, 44),
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 8,
-                                            ),
-                                            foregroundColor:
-                                                row['liked'] == true
-                                                ? colors.primary
-                                                : colors.onSurfaceVariant,
-                                          ),
-                                          onPressed: _liking.contains(id)
-                                              ? null
-                                              : () => _like(row),
-                                          icon: _liking.contains(id)
-                                              ? const SizedBox(
-                                                  width: 16,
-                                                  height: 16,
-                                                  child:
-                                                      CircularProgressIndicator(
-                                                        strokeWidth: 2,
-                                                      ),
-                                                )
-                                              : Icon(
-                                                  _uncertainLikes.contains(
-                                                            id,
-                                                          ) ||
-                                                          row['liked'] is! bool
-                                                      ? Icons.refresh_rounded
-                                                      : row['liked'] == true
-                                                      ? Icons.thumb_up_rounded
-                                                      : Icons.thumb_up_outlined,
-                                                  size: 18,
-                                                ),
-                                          label: Text('$likes'),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                                if (!_work &&
-                                    asJsonList(
-                                      row['previewReplies'],
-                                    ).isNotEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 8),
-                                    child: Material(
-                                      color: colors.surfaceContainerLow,
-                                      borderRadius: BorderRadius.circular(10),
-                                      child: InkWell(
-                                        borderRadius: BorderRadius.circular(10),
-                                        onTap: () => _openReplies(row),
-                                        child: Padding(
-                                          padding: const EdgeInsets.all(12),
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              for (final value in asJsonList(
-                                                row['previewReplies'],
-                                              ).take(2))
-                                                Padding(
-                                                  padding:
-                                                      const EdgeInsets.only(
-                                                        bottom: 6,
-                                                      ),
-                                                  child: Text.rich(
-                                                    TextSpan(
-                                                      children: [
-                                                        TextSpan(
-                                                          text:
-                                                              '${_plain(asJsonMap(value)['author'])}: ',
-                                                          style: TextStyle(
-                                                            color: colors
-                                                                .onSurfaceVariant,
-                                                          ),
-                                                        ),
-                                                        TextSpan(
-                                                          text: _plain(
-                                                            asJsonMap(
-                                                              value,
-                                                            )['text'],
-                                                          ),
-                                                        ),
-                                                      ],
-                                                    ),
-                                                    maxLines: 2,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: theme
-                                                        .textTheme
-                                                        .bodyMedium
-                                                        ?.copyWith(
-                                                          height: 1.45,
-                                                        ),
-                                                  ),
-                                                ),
-                                              ConstrainedBox(
-                                                constraints:
-                                                    const BoxConstraints(
-                                                      minHeight: 32,
-                                                    ),
-                                                child: Row(
-                                                  children: [
-                                                    Flexible(
-                                                      child: Text(
-                                                        t.videoSource
-                                                            .commentReplies(
-                                                              count: replies,
-                                                            ),
-                                                        style: TextStyle(
-                                                          color: colors.primary,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                    const SizedBox(width: 4),
-                                                    Icon(
-                                                      Icons
-                                                          .chevron_right_rounded,
-                                                      size: 18,
-                                                      color: colors.primary,
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                if (_likeErrors[id] != null)
-                                  Text(
-                                    (_likeErrors[id] is OmoSiteException &&
-                                            (_likeErrors[id]
-                                                        as OmoSiteException)
-                                                    .sourceNotice
-                                                    ?.isNotEmpty ==
-                                                true)
-                                        ? (_likeErrors[id] as OmoSiteException)
-                                              .sourceNotice!
-                                        : switch (_likeErrors[id]) {
-                                            OmoSiteException(
-                                              kind: 'permissionDenied',
-                                            ) =>
-                                              t.error.permissionDenied,
-                                            OmoSiteException(
-                                              kind: 'rejected',
-                                            ) =>
-                                              t.videoCommunity.rejected,
-                                            OmoSiteException(
-                                              kind: 'unconfirmed',
-                                            ) =>
-                                              t.videoSource.actionUnconfirmed,
-                                            _ => omoSiteError(_likeErrors[id]),
-                                          },
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      color: colors.error,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-          ),
+          Expanded(child: content),
           Align(
             alignment: AlignmentDirectional.centerEnd,
             child: Padding(
@@ -712,6 +389,244 @@ class _DiscussionPanelState extends State<OmoDiscussionPanel> {
           ),
         ],
       ),
-    ),
-  );
+    );
+  }
+
+  Widget _buildList(BuildContext context) {
+    if (_items.isEmpty && _loading) {
+      const progress = LinearProgressIndicator();
+      return _inline
+          ? progress
+          : const Align(alignment: Alignment.topCenter, child: progress);
+    }
+    if (_items.isEmpty && _error != null) {
+      final action = TextButton(onPressed: _load, child: Text(t.common.retry));
+      return _inline
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [Text(omoSiteError(_error)), action],
+            )
+          : ApiVideoEmpty(title: omoSiteError(_error), action: action);
+    }
+    if (_items.isEmpty && !_more) {
+      if (_inline) {
+        return widget._replyPreviews.isEmpty
+            ? Text(t.comments.noReplies, style: _secondaryStyle(context))
+            : const SizedBox.shrink();
+      }
+      return ApiVideoEmpty(title: t.videoSource.noDiscussion);
+    }
+    final previewId = widget._replyPreviews.firstOrNull?['id'];
+    final visible = previewId == null
+        ? _items
+        : _items.where((row) => row['id']?.toString() != previewId).toList();
+    final showFooter = _more || _unmapped > 0 || _error != null || _loading;
+    return ListView.separated(
+      primary: false,
+      controller: _scroll,
+      shrinkWrap: _inline,
+      physics: _inline ? const NeverScrollableScrollPhysics() : null,
+      padding: _inline
+          ? EdgeInsets.zero
+          : const EdgeInsets.fromLTRB(
+              CommentRow.pageInset,
+              0,
+              CommentRow.pageInset,
+              12,
+            ),
+      itemCount: visible.length + (showFooter ? 1 : 0),
+      separatorBuilder: (_, _) => Padding(
+        padding: EdgeInsetsDirectional.only(
+          start: _inline ? CommentRow.replyBodyIndent : CommentRow.bodyIndent,
+        ),
+        child: const Divider(height: 1),
+      ),
+      itemBuilder: (context, index) {
+        if (index < visible.length) return _commentRow(context, visible[index]);
+        return Column(
+          children: [
+            if (_unmapped > 0) Text(t.videoSource.siteListFallback),
+            if (_error != null) Text(omoSiteError(_error)),
+            if (_loading && !_more) const LinearProgressIndicator(),
+            if (_error != null && !_more)
+              TextButton(onPressed: _load, child: Text(t.common.retry)),
+            if (_more)
+              TextButton.icon(
+                onPressed: _loading ? null : () => _load(append: true),
+                icon: _loading
+                    ? const SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.expand_more_rounded, size: 18),
+                label: Text(
+                  _inline ? t.comments.loadMoreReplies : t.common.nextPage,
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  TextStyle? _secondaryStyle(BuildContext context) {
+    final theme = Theme.of(context);
+    return theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+  }
+
+  Widget _commentRow(BuildContext context, Map<String, dynamic> row) {
+    final id = row['id'].toString();
+    final date = _plain(row['createdAt']);
+    final previews = asJsonList(row['previewReplies'])
+        .map(asJsonMap)
+        .where((reply) => _plain(reply['text']).isNotEmpty)
+        .toList();
+    final preview = previews.firstOrNull;
+    final replies = math.max(apiVideoInt(row['replies'], -1), previews.length);
+    final canExpand = !_work && !_inline && replies > 0 && id.isNotEmpty;
+    final expanded = _expandedReplies.contains(id);
+    return CommentRow(
+      key: ValueKey(id),
+      avatar: _avatar(row),
+      author: _plain(row['author']),
+      body: _plain(row['text']),
+      time: date.length >= 16 ? date.substring(0, 16) : date,
+      isReply: _inline,
+      action: _rowAction(context, row),
+      thread: canExpand || _likeErrors.containsKey(id)
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (_likeErrors[id] case final error?)
+                  Text(
+                    _likeError(error),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                if (canExpand) ...[
+                  if (preview != null)
+                    CommentReplyRail(
+                      child: CommentRow(
+                        avatar: _avatar(preview),
+                        author: _plain(preview['author']),
+                        body: _plain(preview['text']),
+                        time: '',
+                        isReply: true,
+                      ),
+                    ),
+                  CommentReplyToggle(
+                    key: ValueKey('omo-comment.replies.$id'),
+                    expanded: expanded,
+                    count: apiVideoInt(row['replies'], -1),
+                    onPressed: () => setState(() {
+                      if (expanded) {
+                        _expandedReplies.remove(id);
+                      } else {
+                        _expandedReplies.add(id);
+                      }
+                    }),
+                  ),
+                  if (expanded)
+                    CommentReplyRail(
+                      child: OmoDiscussionPanel._replies(
+                        id,
+                        previews,
+                        key: ValueKey((widget.vodId, widget.episodeId, id)),
+                        client: widget.client,
+                        vodId: widget.vodId,
+                        episodeId: widget.episodeId,
+                        website: widget.website,
+                        discussion: widget.discussion,
+                      ),
+                    ),
+                ],
+              ],
+            )
+          : null,
+    );
+  }
+
+  Widget _avatar(Map<String, dynamic> row) {
+    final avatar = _plain(row['avatar']);
+    final uri = avatar.isEmpty ? null : Uri.tryParse(avatar);
+    return ClipOval(
+      child: VideoThumbnail(
+        url: uri == null ? '' : widget.client.home.resolveUri(uri).toString(),
+        referrer: widget.client.home,
+        cacheWidth: 108,
+        retryOnTap: false,
+        placeholderIcon: Icons.person_outline_rounded,
+      ),
+    );
+  }
+
+  Widget? _rowAction(BuildContext context, Map<String, dynamic> row) {
+    if (_work) {
+      final url = apiVideoHttps(row['url'], origin: widget.client.home);
+      if (url == null) return null;
+      return IconButton(
+        tooltip: t.common.open,
+        onPressed: () => _open(url),
+        icon: const Icon(Icons.forum_outlined, size: 18),
+        style: IconButton.styleFrom(
+          minimumSize: const Size.square(44),
+          visualDensity: VisualDensity.standard,
+        ),
+      );
+    }
+    final likes = apiVideoInt(row['likes'], -1);
+    if (likes < 0) return null;
+    final colors = Theme.of(context).colorScheme;
+    final id = row['id'].toString();
+    final selected = row['liked'] == true;
+    final uncertain = _uncertainLikes.contains(id) || row['liked'] is! bool;
+    return Tooltip(
+      message: uncertain
+          ? t.common.retry
+          : selected
+          ? t.videoCommunity.liked
+          : t.videoCommunity.like,
+      child: TextButton.icon(
+        key: ValueKey('omo-comment.like.$id'),
+        style: TextButton.styleFrom(
+          minimumSize: const Size(44, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          foregroundColor: selected ? colors.primary : colors.onSurfaceVariant,
+          visualDensity: VisualDensity.standard,
+        ),
+        onPressed: _liking.contains(id) ? null : () => _like(row),
+        icon: _liking.contains(id)
+            ? const SizedBox.square(
+                dimension: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : Icon(
+                uncertain
+                    ? Icons.refresh_rounded
+                    : selected
+                    ? Icons.thumb_up_rounded
+                    : Icons.thumb_up_outlined,
+                size: 18,
+              ),
+        label: Text('$likes'),
+      ),
+    );
+  }
+
+  String _likeError(Object error) {
+    if (error is OmoSiteException &&
+        error.sourceNotice != null &&
+        error.sourceNotice!.isNotEmpty) {
+      return error.sourceNotice!;
+    }
+    return switch (error) {
+      OmoSiteException(kind: 'permissionDenied') => t.error.permissionDenied,
+      OmoSiteException(kind: 'rejected') => t.videoCommunity.rejected,
+      OmoSiteException(kind: 'unconfirmed') => t.videoSource.actionUnconfirmed,
+      _ => omoSiteError(error),
+    };
+  }
 }

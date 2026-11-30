@@ -263,6 +263,11 @@ void main() {
             isNot(contains('showSystemStatusBar')),
           );
           expect(global, isNot(contains('comicDownloadConcurrency')));
+          expect(
+            (blocks['library'] as Map)['data'],
+            isNot(contains('coverTransitionEnabled')),
+          );
+          expect(global, isNot(contains('coverTransitionEnabled')));
           expect(global['readSetting'], isNot(contains('showSystemStatusBar')));
           expect(global, containsPair('videoDownloadConcurrency', 1));
           expect(
@@ -280,6 +285,7 @@ void main() {
       () async {
         final state = enabled.copyWith(
           comicDownloadConcurrency: 7,
+          coverTransitionEnabled: false,
           readSetting: enabled.readSetting.copyWith(showSystemStatusBar: true),
         );
         final user = objectbox.userSettingBox.get(1)!;
@@ -292,6 +298,7 @@ void main() {
             'syncTime': 20,
             'globalSetting': {
               'comicDownloadConcurrency': 2,
+              'coverTransitionEnabled': true,
               'videoDownloadConcurrency': 3,
               'readSetting': {
                 'showSystemStatusBar': false,
@@ -304,6 +311,7 @@ void main() {
                   'updatedAt': 20,
                   'data': {
                     'comicDownloadConcurrency': 2,
+                    'coverTransitionEnabled': true,
                     'videoDownloadConcurrency': 3,
                   },
                 },
@@ -323,6 +331,7 @@ void main() {
         );
         final restored = objectbox.userSettingBox.get(1)!.globalSetting;
         expect(restored.comicDownloadConcurrency, 7);
+        expect(restored.coverTransitionEnabled, isFalse);
         expect(restored.videoDownloadConcurrency, 3);
         expect(restored.readSetting.showSystemStatusBar, isTrue);
         expect(restored.readSetting.pageInfoTopInStatusBar, isTrue);

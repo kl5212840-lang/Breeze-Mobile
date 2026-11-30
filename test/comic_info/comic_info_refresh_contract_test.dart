@@ -16,6 +16,7 @@ import 'package:zephyr/type/enum.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:zephyr/service/image_recovery.dart';
 
+import '../service/reader_history_session_test.dart' as reader_fixture;
 import '../test_helper.dart';
 
 PluginComicDetail _detail(String id, String title, {bool isFavourite = false}) {
@@ -56,6 +57,97 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(TestObjectBoxHelper.setUpTestObjectBox);
   tearDownAll(TestObjectBoxHelper.tearDownTestObjectBox);
+
+  test(
+    'first detail success includes local state for its resolved work',
+    () async {
+      const canonical = 'canonical-detail-snapshot';
+      const alias = 'detail-snapshot-alias';
+      objectbox.unifiedFavoriteBox.put(
+        createTestFavorite('fixture:$canonical')
+          ..source = 'fixture'
+          ..comicId = canonical,
+      );
+      objectbox.unifiedHistoryBox.put(
+        reader_fixture.history(
+          source: 'fixture',
+          comicId: canonical,
+          pageIndex: 8,
+        ),
+      );
+
+      final pending = Completer<PluginComicDetail>();
+      final hub = ImageRecoveryHub(listenToPlatform: false);
+      final bloc = GetComicInfoBloc(
+        recoveryHub: hub,
+        readDetail: (event) => event.comicId == alias
+            ? pending.future
+            : Future.value(_detail(event.comicId, 'An empty local state')),
+      );
+      addTearDown(hub.dispose);
+      addTearDown(bloc.close);
+
+      final loaded = bloc.refresh(_event(alias));
+      final firstSuccess = bloc.stream.firstWhere(
+        (state) => state.status == GetComicInfoStatus.success,
+      );
+      expect(bloc.state.localStatus, isNull);
+      pending.complete(_detail(canonical, 'Resolved title'));
+      final state = await firstSuccess;
+      expect(await loaded, isTrue);
+      expect(state.comicId, canonical);
+      expect(state.localStatus?.isFavorite, isTrue);
+      expect(state.localStatus?.historySummary, startsWith('Chapter / 7 / '));
+
+      expect(await bloc.refresh(_event('empty-detail-snapshot')), isTrue);
+      expect(bloc.state.localStatus, (
+        isFavorite: false,
+        historySummary: '',
+        cachedInfo: null,
+      ));
+    },
+  );
+
+  test(
+    'local favorite, history and notes are available before a failing remote read',
+    () async {
+      const id = 'comic-first-frame-local-cache';
+      objectbox.unifiedFavoriteBox.put(
+        createTestFavorite('fixture:$id')
+          ..source = 'fixture'
+          ..comicId = id
+          ..title = 'Saved work'
+          ..description = 'Saved description',
+      );
+      objectbox.unifiedHistoryBox.put(
+        reader_fixture.history(source: 'fixture', comicId: id, pageIndex: 8),
+      );
+      final pending = Completer<PluginComicDetail>();
+      final hub = ImageRecoveryHub(listenToPlatform: false);
+      final bloc = GetComicInfoBloc(
+        recoveryHub: hub,
+        readDetail: (_) => pending.future,
+      );
+      addTearDown(hub.dispose);
+      addTearDown(bloc.close);
+
+      final prefilled = bloc.stream.firstWhere(
+        (state) => state.localStatus != null,
+      );
+      final loaded = bloc.refresh(_event(id));
+      final initial = await prefilled;
+      expect(initial.status, GetComicInfoStatus.initial);
+      expect(initial.allInfo, isNull);
+      expect(initial.localStatus?.isFavorite, isTrue);
+      expect(initial.localStatus?.historySummary, startsWith('Chapter / 7 / '));
+      expect(initial.localStatus?.cachedInfo?.title, 'Saved work');
+      expect(initial.localStatus?.cachedInfo?.description, 'Saved description');
+      pending.completeError(const FormatException('Invalid response'));
+      expect(await loaded, isFalse);
+      expect(bloc.state.status, GetComicInfoStatus.failure);
+      expect(bloc.state.localStatus, initial.localStatus);
+    },
+  );
 
   test(
     'detail errors distinguish transport, malformed data and confirmed sign-in',

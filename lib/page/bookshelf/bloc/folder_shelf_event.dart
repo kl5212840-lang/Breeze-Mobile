@@ -8,6 +8,8 @@ part 'folder_shelf_event.freezed.dart';
 sealed class FolderShelfEvent with _$FolderShelfEvent {
   const factory FolderShelfEvent.loadRequested({SearchStatusState? search}) =
       FolderShelfLoadRequested;
+  const factory FolderShelfEvent.nextPage({@Default(false) bool retry}) =
+      FolderShelfNextPage;
   const factory FolderShelfEvent.enterFolder(String path) =
       FolderShelfEnterFolder;
   const factory FolderShelfEvent.setFacets(ShelfFacetSelection selection) =

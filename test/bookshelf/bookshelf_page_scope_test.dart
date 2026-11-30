@@ -717,12 +717,16 @@ void main() {
             matching: find.byType(TextField),
           );
           expect(input, findsOneWidget);
-          expect(privacy, findsNothing);
-          expect(find.descendant(of: input, matching: search), findsOneWidget);
+          expect(privacy.hitTestable(), findsNothing);
+          final close = find.descendant(
+            of: input,
+            matching: find.byTooltip(t.common.close),
+          );
+          expect(close.hitTestable(), findsOneWidget);
           expect(tester.getRect(appBar), headerBefore);
           expect(tester.getRect(view), viewBefore);
           expect(tester.getRect(labels), labelsBefore);
-          expect(more, findsNothing);
+          expect(more.hitTestable(), findsNothing);
           expect(tester.getRect(input).left, expectedField.left);
           expect(tester.getRect(input).right, expectedField.right);
           await tester.enterText(input, '本次搜索应在关闭后清空');
@@ -730,7 +734,7 @@ void main() {
             find.byType(FolderShelfPage).hitTestable(),
           );
           final cubit = visibleShelf.read<BookshelfSearchCubit>();
-          await tester.tap(search);
+          await tester.tap(close);
           await tester.pump(const Duration(milliseconds: 600));
           expect(cubit.state.favorite.keyword, isEmpty);
           expect(cubit.state.history.keyword, isEmpty);

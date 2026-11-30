@@ -224,6 +224,39 @@ void main() {
   );
 
   test(
+    'offline launch worker rejects a chapter removed after listing',
+    () async {
+      final saved = record();
+      saved.id = objectbox.unifiedDownloadBox.put(saved);
+      final selection = StringSelectCubit();
+      addTearDown(selection.close);
+
+      Future<ComicReadRoute?> open() => DownloadChapterReader.findRouteAsync(
+        source: saved.source,
+        comicId: saved.comicId,
+        chapterKey: 'logical-2',
+        stringSelectCubit: selection,
+      );
+
+      final initial = await open();
+      expect(initial?.args?.chapterId, 'logical-2');
+      expect(initial?.args?.epsNumber, 2);
+
+      expect(objectbox.unifiedDownloadBox.remove(saved.id), isTrue);
+      expect(await open(), isNull);
+      await expectLater(
+        getPluginInfoFromLocal(
+          saved.source,
+          saved.comicId,
+          1,
+          chapterKey: 'logical-2',
+        ),
+        throwsStateError,
+      );
+    },
+  );
+
+  test(
     'legacy stored IDs and detail-only chapter indexes remain readable offline',
     () async {
       final saved = record()

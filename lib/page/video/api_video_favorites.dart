@@ -1,3 +1,4 @@
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 import 'package:zephyr/page/search/widget/search_input_dialog.dart';
 import 'package:zephyr/page/source_shell/source_native_controls.dart';
 import 'package:zephyr/page/search/method/keyword_search_scope.dart';
@@ -38,6 +39,7 @@ class ApiVideoFavorites extends StatefulWidget {
     required this.source,
     required this.mode,
     required this.onOpen,
+    this.onOpenWithCover,
     this.store,
     this.repository,
     this.active = true,
@@ -60,6 +62,8 @@ class ApiVideoFavorites extends StatefulWidget {
   final bool showFolders;
   final ApiVideoView mode;
   final Future<void> Function(ApiVideoItem) onOpen;
+  final Future<void> Function(ApiVideoItem, ShelfCoverTransition?)?
+  onOpenWithCover;
   final VideoLibraryStore? store;
   final ApiVideoRepository? repository;
   final bool active;
@@ -1258,6 +1262,13 @@ class _ApiVideoFavoritesState extends State<ApiVideoFavorites> {
                         '$_scopeKey.favorites.$_folder.$_query.${_keywordScope.name}.$_facets',
                     selected: _selected,
                     selecting: _selecting,
+                    onOpenWithCover: widget.onOpenWithCover == null
+                        ? null
+                        : (item, cover) async {
+                            if (!_working && !_selecting) {
+                              await widget.onOpenWithCover!(item, cover);
+                            }
+                          },
                     onOpen: (item) {
                       if (_working) return;
                       if (_selecting) {

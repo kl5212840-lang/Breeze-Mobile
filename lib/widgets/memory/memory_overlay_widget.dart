@@ -32,6 +32,8 @@ class MemoryOverlayWidget extends StatefulWidget {
 class _MemoryOverlayWidgetState extends State<MemoryOverlayWidget>
     with SingleTickerProviderStateMixin {
   Timer? _timer;
+  bool _sampling = false;
+  int _sampleEpoch = 0;
   SimpleMemoryInfo? _memoryInfo;
   Offset _position = const Offset(10, 100);
   bool _isDragging = false;
@@ -85,7 +87,7 @@ class _MemoryOverlayWidgetState extends State<MemoryOverlayWidget>
   }
 
   void _insertOverlay() {
-    if (_overlayEntry != null) return;
+    if (!mounted || !widget.enabled || _overlayEntry != null) return;
 
     _overlayEntry = OverlayEntry(builder: (context) => _buildOverlayContent());
 
@@ -102,24 +104,37 @@ class _MemoryOverlayWidgetState extends State<MemoryOverlayWidget>
   }
 
   void _startMonitoring() {
+    _timer?.cancel();
     _updateMemoryInfo();
     _timer = Timer.periodic(widget.updateInterval, (_) => _updateMemoryInfo());
   }
 
   void _stopMonitoring() {
+    _sampleEpoch++;
     _timer?.cancel();
     _timer = null;
   }
 
   Future<void> _updateMemoryInfo() async {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (!mounted ||
+        !widget.enabled ||
+        _sampling ||
+        (lifecycle != null && lifecycle != AppLifecycleState.resumed)) {
+      return;
+    }
+    _sampling = true;
+    final epoch = _sampleEpoch;
     try {
       final info = await SimpleMemoryMonitor.getMemoryInfo();
-      if (mounted) {
+      if (mounted && widget.enabled && epoch == _sampleEpoch) {
         setState(() => _memoryInfo = info);
         _updateOverlay();
       }
-    } catch (e) {
-      // 忽略错误
+    } catch (_) {
+      // A diagnostic sample can be unavailable on older systems.
+    } finally {
+      _sampling = false;
     }
   }
 

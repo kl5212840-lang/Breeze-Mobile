@@ -25,6 +25,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 export 'package:zephyr/plugin/models/plugin_runtime_state.dart';
 
+typedef _PluginInfoRevision = ({
+  ObjectBox? database,
+  String uuid,
+  String script,
+  String version,
+  bool debug,
+  String? debugUrl,
+  bool enabled,
+  int installationEpoch,
+  int generation,
+});
+
 class PluginRegistryService {
   PluginRegistryService._();
 
@@ -35,9 +47,14 @@ class PluginRegistryService {
       StreamController<Map<String, PluginRuntimeState>>.broadcast();
   ObjectBox? _objectbox;
   final Map<String, Map<String, dynamic>> _pluginInfoCache = {};
+  final _missingPluginInfos =
+      <_PluginInfoRevision, Future<Map<String, dynamic>>>{};
   final Set<String> _pluginInitDone = <String>{};
   final Set<String> _explicitInstallations = {};
-  final Map<String, ({int depth, PluginRuntimeState? previous})>
+  final Map<
+    String,
+    ({int depth, PluginRuntimeState? previous, Map<String, dynamic>? info})
+  >
   _publicationHolds = {};
 
   Stream<Map<String, PluginRuntimeState>> get stream =>
@@ -75,26 +92,24 @@ class PluginRegistryService {
     await refreshFromDb();
   }
 
-  /// 内存缓存未命中时，从 DB 持久化的 `getInfoJson` 兜底水合。
-  ///
-  /// `updateDebugConfig`/`setEnabled`/`upsert`/同步等路径都会清内存缓存，
-  /// 但清完后并不一定触发 `fetchPluginInfo`（调试走 once-call 直读
-  /// debug bundle，不经过缓存），导致名字显示回退成 uuid。
-  /// 这里用上次持久化的 getInfo 补上，各调用方（详情页/书架/搜索）
-  /// 无需改动。
+  /// Read the metadata belonging to the currently published plugin.
   Map<String, dynamic>? getCachedPluginInfo(String uuid) {
+    uuid = canonicalQjsSource(uuid);
+    final held = _publicationHolds[uuid];
+    if (held != null) return held.info;
+    if (getByUuid(uuid)?.isDeleted != false) return null;
     final cached = _pluginInfoCache[uuid];
-    if (cached != null) {
-      return cached;
-    }
-    final persisted = readPersistedGetInfoJson(uuid);
-    if (persisted.isEmpty) {
-      return null;
-    }
+    if (cached != null) return cached;
+    final decoded = _decodePublishedInfo(readPersistedGetInfoJson(uuid));
+    if (decoded != null) _pluginInfoCache[uuid] = decoded;
+    return decoded;
+  }
+
+  Map<String, dynamic>? _decodePublishedInfo(String raw) {
+    if (raw.trim().isEmpty) return null;
     try {
-      final decoded = requireJsonMap(jsonDecode(persisted));
-      _pluginInfoCache[uuid] = decoded;
-      return decoded;
+      final decoded = requireJsonMap(jsonDecode(raw));
+      return decoded.isEmpty ? null : decoded;
     } catch (_) {
       return null;
     }
@@ -113,9 +128,25 @@ class PluginRegistryService {
 
     await LocalPluginInstallationState.instance.load();
     final list = objectbox.pluginInfoBox.getAll();
+    final legacyScripts = [
+      for (final row in list)
+        if (!row.isDeleted &&
+            row.originScript.trim().isNotEmpty &&
+            row.scriptUpdatedAt == null)
+          row..scriptUpdatedAt = row.updatedAt.toUtc(),
+    ];
+    if (legacyScripts.isNotEmpty) {
+      objectbox.pluginInfoBox.putMany(legacyScripts);
+    }
     _states
       ..clear()
       ..addEntries(list.map((item) => MapEntry(item.uuid, _toState(item))));
+    _pluginInfoCache.clear();
+    for (final row in list) {
+      if (_states[row.uuid]?.isDeleted != false) continue;
+      final info = _decodePublishedInfo(row.getInfoJson);
+      if (info != null) _pluginInfoCache[row.uuid] = info;
+    }
     _emit();
   }
 
@@ -223,7 +254,8 @@ class PluginRegistryService {
       plugins.map((plugin) async {
         final runtimeName = resolveRuntimeName(plugin.uuid);
         try {
-          await ensurePluginRuntimeReady(plugin, runtimeName: runtimeName);
+          // Foreground calls can already be using this source's runtime.
+          // Join the same per-runtime preparation and init.
           await runPluginInitIfNeeded(plugin, runtimeName: runtimeName);
         } catch (e, st) {
           logger.w(
@@ -237,25 +269,62 @@ class PluginRegistryService {
     );
   }
 
+  /// Fill only absent or unreadable metadata. Discovery and search may join
+  /// a repair already in progress, independently of source runtime init.
   Future<void> warmupPluginInfos() async {
-    await initializeGlobalRuntime();
-    final plugins = _states.values.where((item) => !item.isDeleted).toList();
     await Future.wait(
-      plugins.map((plugin) async {
-        final runtimeName = resolveRuntimeName(plugin.uuid);
+      snapshot.values.where((plugin) => !plugin.isDeleted).map((plugin) async {
         try {
-          await fetchPluginInfo(uuid: plugin.uuid, runtimeName: runtimeName);
-        } catch (e) {
-          await updateLoadResult(
-            plugin.uuid,
-            success: false,
-            error: e.toString(),
-          );
+          await readPluginInfo(plugin.uuid);
+        } catch (e, st) {
+          logger.w('插件元数据补全失败: ${plugin.uuid}', error: e, stackTrace: st);
         }
       }),
-      eagerError: false,
     );
   }
+
+  Future<Map<String, dynamic>> readPluginInfo(String uuid) async {
+    uuid = canonicalQjsSource(uuid);
+    final cached = getCachedPluginInfo(uuid);
+    if (cached != null) return cached;
+    final plugin = getByUuid(uuid);
+    if (plugin == null ||
+        plugin.isDeleted ||
+        _publicationHolds.containsKey(uuid)) {
+      throw const PluginLifecycleChanged();
+    }
+
+    final revision = _pluginInfoRevision(plugin);
+    final pending = _missingPluginInfos[revision];
+    if (pending != null) return pending;
+    var waiting = true;
+    final task = fetchPluginInfo(
+      uuid: uuid,
+      runtimeName: uuid,
+      current: () => waiting && !_publicationHolds.containsKey(uuid),
+    ).timeout(const Duration(seconds: 12));
+    _missingPluginInfos[revision] = task;
+    try {
+      return await task;
+    } finally {
+      waiting = false;
+      _missingPluginInfos.remove(revision);
+    }
+  }
+
+  _PluginInfoRevision _pluginInfoRevision(PluginRuntimeState plugin) => (
+    database: _objectbox,
+    uuid: plugin.uuid,
+    script: plugin.originScript,
+    version: plugin.version,
+    debug: plugin.debug,
+    debugUrl: plugin.debugUrl,
+    enabled: plugin.isEnabled,
+    installationEpoch: LocalPluginInstallationState.instance.installationEpoch(
+      plugin.uuid,
+    ),
+    generation: pluginSessionWriteFence.generation(plugin.uuid),
+  );
 
   Future<Map<String, dynamic>> fetchPluginInfo({
     required String uuid,
@@ -263,10 +332,19 @@ class PluginRegistryService {
     String? taskGroupKey,
     bool Function()? current,
   }) async {
-    final plugin = _states[uuid];
+    uuid = canonicalQjsSource(uuid);
+    final plugin = getByUuid(uuid);
     if (plugin == null || plugin.isDeleted) {
       throw StateError('插件不可用: $uuid');
     }
+    final revision = _pluginInfoRevision(plugin);
+    bool ownsCurrentBundle() {
+      final installed = getByUuid(uuid);
+      return installed != null &&
+          !installed.isDeleted &&
+          _pluginInfoRevision(installed) == revision;
+    }
+
     void ensureCurrent() {
       if (current?.call() == false ||
           taskGroupKey != null && isDownloadCancelSignaled(taskGroupKey)) {
@@ -280,11 +358,14 @@ class PluginRegistryService {
       runtimeName: runtimeName,
       initialize: false,
     );
+    ensureCurrent();
+    if (!ownsCurrentBundle()) throw const PluginSessionChanged();
     final bundleUrl = plugin.debug ? plugin.debugUrl?.trim() : null;
     final bundleJs = bundleUrl?.isNotEmpty == true
         ? null
         : await loadQjsBundleJs(uuid);
     ensureCurrent();
+    if (!ownsCurrentBundle()) throw const PluginSessionChanged();
     final read = runWithPluginSessionRuntimeCall(
       onceRuntimeName,
       () => qjsTaskCall(
@@ -303,25 +384,26 @@ class PluginRegistryService {
     ensureCurrent();
     final raw = utf8.decode(bytes, allowMalformed: true);
     final decoded = requireJsonMap(jsonDecode(raw));
-    // A released runtime can finish after a replacement has been installed.
-    // Commit metadata together, only while it still belongs to this bundle.
-    final installed = _states[uuid];
-    if (installed == null || !_sameInfoSource(plugin, installed)) {
-      if (taskGroupKey != null) throw const PluginSessionChanged();
-      return decoded;
-    }
+    if (decoded.isEmpty) throw const FormatException('getInfo 返回空对象');
+    // Compare the stored row as well: external sync may have written a
+    // replacement before its registry reconciliation has run.
     final found = _objectbox?.pluginInfoBox
         .query(PluginInfo_.uuid.equals(uuid))
         .build()
         .findFirst();
-    if (found != null) {
-      found.getInfoJson = jsonEncode(decoded);
-      found.lastLoadSuccess = true;
-      found.lastLoadError = null;
-      found.updatedAt = DateTime.now().toUtc();
-      _objectbox!.pluginInfoBox.put(found);
-      _states[uuid] = _toState(found);
+    if (!ownsCurrentBundle() ||
+        found == null ||
+        !_sameInfoSource(plugin, _toState(found))) {
+      if (current != null || taskGroupKey != null) {
+        throw const PluginSessionChanged();
+      }
+      return decoded;
     }
+    found.getInfoJson = jsonEncode(decoded);
+    found.lastLoadSuccess = true;
+    found.lastLoadError = null;
+    _objectbox!.pluginInfoBox.put(found);
+    _states[uuid] = _toState(found);
     _pluginInfoCache[uuid] = decoded;
     _emit(uuid: uuid);
     return decoded;
@@ -355,6 +437,8 @@ class PluginRegistryService {
     found.getInfoJson = normalized;
     // 仅缓存元数据，不改 updatedAt，避免触发无意义的同步冲突。
     objectbox.pluginInfoBox.put(found);
+    _pluginInfoCache.remove(uuid);
+    _emit(uuid: uuid);
   }
 
   /// 读取已持久化的 getInfo JSON 字符串。
@@ -363,11 +447,16 @@ class PluginRegistryService {
     if (objectbox == null) {
       return '';
     }
-    final found = objectbox.pluginInfoBox
+    final query = objectbox.pluginInfoBox
         .query(PluginInfo_.uuid.equals(uuid))
-        .build()
-        .findFirst();
-    return found?.getInfoJson.trim() ?? '';
+        .build();
+    final metadata = query.property(PluginInfo_.getInfoJson);
+    try {
+      return metadata.find().firstOrNull?.trim() ?? '';
+    } finally {
+      metadata.close();
+      query.close();
+    }
   }
 
   List<PluginRuntimeState> activePlugins() {
@@ -411,27 +500,42 @@ class PluginRegistryService {
       }
     }
 
-    final infos = objectbox.pluginInfoBox.getAll();
-    final infoByUuid = <String, PluginInfo>{
-      for (final info in infos)
-        if (!info.isDeleted && info.uuid.trim().isNotEmpty) info.uuid: info,
+    if (normalizedUuids.isEmpty) return;
+    final positions = {
+      for (var index = 0; index < normalizedUuids.length; index++)
+        normalizedUuids[index]: index,
     };
+    final changedRows = positions.entries
+        .map(
+          (entry) => PluginInfo_.uuid
+              .equals(entry.key)
+              .and(
+                PluginInfo_.sortOrder.isNull().or(
+                  PluginInfo_.sortOrder.notEquals(entry.value),
+                ),
+              ),
+        )
+        .reduce((left, right) => left.or(right));
+    final query = objectbox.pluginInfoBox
+        .query(PluginInfo_.isDeleted.equals(false).and(changedRows))
+        .build();
+    final List<PluginInfo> infos;
+    try {
+      infos = query.find();
+    } finally {
+      query.close();
+    }
+    if (infos.isEmpty) return;
     final now = DateTime.now().toUtc();
-    var changed = false;
-    for (var index = 0; index < normalizedUuids.length; index++) {
-      final info = infoByUuid[normalizedUuids[index]];
-      if (info == null || info.sortOrder == index) {
-        continue;
-      }
-      info.sortOrder = index;
+    for (final info in infos) {
+      info.sortOrder = positions[info.uuid];
       info.updatedAt = now;
-      objectbox.pluginInfoBox.put(info);
+    }
+    objectbox.pluginInfoBox.putMany(infos);
+    for (final info in infos) {
       _states[info.uuid] = _toState(info);
-      changed = true;
     }
-    if (changed) {
-      _emit();
-    }
+    _emit();
   }
 
   Future<void> resetPluginOrder() async {
@@ -440,13 +544,20 @@ class PluginRegistryService {
       return;
     }
 
-    final infos = objectbox.pluginInfoBox
-        .getAll()
-        .where((info) => !info.isDeleted && info.sortOrder != null)
-        .toList();
-    if (infos.isEmpty) {
-      return;
+    final query = objectbox.pluginInfoBox
+        .query(
+          PluginInfo_.isDeleted
+              .equals(false)
+              .and(PluginInfo_.sortOrder.notNull()),
+        )
+        .build();
+    final List<PluginInfo> infos;
+    try {
+      infos = query.find();
+    } finally {
+      query.close();
     }
+    if (infos.isEmpty) return;
 
     final now = DateTime.now().toUtc();
     for (final info in infos) {
@@ -496,6 +607,28 @@ class PluginRegistryService {
       return;
     }
 
+    if (!info.isDeleted && info.originScript.trim().isNotEmpty) {
+      final previous = info.id == 0
+          ? null
+          : objectbox.pluginInfoBox.get(info.id);
+      final previousClock = previous?.scriptUpdatedAt ?? previous?.updatedAt;
+      final sameScript =
+          previous?.originScript == info.originScript &&
+          previous?.version == info.version;
+      if (sameScript) {
+        info.scriptUpdatedAt ??= previousClock?.toUtc();
+      } else {
+        final next = info.scriptUpdatedAt?.isAfter(info.updatedAt) == true
+            ? info.scriptUpdatedAt!.toUtc()
+            : info.updatedAt.toUtc();
+        // Executable replacements remain monotonic after the device's wall
+        // clock is adjusted, including clients that edit an existing row.
+        info.scriptUpdatedAt =
+            previousClock != null && !next.isAfter(previousClock)
+            ? previousClock.toUtc().add(const Duration(milliseconds: 1))
+            : next;
+      }
+    }
     objectbox.pluginInfoBox.put(info);
     _states[info.uuid] = _toState(info);
     _pluginInfoCache.remove(info.uuid);
@@ -527,10 +660,7 @@ class PluginRegistryService {
       final box = _objectbox;
       if (box == null) throw StateError('Plugin registry is unavailable');
       final wasRemoved = isLocallyRemoved(info.uuid);
-      final previous = box.pluginInfoBox
-          .getAll()
-          .where((row) => row.uuid == info.uuid)
-          .firstOrNull;
+      final previous = _findStoredPlugin(box, info.uuid);
       // A silent update can replace the bundle without changing the install
       // epoch. Compare the candidate's original target inside the write queue.
       if (matchesCurrentInstallation?.call(previous) == false) {
@@ -550,19 +680,34 @@ class PluginRegistryService {
         }
       }
 
+      final scriptChanged =
+          previous != null &&
+          (previous.originScript != info.originScript ||
+              previous.version != info.version);
+      final metadataClock =
+          previous != null &&
+              !wasRemoved &&
+              !previous.isDeleted &&
+              !info.isDeleted &&
+              previous.isEnabled == info.isEnabled &&
+              previous.sortOrder == info.sortOrder
+          ? previous.updatedAt
+          : null;
       _holdPublication(info.uuid);
       try {
         if (wasRemoved && !explicitInstallation) {
           throw StateError('Plugin is not installed on this device');
         }
         if (explicitInstallation) _explicitInstallations.add(info.uuid);
-        if (previous != null &&
-            (previous.originScript != info.originScript ||
-                previous.version != info.version)) {
-          invalidateQjsRuntimeForPluginReplacement(info.uuid);
-        }
+        if (scriptChanged) invalidateQjsRuntimeForPluginReplacement(info.uuid);
         await upsert(info, notify: false);
-        await setEnabled(info.uuid, info.isEnabled, initialize: initialize);
+        await _setEnabled(
+          info.uuid,
+          info.isEnabled,
+          initialize: initialize,
+          replacedScript: scriptChanged,
+          metadataClock: metadataClock,
+        );
         if (explicitInstallation) {
           // Installation does not undo a separately confirmed personal-data
           // clear. Record/config tombstones and device data masks remain until
@@ -571,26 +716,15 @@ class PluginRegistryService {
             info.uuid,
             beforeWrite: beforePreferenceWrite,
           );
-          final current = box.pluginInfoBox
-              .getAll()
-              .where((row) => row.uuid == info.uuid)
-              .firstOrNull;
+          final current = _findStoredPlugin(box, info.uuid);
           if (current != null) _states[info.uuid] = _toState(current);
         }
       } catch (_) {
-        // Both store updates and explicit installs must restore the last
-        // published script/config when preparing the replacement fails.
-        try {
-          await dropQjsRuntimesForPlugin(info.uuid);
-        } catch (_) {}
+        // Roll back database and preferences before announcing the restored
+        // runtime generation. Retired calls can settle without writing into it.
         box.store.runInTransaction(TxMode.write, () {
-          box.pluginInfoBox.removeMany(
-            box.pluginInfoBox
-                .getAll()
-                .where((row) => row.uuid == info.uuid)
-                .map((row) => row.id)
-                .toList(),
-          );
+          final incomplete = _findStoredPlugin(box, info.uuid);
+          if (incomplete != null) box.pluginInfoBox.remove(incomplete.id);
           if (previous != null) box.pluginInfoBox.put(previous);
           box.pluginConfigBox.removeMany(
             box.pluginConfigBox
@@ -632,6 +766,8 @@ class PluginRegistryService {
         } else {
           _states.remove(info.uuid);
         }
+        invalidateQjsRuntimeForPluginReplacement(info.uuid);
+        unawaited(retireInvalidatedQjsRuntimes(info.uuid));
         rethrow;
       } finally {
         _explicitInstallations.remove(info.uuid);
@@ -654,6 +790,14 @@ class PluginRegistryService {
     String uuid,
     bool enabled, {
     bool initialize = true,
+  }) => _setEnabled(uuid, enabled, initialize: initialize);
+
+  Future<void> _setEnabled(
+    String uuid,
+    bool enabled, {
+    required bool initialize,
+    bool replacedScript = false,
+    DateTime? metadataClock,
   }) async {
     final objectbox = _objectbox;
     if (objectbox == null) {
@@ -671,11 +815,14 @@ class PluginRegistryService {
     }
     _holdPublication(uuid);
     try {
+      if (metadataClock != null) {
+        found.updatedAt = metadataClock;
+      } else if (found.isEnabled != enabled) {
+        found.updatedAt = DateTime.now().toUtc();
+      }
       found.isEnabled = enabled;
-      found.updatedAt = DateTime.now().toUtc();
       objectbox.pluginInfoBox.put(found);
       _states[uuid] = _toState(found);
-      _pluginInfoCache.remove(uuid);
       _pluginInitDone.remove(uuid);
       final runtimeName = resolveRuntimeName(uuid);
       if (enabled && initialize) {
@@ -689,6 +836,8 @@ class PluginRegistryService {
         } catch (e, st) {
           logger.w('启用插件后刷新 info 失败: $uuid', error: e, stackTrace: st);
         }
+      } else if (enabled && replacedScript) {
+        await retireInvalidatedQjsRuntimes(uuid);
       } else {
         Future<void> dropRuntime() async {
           try {
@@ -730,7 +879,6 @@ class PluginRegistryService {
     }
     found.lastLoadSuccess = success;
     found.lastLoadError = error;
-    found.updatedAt = DateTime.now().toUtc();
     objectbox.pluginInfoBox.put(found);
     _states[uuid] = _toState(found);
     _emit(uuid: uuid);
@@ -752,12 +900,14 @@ class PluginRegistryService {
     if (found == null) {
       return;
     }
+    final nextUrl = debugUrl?.trim().isEmpty == true ? null : debugUrl?.trim();
+    final scriptChanged = found.debug != debug || found.debugUrl != nextUrl;
     found.debug = debug;
-    found.debugUrl = debugUrl?.trim().isEmpty == true ? null : debugUrl?.trim();
-    found.updatedAt = DateTime.now().toUtc();
+    found.debugUrl = nextUrl;
     objectbox.pluginInfoBox.put(found);
     _states[uuid] = _toState(found);
     _pluginInitDone.remove(uuid);
+    if (scriptChanged) invalidateQjsRuntimeForPluginReplacement(uuid);
     _emit(uuid: uuid);
     // 用 debug bundle / DB bundle 后台刷新 getInfo（内存 + getInfoJson），
     // 让详情页/书架/搜索的插件名跟上调试中的脚本；不阻塞返回，
@@ -928,9 +1078,11 @@ class PluginRegistryService {
 
     final generation = pluginSessionWriteFence.generation(plugin.uuid);
     bool ownsCurrentBundle() {
-      final current = _states[plugin.uuid];
+      final current = getByUuid(plugin.uuid);
       return current != null &&
+          current.isActive &&
           _sameInfoSource(plugin, current) &&
+          !pluginSessionWriteFence.isChanging(plugin.uuid) &&
           pluginSessionWriteFence.generation(plugin.uuid) == generation;
     }
 
@@ -967,6 +1119,17 @@ class PluginRegistryService {
     });
   }
 
+  PluginInfo? _findStoredPlugin(ObjectBox box, String uuid) {
+    final query = box.pluginInfoBox
+        .query(PluginInfo_.uuid.equals(uuid))
+        .build();
+    try {
+      return query.findFirst();
+    } finally {
+      query.close();
+    }
+  }
+
   PluginRuntimeState _toState(PluginInfo item) {
     final removedHere =
         !_explicitInstallations.contains(item.uuid) &&
@@ -993,6 +1156,7 @@ class PluginRegistryService {
     _publicationHolds[uuid] = (
       depth: (held?.depth ?? 0) + 1,
       previous: held == null ? _states[uuid] : held.previous,
+      info: held == null ? getCachedPluginInfo(uuid) : held.info,
     );
   }
 
@@ -1002,6 +1166,7 @@ class PluginRegistryService {
       _publicationHolds[uuid] = (
         depth: held.depth - 1,
         previous: held.previous,
+        info: held.info,
       );
       return;
     }

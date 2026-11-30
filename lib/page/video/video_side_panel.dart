@@ -124,7 +124,7 @@ class VideoPanelBlock extends StatelessWidget {
   Widget build(BuildContext context) => NativeMaterialSurface(
     systemStyle: VideoControlAppearance.usesSystem(context),
     readableContent: true,
-    androidGlass: true,
+    androidBackdrop: true,
     radius: 14,
     child: child,
   );

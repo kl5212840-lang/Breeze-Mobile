@@ -1,3 +1,5 @@
+import 'package:zephyr/page/video/video_cover_transition.dart';
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:zephyr/i18n/strings.g.dart';
@@ -23,11 +25,13 @@ class SourceProfileVideoPreviewItem {
     required this.title,
     required this.cover,
     required this.onOpen,
+    this.onOpenWithCover,
     this.note = '',
   });
   final String id, title, note;
   final Widget cover;
   final VoidCallback onOpen;
+  final OpenVideoWithCover? onOpenWithCover;
 }
 
 /// Same heading/disclosure as comic previews; artwork alone opts into privacy.
@@ -167,13 +171,15 @@ class _SourceProfileVideoPreviewState extends State<SourceProfileVideoPreview> {
                         separatorBuilder: (_, _) => const SizedBox(width: 12),
                         itemBuilder: (context, index) {
                           final item = widget.items[index];
-                          return SizedBox(
+                          Widget card(VideoCoverOrigin? origin) => SizedBox(
                             width: width,
                             child: InkWell(
                               key: ValueKey(
                                 'video-preview.${widget.identity}.${item.id}',
                               ),
-                              onTap: item.onOpen,
+                              onTap: origin == null
+                                  ? item.onOpen
+                                  : () => origin.open(item.onOpenWithCover!),
                               borderRadius: BorderRadius.circular(10),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -186,7 +192,9 @@ class _SourceProfileVideoPreviewState extends State<SourceProfileVideoPreview> {
                                     height: posterHeight,
                                     child: ClipRRect(
                                       borderRadius: BorderRadius.circular(10),
-                                      child: item.cover,
+                                      child:
+                                          origin?.poster(item.cover) ??
+                                          item.cover,
                                     ),
                                   ),
                                   const SizedBox(height: 6),
@@ -198,6 +206,13 @@ class _SourceProfileVideoPreviewState extends State<SourceProfileVideoPreview> {
                               ),
                             ),
                           );
+                          return item.onOpenWithCover == null
+                              ? card(null)
+                              : VideoCoverSource(
+                                  key: ValueKey(item.id),
+                                  radius: 10,
+                                  builder: card,
+                                );
                         },
                       ),
                     );
@@ -219,6 +234,7 @@ class SourceProfileLocalVideoFavorites extends StatefulWidget {
     required this.home,
     required this.onViewAll,
     required this.onOpen,
+    this.onOpenWithCover,
     this.active = true,
     this.posterAspectRatio = 2 / 3,
   });
@@ -227,6 +243,8 @@ class SourceProfileLocalVideoFavorites extends StatefulWidget {
   final Uri home;
   final VoidCallback onViewAll;
   final ValueChanged<ApiVideoItem> onOpen;
+  final Future<void> Function(ApiVideoItem, ShelfCoverTransition?)?
+  onOpenWithCover;
   final bool active;
   final double posterAspectRatio;
 
@@ -309,6 +327,9 @@ class _SourceProfileLocalVideoFavoritesState
           note: row.item.remarks,
           cover: ApiVideoPoster(item: row.item, source: widget.source),
           onOpen: () => widget.onOpen(row.item),
+          onOpenWithCover: widget.onOpenWithCover == null
+              ? null
+              : (cover) => widget.onOpenWithCover!(row.item, cover),
         ),
     ],
   );
@@ -588,13 +609,7 @@ class _SourceProfileLocalVideoPreviewsState
             coverUrl: row.coverUrl,
             sourceDuration: formatKnownVideoDuration(row.duration),
           );
-          return SourceProfileVideoPreviewItem(
-            id: item.id,
-            title: row.title,
-            note:
-                '${formatKnownVideoDuration(row.position)} · ${row.updatedAt.toLocal().toString().split(' ').first}',
-            cover: ApiVideoPoster(item: item, source: widget.source),
-            onOpen: () => unawaited(
+          Future<void> open([ShelfCoverTransition? cover]) =>
               VideoBookshelfIndex.open(
                 context,
                 VideoBookshelfRow(
@@ -604,8 +619,16 @@ class _SourceProfileLocalVideoPreviewsState
                   updatedAt: row.updatedAt,
                   watchUrl: row.watchUrl,
                 ),
-              ),
-            ),
+                coverTransition: cover,
+              );
+          return SourceProfileVideoPreviewItem(
+            id: item.id,
+            title: row.title,
+            note:
+                '${formatKnownVideoDuration(row.position)} · ${row.updatedAt.toLocal().toString().split(' ').first}',
+            cover: ApiVideoPoster(item: item, source: widget.source),
+            onOpen: () => unawaited(open()),
+            onOpenWithCover: open,
           );
         }).toList(),
       ),
@@ -660,6 +683,13 @@ class _SourceProfileLocalVideoPreviewsState
                         : {...row, 'durationMs': null, 'sourceDuration': ''},
                     fallback: const Icon(Icons.play_arrow_rounded),
                   ),
+                  onOpenWithCover: work == null
+                      ? null
+                      : (cover) => openSourceDownloadedWork(
+                          context,
+                          work,
+                          coverTransition: cover,
+                        ),
                   onOpen: () => unawaited(
                     work == null
                         ? openLocalVideo(context, row['resourceId'] as String)

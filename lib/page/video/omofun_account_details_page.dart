@@ -8,11 +8,11 @@ import 'package:zephyr/i18n/strings.g.dart';
 import 'package:zephyr/page/setting/common/setting_ui.dart';
 import 'package:zephyr/page/video/omofun_site_client.dart';
 import 'package:zephyr/page/account/plugin_account_avatar_frame.dart';
+import 'package:zephyr/page/account/plugin_profile_actions.dart';
+import 'package:zephyr/page/account/plugin_profile_header.dart';
 import 'package:zephyr/page/setting/common/plugin_account_avatar.dart';
 import 'package:zephyr/page/video/omo_network.dart';
 import 'package:zephyr/service/local_appearance_images.dart';
-import 'package:zephyr/widgets/local_appearance_image_picker.dart';
-import 'package:zephyr/widgets/toast.dart';
 import 'package:zephyr/widgets/short_alert.dart';
 
 /// Native account tasks never select the website implicitly. Only the explicitly
@@ -74,36 +74,24 @@ class _OmoAccountDetailsPageState extends State<OmoAccountDetailsPage> {
     }
   }
 
-  Future<void> _background({String? removePath}) async {
+  Future<void> _background() async {
     if (_editing) return;
     final source = widget.source;
-    final key = 'profile:$source';
     final revision = widget.client.revision;
+    final images = _images;
     bool current() =>
         mounted &&
         widget.source == source &&
-        widget.client.revision == revision;
+        widget.client.revision == revision &&
+        identical(_images, images);
     setState(() => _editing = true);
     try {
-      if (removePath != null) {
-        final yes = await confirmLocalAppearanceImageRemoval(
-          context,
-          title: t.coverPrivacy.wallpaperRemoveConfirmTitle,
-          description: t.coverPrivacy.wallpaperRemoveConfirm,
-        );
-        if (yes && current()) await _images.removeIfUnchanged(key, removePath);
-      } else {
-        await pickLocalAppearanceImage(
-          context,
-          imageKey: key,
-          title: t.omoAccount.chooseBackground,
-          aspectRatio: 16 / 9,
-          canCommit: current,
-          save: _images.save,
-        );
-      }
-    } catch (_) {
-      if (mounted) showErrorToast(t.coverPrivacy.imageSaveFailed);
+      await editPluginProfileWallpaper(
+        context: context,
+        source: source,
+        canCommit: current,
+        storage: images,
+      );
     } finally {
       if (mounted) setState(() => _editing = false);
     }
@@ -220,7 +208,8 @@ class _OmoAccountDetailsPageState extends State<OmoAccountDetailsPage> {
                       child: Row(
                         children: [
                           PluginAccountAvatarFrame(
-                            size: 64,
+                            size: PluginAccountAvatarFrame.diameterWithRim(60),
+                            glassRim: true,
                             child: OmoAccountAvatar(
                               client: widget.client,
                               source: widget.source,
@@ -280,17 +269,17 @@ class _OmoAccountDetailsPageState extends State<OmoAccountDetailsPage> {
                     ),
                   ],
                 ),
-              if (LocalAppearanceImages.pluginIconKey(widget.source) != null)
+              if (LocalAppearanceImages.profileWallpaperKey(widget.source)
+                  case final wallpaperKey?)
                 ValueListenableBuilder<Map<String, String>>(
                   valueListenable: _images.paths,
                   builder: (context, paths, _) {
-                    final path = paths['profile:${widget.source}'];
+                    final path = paths[wallpaperKey];
                     return SettingSection(
-                      title: t.omoAccount.localAppearance,
                       children: [
                         OmoAccountActionTile(
                           icon: Icons.wallpaper_outlined,
-                          label: t.omoAccount.chooseBackground,
+                          label: t.coverPrivacy.wallpaper,
                           trailing: path == null
                               ? null
                               : Row(
@@ -303,7 +292,10 @@ class _OmoAccountDetailsPageState extends State<OmoAccountDetailsPage> {
                                           'omo-account.background-preview',
                                         ),
                                         width: 72,
-                                        height: 44,
+                                        height:
+                                            72 /
+                                            PluginProfileHeader
+                                                .wallpaperAspectRatio,
                                         child: Image.file(
                                           File(path),
                                           fit: BoxFit.cover,
@@ -320,15 +312,6 @@ class _OmoAccountDetailsPageState extends State<OmoAccountDetailsPage> {
                                 ),
                           onTap: _editing ? null : _background,
                         ),
-                        if (path != null)
-                          OmoAccountActionTile(
-                            icon: Icons.delete_outline,
-                            label: t.coverPrivacy.wallpaperRemove,
-                            showChevron: false,
-                            onTap: _editing
-                                ? null
-                                : () => _background(removePath: path),
-                          ),
                       ],
                     );
                   },

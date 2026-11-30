@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
+import 'package:zephyr/page/video/native_playback_session.dart';
 import 'package:zephyr/page/video/native_video_page.dart';
 import 'package:zephyr/i18n/strings.g.dart';
 import 'package:zephyr/page/video/api_video_detail_page.dart';
@@ -737,6 +738,146 @@ void main() {
   PageController sectionPages(WidgetTester tester) => tester
       .widget<PageView>(find.byKey(const ValueKey('api-detail.section-pages')))
       .controller!;
+
+  testWidgets(
+    'player retry and same-episode sources retain the comment thread',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final messenger = tester.binding.defaultBinaryMessenger;
+      const connectivity = MethodChannel(
+        'dev.fluttercommunity.plus/connectivity',
+      );
+      const status = MethodChannel(
+        'dev.fluttercommunity.plus/connectivity_status',
+      );
+      messenger.setMockMethodCallHandler(connectivity, (_) async => ['wifi']);
+      messenger.setMockMethodCallHandler(status, (_) async => null);
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(connectivity, null);
+        messenger.setMockMethodCallHandler(status, null);
+      });
+      final previous = VideoPlayerPlatform.instance;
+      VideoPlayerPlatform.instance = _PreparationPlayer();
+      addTearDown(() => VideoPlayerPlatform.instance = previous);
+      final data = item()..['vodId'] = '42';
+      final secondLine = (data['lines'] as List)[1]['episodes'] as List;
+      final retryWatch = detail.replace(
+        queryParameters: {'line': '2', 'episode': '4'},
+      );
+      final nextWatch = detail.replace(
+        queryParameters: {'line': '2', 'episode': '5'},
+      );
+      secondLine[0]['id'] = '4';
+      secondLine[0]['watchUrl'] = '$retryWatch';
+      secondLine.add({
+        'id': '5',
+        'title': '第02集',
+        'resolveOnPlayback': true,
+        'watchUrl': '$nextWatch',
+      });
+      final media = Completer<Map<String, dynamic>>();
+      var retry = false;
+      final playRequests = <String>[];
+      Map<String, dynamic> playback(Uri watch) => {
+        'data': {
+          'item': data,
+          'lineId': watch.queryParameters['line'],
+          'episodeId': watch.queryParameters['episode'],
+          'watchUrl': '$watch',
+          'sources': [
+            {'url': 'https://fixture.test/retry-media.mp4', 'quality': 'A'},
+          ],
+        },
+      };
+      final repository = ApiVideoRepository(
+        source: 'detail-retry-keeps-comments',
+        home: home,
+        catalogFn: 'list',
+        detailFn: 'item',
+        playbackFn: 'play',
+        pluginCall: (method, args) async {
+          if (method == 'item') return {'data': data};
+          playRequests.add('${args['episodeId']}');
+          if (args['episodeId'] == '5') return playback(nextWatch);
+          if (retry) return media.future;
+          throw StateError('Media temporarily unavailable');
+        },
+      );
+      final commentReads = <String>[];
+      final client = OmoSiteClient(
+        home: home,
+        request: (operation, args) async {
+          if (operation != 'comments') {
+            throw StateError('Unexpected comment test operation $operation');
+          }
+          commentReads.add(args['episodeId'] as String);
+          return {
+            'kind': 'comments',
+            'rawCount': 24,
+            'items': [
+              for (var i = 0; i < 24; i++)
+                {'id': '$i', 'author': 'Fixture', 'text': 'Comment $i'},
+            ],
+          };
+        },
+      );
+      addTearDown(client.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ApiVideoDetailPage(
+            repository: repository,
+            initialItem: ApiVideoItem.fromJson(data, home: home),
+            siteClient: client,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final panel = find.byType(OmoDiscussionPanel);
+      await tester.tap(find.byKey(const ValueKey('api-detail.comments')));
+      await tester.pumpAndSettle();
+      final state = tester.state(panel);
+      final list = find.descendant(of: panel, matching: find.byType(ListView));
+      final scroll = tester.widget<ListView>(list).controller!;
+      await tester.drag(list, const Offset(0, -170));
+      await tester.pumpAndSettle();
+      final offset = scroll.offset;
+      expect(offset, greaterThan(0));
+      expect(commentReads, ['1']);
+
+      retry = true;
+      await tester.tap(find.widgetWithText(TextButton, t.common.retry));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.state(panel), same(state));
+      media.complete(playback(retryWatch));
+      await tester.pumpAndSettle();
+      expect(find.byType(NativeVideoPage), findsOneWidget);
+      expect(sectionPages(tester).page, closeTo(1, .001));
+      expect(tester.state(panel), same(state));
+      expect(scroll.offset, closeTo(offset, .1));
+      expect(commentReads, ['1']);
+
+      final player = tester.state<NativeVideoPageState>(
+        find.byType(NativeVideoPage),
+      );
+      await player.selectEpisodeFromHost(
+        NativeVideoCard(title: '第02集', watchUrl: nextWatch, coverUrl: null),
+      );
+      for (var i = 0; i < 12; i++) {
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pumpAndSettle();
+      expect(playRequests.last, '5');
+      expect(sectionPages(tester).page, closeTo(1, .001));
+      expect(tester.state(panel), isNot(same(state)));
+      expect(tester.widget<ListView>(list).controller!.offset, 0);
+      expect(commentReads, ['1', '5']);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    },
+  );
 
   testWidgets(
     'a rapid click back before the page midpoint replaces the previous animation target',

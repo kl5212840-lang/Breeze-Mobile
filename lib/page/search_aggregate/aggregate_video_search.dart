@@ -3,6 +3,7 @@ import 'package:zephyr/page/video/api_video_models.dart';
 import 'package:zephyr/page/video/api_video_repository.dart';
 import 'package:zephyr/page/video/video_source_action.dart';
 import 'package:zephyr/plugin/plugin_registry_service.dart';
+import 'package:zephyr/service/download/download_cancel_signal.dart';
 import 'package:zephyr/util/json/json_value.dart';
 import 'dart:async';
 
@@ -35,27 +36,15 @@ class AggregateVideoSearch {
     bool Function()? current,
     void Function(Map<String, dynamic>)? onComicMetadata,
   }) async {
-    var preparing = true;
-    final registry = PluginRegistryService.I;
-    final metadataRead =
-        info?.call(source) ??
-        Future<Map<String, dynamic>>.sync(
-          () =>
-              registry.getCachedPluginInfo(source) ??
-              registry.fetchPluginInfo(
-                uuid: source,
-                runtimeName: source,
-                taskGroupKey: taskGroupKey,
-                current: () => preparing && current?.call() != false,
-              ),
-        );
-    late final Map<String, dynamic> metadata;
-    try {
-      metadata = await metadataRead.timeout(const Duration(seconds: 12));
-    } finally {
-      preparing = false;
-    }
-    if (current?.call() == false) throw StateError("Search cancelled");
+    if (current?.call() == false) throw StateError('Search cancelled');
+    final read =
+        info?.call(source) ?? PluginRegistryService.I.readPluginInfo(source);
+    final metadata =
+        await (taskGroupKey?.isNotEmpty == true
+                ? raceWithDownloadCancel(taskGroupKey!, read)
+                : read)
+            .timeout(const Duration(seconds: 12));
+    if (current?.call() == false) throw StateError('Search cancelled');
     final action = aggregateVideoSourceAction(metadata);
     if (action == null) {
       onComicMetadata?.call(metadata);

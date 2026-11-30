@@ -22,6 +22,7 @@ class BookshelfFolderCard extends StatelessWidget {
     this.selectionMode = false,
     this.isSelected = false,
     this.view = BookshelfContentView.grid,
+    this.wrapTitle,
   });
   final String title, subtitle;
   final String? imageKey;
@@ -32,6 +33,7 @@ class BookshelfFolderCard extends StatelessWidget {
   final GestureTapDownCallback? onSecondaryTapDown;
   final bool selectionMode, isSelected;
   final BookshelfContentView view;
+  final Widget Function(Text)? wrapTitle;
 
   static const _listTopPadding = 12.0;
   static const _countGap = 4.0;
@@ -79,17 +81,19 @@ class BookshelfFolderCard extends StatelessWidget {
         ],
       ),
     );
+    final listLabel = Text(
+      title,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: titleStyle,
+    );
     final caption = view == BookshelfContentView.list && subtitle.isEmpty
-        ? Text(
-            title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: titleStyle,
-          )
+        ? wrapTitle?.call(listLabel) ?? listLabel
         : BookshelfCardCaption(
             title: title,
             subtitle: subtitle,
             fixedHeight: view == BookshelfContentView.grid,
+            wrapTitle: wrapTitle,
           );
     return Semantics(
       button: true,

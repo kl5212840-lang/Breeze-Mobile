@@ -13,6 +13,7 @@ import 'package:zephyr/page/comic_read/method/jump_chapter.dart';
 import 'package:zephyr/page/comic_read/method/get_local_info.dart';
 import 'package:zephyr/page/comic_read/widgets/chrome/reader_tool_glyph.dart';
 import 'package:zephyr/page/comic_read/widgets/settings/reader_settings_sheet.dart';
+import 'package:zephyr/page/source_shell/source_native_controls.dart';
 import 'package:zephyr/type/enum.dart';
 import 'package:zephyr/util/context/context_extensions.dart';
 import 'package:zephyr/config/global/global_setting.dart';
@@ -20,6 +21,7 @@ import 'package:zephyr/config/router/router.dart';
 import 'package:zephyr/config/router/router.gr.dart';
 import 'package:zephyr/i18n/strings.g.dart';
 import 'package:zephyr/page/video/video_episode_ranges.dart';
+import 'package:zephyr/page/video/native_video_controls.dart';
 import 'package:zephyr/widgets/app_interface_style.dart';
 import 'package:zephyr/widgets/breeze_control_colors.dart';
 import 'package:zephyr/widgets/touch_hover_intent.dart';
@@ -208,6 +210,9 @@ class _BottomWidgetState extends State<BottomWidget> {
   }
 
   Widget _buildControlButtons() {
+    if (usesNativeSourceChrome(context)) {
+      return _buildNativeButtons();
+    }
     return Row(
       mainAxisSize: MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.center,
@@ -245,6 +250,67 @@ class _BottomWidgetState extends State<BottomWidget> {
           onTap: () => _jumpToChapter(false),
         ),
       ],
+    );
+  }
+
+  Widget _buildNativeButtons() {
+    VoidCallback? action(VoidCallback press, {bool enabled = true}) {
+      if (!enabled) return null;
+      return () {
+        if (!mounted ||
+            !_isCurrentReader(widget.readerContext ?? context) ||
+            !context.read<ReaderCubit>().state.isMenuVisible) {
+          return;
+        }
+        press();
+      };
+    }
+
+    return NativeVideoIconButtonGroup(
+      spacing: 10,
+      mediaGlass: true,
+      buttons: {
+        'previous': NativeVideoIconButton(
+          icon: Icons.skip_previous_rounded,
+          symbol: 'backward.end.fill',
+          tooltip: t.reader.previousChapter,
+          onPressed: action(
+            () => _jumpToChapter(true),
+            enabled: jumpChapter.havePrev,
+          ),
+        ),
+        'home': NativeVideoIconButton(
+          icon: Icons.home_outlined,
+          symbol: 'house',
+          tooltip: t.reader.backToHome,
+          onPressed: action(() => popToRoot(context)),
+        ),
+        'chapters': NativeVideoIconButton(
+          icon: Icons.view_list_outlined,
+          symbol: 'list.bullet',
+          emphasizesSymbol: true,
+          tooltip: t.reader.selectChapter,
+          onPressed: action(
+            _selectJumpChapter,
+            enabled: chapterRefs.isNotEmpty,
+          ),
+        ),
+        'settings': NativeVideoIconButton(
+          icon: Icons.tune_rounded,
+          symbol: 'slider.horizontal.3',
+          tooltip: t.reader.settings,
+          onPressed: action(_openSettingsPanel),
+        ),
+        'next': NativeVideoIconButton(
+          icon: Icons.skip_next_rounded,
+          symbol: 'forward.end.fill',
+          tooltip: t.reader.nextChapter,
+          onPressed: action(
+            () => _jumpToChapter(false),
+            enabled: jumpChapter.haveNext,
+          ),
+        ),
+      },
     );
   }
 

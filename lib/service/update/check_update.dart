@@ -284,6 +284,27 @@ typedef _AppUpdateResult = ({
 
 Future<_AppUpdateResult?>? _inFlightCheck;
 bool _checkingAutomatically = false;
+final appUpdateChangelogBadge = ValueNotifier<bool>(false);
+
+Future<void> markAppChangelogSeen() async {
+  try {
+    final prefs = await AppUpdateReminderPreferences.load();
+    await prefs.markChangelogSeen();
+    appUpdateChangelogBadge.value = false;
+  } catch (error) {
+    logger.w('无法保存更新日志已读状态', error: error);
+  }
+}
+
+Future<void> _recordAvailableUpdate(
+  AppUpdateReminderPreferences prefs,
+  _AppUpdateResult result,
+) async {
+  if (result.latest.compareTo(result.current) > 0) {
+    await prefs.recordAvailable(result.latest);
+  }
+  appUpdateChangelogBadge.value = prefs.hasUnreadUpdate(result.current);
+}
 
 Future<_AppUpdateResult?> _checkAppUpdate() async {
   final running = _inFlightCheck;
@@ -321,12 +342,19 @@ Future<void> checkUpdateReminder(BuildContext context) async {
   _checkingAutomatically = true;
   try {
     final prefs = await AppUpdateReminderPreferences.load();
+    final installed = AppUpdateVersion.parse(
+      await getAppVersion().timeout(_requestTimeout),
+    );
+    if (installed != null) {
+      appUpdateChangelogBadge.value = prefs.hasUnreadUpdate(installed);
+    }
     if (!context.mounted) return;
     final allowed = await prefs.beginAutomaticCheck(DateTime.now());
     if (!allowed || !prefs.enabled || !context.mounted) return;
     final result = await _checkAppUpdate();
+    if (result == null) return;
+    await _recordAvailableUpdate(prefs, result);
     if (!context.mounted ||
-        result == null ||
         result.latest.compareTo(result.current) <= 0 ||
         !prefs.canNotify(result.latest) ||
         !_canPresentUpdate(context) ||
@@ -359,6 +387,16 @@ Future<void> checkUpdateReminder(BuildContext context) async {
 
 Future<void> checkUpdate(BuildContext context) async {
   final result = await _checkAppUpdate();
+  if (result != null) {
+    try {
+      await _recordAvailableUpdate(
+        await AppUpdateReminderPreferences.load(),
+        result,
+      );
+    } catch (error) {
+      logger.w('无法记录可用的新版本', error: error);
+    }
+  }
   if (!context.mounted || !_canPresentUpdate(context)) return;
   if (result == null) {
     showErrorToast(t.update.checkFailed, context: context);
@@ -401,6 +439,26 @@ Future<void> _showReleaseDetails(
         child: MarkdownBlock(data: '# ${release.tagName}\n${release.body}'),
       ),
       actions: [
+        TextButton(
+          onPressed: () async {
+            Navigator.of(dialogContext).pop();
+            try {
+              final preferences = await AppUpdateReminderPreferences.load();
+              if (!await preferences.snooze(DateTime.now())) {
+                throw StateError('Could not save the update reminder pause');
+              }
+              if (context.mounted) {
+                showInfoToast(t.update.snoozedOneWeek, context: context);
+              }
+            } catch (error) {
+              logger.w('无法暂停更新提醒', error: error);
+              if (context.mounted) {
+                showErrorToast(t.update.snoozeFailed, context: context);
+              }
+            }
+          },
+          child: Text(t.update.snoozeOneWeek),
+        ),
         TextButton(
           onPressed: () => Navigator.of(dialogContext).pop(),
           child: Text(t.common.cancel),

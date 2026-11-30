@@ -12,6 +12,7 @@ import 'package:visibility_detector/visibility_detector.dart';
 import 'package:zephyr/config/global/global_setting.dart';
 import 'package:zephyr/page/comments/cubit/cubit.dart';
 import 'package:zephyr/page/comments/model/model.dart';
+import 'package:zephyr/page/comments/widgets/comment_row.dart';
 import 'package:zephyr/type/enum.dart';
 import 'package:zephyr/i18n/strings.g.dart';
 import 'package:zephyr/type/pipe.dart';
@@ -139,10 +140,11 @@ class _PluginCommentsScaffoldState extends State<PluginCommentsScaffold> {
     return _wrapBodyContent(
       ListView.separated(
         controller: _scrollController,
+        padding: const EdgeInsets.symmetric(horizontal: CommentRow.pageInset),
         itemCount: count,
         separatorBuilder: (_, _) => const Padding(
-          padding: EdgeInsets.only(left: 68, right: 16),
-          child: Divider(height: 1, thickness: 0.3),
+          padding: EdgeInsetsDirectional.only(start: CommentRow.bodyIndent),
+          child: Divider(height: 1),
         ),
         itemBuilder: (context, index) {
           if (index >= merged.length) {
@@ -241,7 +243,7 @@ class _PluginCommentsScaffoldState extends State<PluginCommentsScaffold> {
         ? 24.0
         : width >= 900
         ? 16.0
-        : 8.0;
+        : 0.0;
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 980),
@@ -259,72 +261,24 @@ class _PluginCommentsScaffoldState extends State<PluginCommentsScaffold> {
     required CommentsViewState state,
     required bool isReply,
   }) {
-    final theme = Theme.of(context);
-    final secondaryColor = theme.colorScheme.onSurfaceVariant;
-    return Padding(
-      padding: isReply
-          ? const EdgeInsetsDirectional.only(start: 8, top: 4, bottom: 4)
-          : const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildAvatar(item, isReply: isReply),
-          SizedBox(width: isReply ? 8 : 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  item.authorName.let(convertChineseForDisplay),
-                  style:
-                      (isReply
-                              ? theme.textTheme.labelSmall
-                              : theme.textTheme.labelLarge)
-                          ?.copyWith(color: secondaryColor),
-                ),
-                SizedBox(height: isReply ? 2 : 4),
-                SelectableText(
-                  item.content.let(convertChineseForDisplay),
-                  style: isReply
-                      ? theme.textTheme.bodySmall?.copyWith(
-                          color: secondaryColor,
-                          height: 1.4,
-                        )
-                      : theme.textTheme.bodyMedium?.copyWith(
-                          height: 1.5,
-                          fontSize: 14,
-                        ),
-                ),
-                if (item.createdAt.isNotEmpty ||
-                    state.canCommentReply && !isReply)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          item.createdAt,
-                          style:
-                              (isReply
-                                      ? theme.textTheme.labelSmall
-                                      : theme.textTheme.bodySmall)
-                                  ?.copyWith(color: secondaryColor),
-                        ),
-                      ),
-                      if (state.canCommentReply && !isReply)
-                        IconButton(
-                          tooltip: t.comments.postReply,
-                          onPressed: state.posting
-                              ? null
-                              : () => _postReply(cubit, item),
-                          icon: const Icon(Icons.reply_rounded, size: 18),
-                        ),
-                    ],
-                  ),
-                if (!isReply) _buildReplyThread(item, state, cubit),
-              ],
-            ),
-          ),
-        ],
-      ),
+    return CommentRow(
+      avatar: _buildAvatar(item, isReply: isReply),
+      author: item.authorName.let(convertChineseForDisplay),
+      body: item.content.let(convertChineseForDisplay),
+      time: item.createdAt,
+      isReply: isReply,
+      action: state.canCommentReply && !isReply
+          ? IconButton(
+              tooltip: t.comments.postReply,
+              style: IconButton.styleFrom(
+                minimumSize: const Size.square(44),
+                visualDensity: VisualDensity.standard,
+              ),
+              onPressed: state.posting ? null : () => _postReply(cubit, item),
+              icon: const Icon(Icons.reply_rounded, size: 18),
+            )
+          : null,
+      thread: isReply ? null : _buildReplyThread(item, state, cubit),
     );
   }
 
@@ -354,12 +308,7 @@ class _PluginCommentsScaffoldState extends State<PluginCommentsScaffold> {
     );
     Widget replyRow(CommentItem reply, int index) => KeyedSubtree(
       key: ValueKey((reply.id, index, reply.avatarUrl, reply.avatarPath)),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          border: BorderDirectional(
-            start: BorderSide(color: theme.colorScheme.outlineVariant),
-          ),
-        ),
+      child: CommentReplyRail(
         child: _buildCommentCell(
           reply,
           cubit: cubit,
@@ -376,15 +325,11 @@ class _PluginCommentsScaffoldState extends State<PluginCommentsScaffold> {
         children: [
           if (replies.isNotEmpty) replyRow(replies.first, 0),
           if (canToggle)
-            TextButton(
+            CommentReplyToggle(
               key: ValueKey('comment-replies-toggle.${item.id}'),
-              style: actionStyle,
+              expanded: isExpanded,
+              count: count,
               onPressed: () => cubit.toggleReplies(item),
-              child: Text(
-                isExpanded
-                    ? t.comments.collapseReplies
-                    : t.comments.replyCount(count: count),
-              ),
             ),
           if (isExpanded) ...[
             for (var i = 1; i < replies.length; i++) replyRow(replies[i], i),
@@ -420,7 +365,7 @@ class _PluginCommentsScaffoldState extends State<PluginCommentsScaffold> {
   }
 
   Widget _buildAvatar(CommentItem item, {bool isReply = false}) {
-    final size = isReply ? 24.0 : 40.0;
+    final size = isReply ? CommentRow.replyAvatarSize : CommentRow.avatarSize;
     if (item.avatarUrl.trim().isEmpty && item.avatarPath.trim().isEmpty) {
       return CircleAvatar(
         radius: size / 2,

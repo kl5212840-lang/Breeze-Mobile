@@ -121,6 +121,23 @@ void main() {
       expect(size?.height, 3000);
     });
 
+    test('rotated JPEG uses the displayed aspect ratio', () {
+      final jpeg = _jpeg(width: 1200, height: 800);
+      final tagged = _bytes([
+        ...jpeg.take(2),
+        0xFF, 0xE1, 0, 34, // APP1
+        0x45, 0x78, 0x69, 0x66, 0, 0, // Exif
+        0x49, 0x49, 42, 0, 8, 0, 0, 0, // TIFF header
+        1, 0, // one IFD0 entry
+        0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, // orientation
+        0, 0, 0, 0, // next directory offset
+        ...jpeg.skip(2),
+      ]);
+      final size = parseImageHeaderSize(tagged);
+      expect(size?.width, 800);
+      expect(size?.height, 1200);
+    });
+
     test('解析 GIF', () {
       final size = parseImageHeaderSize(_gif(width: 320, height: 240));
       expect(size?.width, 320);
@@ -172,6 +189,14 @@ void main() {
         final size = await readImageHeaderSize(file.path);
         expect(size?.width, 111);
         expect(size?.height, 222);
+
+        final jpeg = File('${dir.path}/large-header.jpg');
+        await jpeg.writeAsBytes(
+          _jpeg(width: 333, height: 444, appPadding: 4096),
+        );
+        final jpegSize = await readImageHeaderSize(jpeg.path);
+        expect(jpegSize?.width, 333);
+        expect(jpegSize?.height, 444);
       } finally {
         await dir.delete(recursive: true);
       }

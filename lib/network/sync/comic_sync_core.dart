@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:collection/collection.dart';
 import 'package:crypto/crypto.dart';
 import 'package:encrypter_plus/encrypter_plus.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:uuid/uuid.dart';
 import 'package:zephyr/config/global/global.dart';
 import 'package:zephyr/main.dart';
@@ -22,6 +23,12 @@ import 'package:zephyr/service/comic_follow/comic_follow_merge.dart';
 import 'package:zephyr/service/local_plugin_installation_state.dart';
 
 const String syncDataVersion = 'v1';
+
+List<int> _encodeComicArchive(Map<String, dynamic> data) =>
+    utf8.encode(jsonEncode(data));
+
+Map<String, dynamic> _decodeComicArchive(List<int> data) =>
+    jsonDecode(utf8.decode(data)) as Map<String, dynamic>;
 
 enum _VectorRelation { equal, leftDominates, rightDominates, conflict }
 
@@ -183,15 +190,14 @@ class ComicSyncCore {
 
   static Future<List<int>> buildCompressedPayload({
     ComicSyncCodec codec = const ComicSyncCodec(),
-  }) => codec.encode(utf8.encode(jsonEncode(captureData())));
+  }) async => codec.encode(await compute(_encodeComicArchive, captureData()));
 
   static Future<Map<String, dynamic>> decodeCompressedPayload(
     List<int> encryptedCompressedBytes, {
     ComicSyncCodec codec = const ComicSyncCodec(),
   }) async {
     final raw = await codec.decode(encryptedCompressedBytes);
-    final jsonString = utf8.decode(raw);
-    final data = jsonDecode(jsonString) as Map<String, dynamic>;
+    final data = await compute(_decodeComicArchive, raw);
     validatePayload(data);
     return data;
   }
@@ -1596,24 +1602,21 @@ Future<void> runComicSync(
     if (knownFolderIds.isNotEmpty) onRetiredFolders?.call(knownFolderIds);
   }
 
-  final currentPayload = cloudProjection == null
-      ? await codec.encode(
-          utf8.encode(
-            jsonEncode(
-              projectPluginComicData(
-                {
-                  ...ComicSyncCore.captureData(),
-                  if (preferenceDirection == SyncDirection.recordsOnly ||
-                      preferenceDirection == SyncDirection.restore)
-                    'readPreferences': <dynamic>[],
-                },
-                const {},
-                participation.sources,
-              ),
-            ),
-          ),
-        )
-      : await codec.encode(utf8.encode(jsonEncode(cloudProjection)));
+  final dataToUpload =
+      cloudProjection ??
+      projectPluginComicData(
+        {
+          ...ComicSyncCore.captureData(),
+          if (preferenceDirection == SyncDirection.recordsOnly ||
+              preferenceDirection == SyncDirection.restore)
+            'readPreferences': <dynamic>[],
+        },
+        const {},
+        participation.sources,
+      );
+  final currentPayload = await codec.encode(
+    await compute(_encodeComicArchive, dataToUpload),
+  );
   final currentMd5 = ComicSyncCore.calculateMd5(currentPayload);
   if (currentMd5 == remoteMd5 && remoteData != null) {
     logger.d('[sync][comic] decision=skip_upload reason=post_merge_md5_equal');

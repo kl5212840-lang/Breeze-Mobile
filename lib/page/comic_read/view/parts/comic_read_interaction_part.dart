@@ -64,7 +64,6 @@ extension _ComicReadInteractionPart on _ComicReadPageState {
           from: widget.from,
           parentPhysics: physics,
           disableScroll: _isScrollLockedByMultiTouch,
-          volumeController: _volumeController,
           onUserScrollActiveChanged: (active) {
             final wasScrolling = _isUserScrollActive;
             _isUserScrollActive = active;
@@ -149,7 +148,6 @@ extension _ComicReadInteractionPart on _ComicReadPageState {
       onPageDragStart: _inputController.restoreScaleForPageDrag,
       from: widget.from,
       jumpChapter: _jumpChapter,
-      volumeController: _volumeController,
       havePrev: canLoadPrev,
       haveNext: canLoadNext,
       onGlobalSlotChanged: seamlessEnabled

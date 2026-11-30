@@ -17,6 +17,7 @@ import 'package:zephyr/widgets/native_material_surface.dart';
 import 'package:zephyr/page/video/native_playback_session.dart';
 import 'package:zephyr/page/video/native_video_page.dart';
 import 'package:zephyr/page/video/native_video_controls.dart';
+import 'package:zephyr/page/video/omo_network.dart';
 import 'package:zephyr/page/video/video_landscape_title.dart';
 import 'package:zephyr/page/video/video_playback_preferences.dart';
 import 'package:zephyr/page/video/video_playback_quick_panel.dart';
@@ -272,6 +273,10 @@ void main() {
   const connectivityChannel = MethodChannel(
     'dev.fluttercommunity.plus/connectivity',
   );
+  const connectivityStatusChannel = MethodChannel(
+    'dev.fluttercommunity.plus/connectivity_status',
+  );
+  const orientationChannel = MethodChannel('breeze.video.orientation');
   final messenger =
       TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
 
@@ -284,6 +289,10 @@ void main() {
       connectivityChannel,
       (_) async => ['wifi'],
     );
+    messenger.setMockMethodCallHandler(
+      connectivityStatusChannel,
+      (_) async => null,
+    );
     SharedPreferences.setMockInitialValues({});
     originalPlatform = VideoPlayerPlatform.instance;
     platform = _FakeVideoPlatform();
@@ -293,6 +302,7 @@ void main() {
   tearDown(() {
     messenger.setMockMethodCallHandler(SystemChannels.platform, null);
     messenger.setMockMethodCallHandler(connectivityChannel, null);
+    messenger.setMockMethodCallHandler(connectivityStatusChannel, null);
     VideoPlayerPlatform.instance = originalPlatform;
   });
 
@@ -703,6 +713,9 @@ void main() {
       }
       expect(platform.urls.last, 'https://fixture.test/chapter-1.mp4');
       expect(find.byType(VideoPlayer), findsNothing);
+      final held = find.byKey(const ValueKey('video-episode.held-frame'));
+      expect(held, findsOneWidget);
+      expect(platform.maxNativePlayers, 1);
       expect(find.text(t.videoPlayback.minimizeShort), findsOneWidget);
       expect(find.text(t.videoPlayback.landscapeShort), findsOneWidget);
       expect(tester.getRect(toolbar), toolbarRect);
@@ -727,6 +740,12 @@ void main() {
       expect(tester.getRect(toolbar), toolbarRect);
       expect(tester.getRect(timeline), timelineRect);
       expect(feedback, findsNothing);
+      for (var i = 0; i < 6 && held.evaluate().isNotEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(held, findsNothing);
+      expect(platform.maxNativePlayers, 1);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
@@ -3368,6 +3387,137 @@ void main() {
   );
 
   testWidgets(
+    'OmoFun capsule is confined to portrait fullscreen and holds a released seek',
+    (tester) async {
+      const viewport = Size(430, 932);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = viewport;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      messenger.setMockMethodCallHandler(
+        SystemChannels.platform_views,
+        (_) async => null,
+      );
+      const preview = MethodChannel('breeze.video.seek-preview');
+      messenger.setMockMethodCallHandler(preview, (_) async => null);
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(SystemChannels.platform_views, null);
+        messenger.setMockMethodCallHandler(preview, null);
+      });
+      await VideoPlaybackPreferences.save('controlsStyle', 'system');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: NativeVideoPage(
+            source: omoNetworkSource,
+            session: chapter(1),
+            loadEpisode: (_) async => (session: chapter(0), operations: null),
+            initialPlaybackState: (position: Duration.zero, playing: false),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final material = find.byType(NativeMediaGlassSurface);
+      final rail = find.byType(Slider);
+      final thumbnail = find.byKey(const ValueKey('video-scrub-window'));
+      final previewTime = find.byKey(const ValueKey('video-scrub-time'));
+      final surface = find.byKey(const ValueKey('video-gesture-surface'));
+      final inlineRow = find.byKey(
+        const ValueKey('video-controls.inline-bottom'),
+      );
+      final inlineBounds = tester.getRect(surface);
+      final inlineRowBounds = tester.getRect(inlineRow);
+      final inlineRailBounds = tester.getRect(rail);
+      expect(material, findsNothing);
+      expect(inlineRowBounds.overlaps(inlineRailBounds), isTrue);
+
+      NativeVideoIconButton button(String symbol) => tester.widget(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is NativeVideoIconButton && widget.symbol == symbol,
+        ),
+      );
+      button('rectangle.portrait').onPressed!();
+      await tester.pumpAndSettle();
+      expect(material, findsOneWidget);
+      expect(tester.widget<NativeMediaGlassSurface>(material).dark, isTrue);
+      expect(
+        find.byKey(const ValueKey('video-controls.portrait-bottom')),
+        findsOneWidget,
+      );
+      expect(button('list.bullet').tooltip, t.videoPlayback.episodes);
+      final railBounds = tester.getRect(rail);
+      expect(railBounds.width, greaterThan(viewport.width / 2));
+      final player = tester
+          .widget<VideoPlayer>(find.byType(VideoPlayer))
+          .controller;
+      final seeksBefore = platform.seekTargets.length;
+      double progress() => tester.widget<Slider>(rail).value;
+
+      final held = await tester.startGesture(
+        railBounds.centerLeft + Offset(railBounds.width * .22, 0),
+      );
+      await held.moveBy(Offset(railBounds.width * .4, 0));
+      await tester.pump();
+      final furthest = progress();
+      expect(furthest, greaterThan(30000));
+      expect(
+        tester.getRect(thumbnail).bottom,
+        lessThan(tester.getRect(previewTime).top),
+      );
+      expect(
+        tester.getRect(previewTime).bottom,
+        lessThanOrEqualTo(railBounds.top),
+      );
+      await held.moveBy(Offset(-railBounds.width * .2, 0));
+      await tester.pump();
+      expect(progress(), lessThan(furthest));
+      expect(platform.seekTargets, hasLength(seeksBefore));
+      await held.cancel();
+      await tester.pump();
+      expect(progress(), 0);
+      expect(platform.seekTargets, hasLength(seeksBefore));
+
+      platform.stallSeek = true;
+      final submitted = await tester.startGesture(railBounds.center);
+      await submitted.moveBy(const Offset(42, 0));
+      await tester.pump();
+      final target = progress();
+      await submitted.up();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(platform.seekTargets, hasLength(seeksBefore + 1));
+      expect(previewTime, findsNothing);
+      expect(player.value.position, Duration.zero);
+      expect(progress(), target);
+      platform.pendingSeek!.complete();
+      await tester.pump();
+      expect(progress(), target);
+      expect(player.value.isPlaying, isFalse);
+
+      await VideoPlaybackPreferences.save('controlsStyle', 'breeze');
+      await tester.pumpAndSettle();
+      expect(material, findsNothing);
+      expect(
+        tester.widget<VideoPlayer>(find.byType(VideoPlayer)).controller,
+        same(player),
+      );
+      await VideoPlaybackPreferences.save('controlsStyle', 'system');
+      await tester.pumpAndSettle();
+      expect(material, findsOneWidget);
+
+      button('arrow.down.right.and.arrow.up.left').onPressed!();
+      await tester.pumpAndSettle();
+      expect(material, findsNothing);
+      expect(tester.getRect(surface), inlineBounds);
+      expect(tester.getRect(inlineRow), inlineRowBounds);
+      expect(tester.getRect(rail), inlineRailBounds);
+      expect(progress(), target);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  testWidgets(
     'scrub thumbnail stays in place and uses a larger source frame in landscape',
     (tester) async {
       tester.view.devicePixelRatio = 1;
@@ -3391,7 +3541,11 @@ void main() {
         if (!firstFrame.isCompleted) return firstFrame.future;
         return image;
       });
-      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      messenger.setMockMethodCallHandler(orientationChannel, (_) async => true);
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(channel, null);
+        messenger.setMockMethodCallHandler(orientationChannel, null);
+      });
       final url = Uri.parse('https://example.test/media.mp4');
       await tester.pumpWidget(
         MaterialApp(
@@ -3456,6 +3610,7 @@ void main() {
 
       await tester.tap(find.byIcon(Icons.fullscreen_rounded));
       tester.view.physicalSize = const Size(932, 430);
+      await tester.pump();
       await tester.pumpAndSettle();
       final landscape = await beginScrub();
       expect(requests.last['wideThumbnail'], true);
@@ -4054,6 +4209,7 @@ void main() {
       await doubleTap(0.5);
       expect(platform.playCount, plays + 1);
       await tester.tap(find.byTooltip(t.videoPlayback.portraitFullscreen));
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
       expect(find.byTooltip(t.videoPlayback.switchToLandscape), findsOneWidget);
       expect(platform.urls, hasLength(1));
@@ -4070,6 +4226,123 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  for (final reduceMotion in [false, true]) {
+    testWidgets('portrait fullscreen keeps one video surface ($reduceMotion)', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.padding = const FakeViewPadding(top: 60, bottom: 34);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPadding);
+      final session = NativePlaybackSession(
+        title: 'Portrait session',
+        watchUrl: Uri.parse('https://example.com/watch/portrait'),
+        sources: [
+          NativePlaybackSource(
+            url: Uri.parse('https://example.com/movie.mp4'),
+            label: 'auto',
+            headers: const {},
+          ),
+        ],
+        description: '',
+        tags: const [],
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(disableAnimations: reduceMotion),
+            child: child!,
+          ),
+          home: NativeVideoPage(
+            session: session,
+            initialPosition: const Duration(seconds: 12),
+          ),
+        ),
+      );
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final surface = find.byKey(const ValueKey('video-gesture-surface'));
+      final player = find.byType(VideoPlayer);
+      final playerElement = tester.element(player);
+      final controller = tester.widget<VideoPlayer>(player).controller;
+      final buffered = [
+        DurationRange(Duration.zero, const Duration(seconds: 27)),
+      ];
+      platform._events.values.single.add(
+        VideoEvent(
+          eventType: VideoEventType.bufferingUpdate,
+          buffered: buffered,
+        ),
+      );
+      await tester.pump();
+      final inline = tester.getRect(surface);
+      const fullscreen = Rect.fromLTWH(0, 0, 390, 844);
+      final starts = platform.playCount;
+      final pauses = platform.pauseCount;
+      final seeks = platform.seekTargets.length;
+      expect(inline.top, 60);
+
+      Future<void> enter() async {
+        await tester.tap(find.byTooltip(t.videoPlayback.portraitFullscreen));
+        await tester.pump();
+      }
+
+      Future<void> collapse() async {
+        await tester.tap(find.byTooltip(t.videoPlayback.exitFullscreen).last);
+        await tester.pump();
+      }
+
+      await enter();
+      if (!reduceMotion) {
+        await tester.pump(const Duration(milliseconds: 55));
+        final opening = tester.getRect(surface);
+        expect(opening.top, inExclusiveRange(fullscreen.top, inline.top));
+        expect(
+          opening.height,
+          inExclusiveRange(inline.height, fullscreen.height),
+        );
+        await collapse();
+        expect(tester.getRect(surface), opening);
+        await tester.pump(const Duration(milliseconds: 240));
+        expect(tester.getRect(surface), inline);
+        await enter();
+        await tester.pump(const Duration(milliseconds: 240));
+      }
+      expect(tester.getRect(surface), fullscreen);
+      expect(tester.element(player), same(playerElement));
+      final playing = controller.value.isPlaying;
+      await collapse();
+      if (!reduceMotion) {
+        await tester.pump(const Duration(milliseconds: 45));
+        final closing = tester.getRect(surface);
+        expect(closing.top, inExclusiveRange(fullscreen.top, inline.top));
+        expect(
+          closing.height,
+          inExclusiveRange(inline.height, fullscreen.height),
+        );
+        await tester.pump(const Duration(milliseconds: 180));
+      }
+      expect(tester.getRect(surface), inline);
+      expect(tester.element(player), same(playerElement));
+      expect(tester.widget<VideoPlayer>(player).controller, same(controller));
+      expect(controller.value.isPlaying, playing);
+      expect(controller.value.position, const Duration(seconds: 12));
+      expect(controller.value.buffered, buffered);
+      expect(platform.urls, hasLength(1));
+      expect(platform.playCount, starts);
+      expect(platform.pauseCount, pauses);
+      expect(platform.seekTargets, hasLength(seeks));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    });
+  }
 
   for (final reversed in [false, true]) {
     testWidgets(
@@ -4090,6 +4363,10 @@ void main() {
         final delayedBrightness = Completer<double>();
         var delayRead = false;
         messenger.setMockMethodCallHandler(
+          orientationChannel,
+          (_) async => true,
+        );
+        messenger.setMockMethodCallHandler(
           SystemChannels.platform,
           (_) async => null,
         );
@@ -4105,6 +4382,7 @@ void main() {
         addTearDown(() {
           messenger.setMockMethodCallHandler(brightness, null);
           messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+          messenger.setMockMethodCallHandler(orientationChannel, null);
         });
         await tester.pumpWidget(
           MaterialApp(
@@ -4166,6 +4444,7 @@ void main() {
         await tester.pump();
         tester.view.physicalSize = const Size(844, 390);
         await tester.pump(const Duration(milliseconds: 200));
+        await tester.pumpAndSettle();
         final frame = tester.getRect(surface);
         final xBrightness = frame.width * (reversed ? .72 : .24);
         final xVolume = frame.width * (reversed ? .24 : .72);
@@ -4185,6 +4464,7 @@ void main() {
         if (!reversed) {
           expect(brightnessCalls.map((call) => call.method), ['get']);
           delayedBrightness.complete(.5);
+          await tester.pump();
           await tester.pump();
         }
         expect(brightnessCalls.first.method, 'get');
@@ -4248,7 +4528,8 @@ void main() {
         await tester.tap(
           find.byTooltip(t.videoPlayback.exitFullscreen).hitTestable().last,
         );
-        await tester.pump(const Duration(milliseconds: 200));
+        tester.view.physicalSize = const Size(390, 844);
+        await tester.pumpAndSettle();
         expect(
           brightnessCalls.any((call) => call.method == 'restore'),
           isFalse,
@@ -5189,6 +5470,112 @@ void main() {
     },
   );
 
+  for (final reduceMotion in [false, true]) {
+    testWidgets(
+      'iOS landscape returns straight to the inline layout ($reduceMotion)',
+      (tester) async {
+        const portrait = Size(390, 844);
+        const landscape = Size(844, 390);
+        final portraitSettled = Completer<bool>();
+        final requested = <MethodCall>[];
+        messenger.setMockMethodCallHandler(orientationChannel, (call) async {
+          requested.add(call);
+          return call.arguments == true ? true : portraitSettled.future;
+        });
+        addTearDown(
+          () => messenger.setMockMethodCallHandler(orientationChannel, null),
+        );
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = portrait;
+        tester.view.padding = const FakeViewPadding(top: 60, bottom: 34);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetPadding);
+        const position = Duration(seconds: 12);
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(disableAnimations: reduceMotion),
+              child: child!,
+            ),
+            home: NativeVideoPage(
+              session: chapter(0),
+              detailBuilder: (_, _, _, _, _) => const Text('Rotation details'),
+              initialPlaybackState: (
+                position: position,
+                playing: !reduceMotion,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final details = find.text('Rotation details');
+        final detailElement = tester.element(details);
+        final player = find.byType(VideoPlayer);
+        final playerElement = tester.element(player);
+        final controller = tester.widget<VideoPlayer>(player).controller;
+        final surface = find.byKey(const ValueKey('video-gesture-surface'));
+        final inlineBounds = tester.getRect(surface);
+        final starts = platform.playCount;
+        final pauses = platform.pauseCount;
+        final seeks = platform.seekTargets.length;
+        Finder control(String symbol) => find.byWidgetPredicate(
+          (widget) =>
+              widget is NativeVideoIconButton && widget.symbol == symbol,
+        );
+        void press(String symbol) =>
+            tester.widget<NativeVideoIconButton>(control(symbol)).onPressed!();
+        press('arrow.up.left.and.arrow.down.right');
+        await tester.pump();
+        expect(details, findsNothing);
+        expect(control('arrow.down.right.and.arrow.up.left'), findsNothing);
+        tester.view.physicalSize = landscape;
+        tester.view.padding = const FakeViewPadding(left: 50, right: 50);
+        for (var frame = 0; frame < 4; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await tester.pumpAndSettle();
+        expect(requested.map((call) => call.arguments), [true]);
+        press('arrow.down.right.and.arrow.up.left');
+        await tester.pump();
+        tester.view.physicalSize = portrait;
+        tester.view.padding = const FakeViewPadding(top: 60, bottom: 34);
+        await tester.pump(const Duration(milliseconds: 250));
+        // UIKit can still be rotating even after Flutter reports a portrait frame.
+        expect(details, findsNothing);
+        expect(control('rectangle.portrait'), findsNothing);
+        const fullPortrait = Rect.fromLTWH(0, 0, 390, 844);
+        expect(tester.getRect(surface), fullPortrait);
+        expect(requested.map((call) => call.arguments), [true, false]);
+        expect(requested.map((call) => call.method).toSet(), {
+          'waitForOrientation',
+        });
+        expect(tester.element(player), same(playerElement));
+        portraitSettled.complete(true);
+        for (var frame = 0; frame < 4; frame++) {
+          await tester.pump();
+        }
+        expect(tester.element(details), same(detailElement));
+        expect(tester.getRect(surface), inlineBounds);
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(tester.getRect(surface), inlineBounds);
+        expect(tester.element(player), same(playerElement));
+        expect(tester.widget<VideoPlayer>(player).controller, same(controller));
+        expect(controller.value.isPlaying, !reduceMotion);
+        expect(controller.value.position, position);
+        expect(platform.urls, hasLength(1));
+        expect(platform.playCount, starts);
+        expect(platform.pauseCount, pauses);
+        expect(platform.seekTargets, hasLength(seeks));
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+  }
+
   testWidgets(
     'explicit fullscreen ignores portrait default and all three states retain playback',
     (tester) async {
@@ -6082,7 +6469,8 @@ void main() {
           await tester.pump(const Duration(milliseconds: 100));
         }
         await tester.tap(find.byTooltip(t.videoPlayback.portraitFullscreen));
-        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
         Finder button(String title) => find.byWidgetPredicate(
           (w) => w is NativeVideoIconButton && w.tooltip == title,
         );
@@ -6152,6 +6540,9 @@ void main() {
           episodes: cards,
         );
         var fail = true;
+        final firstRead = Completer<NativeEpisodeLoad>();
+        final cancelled = <Uri>[];
+        var targetReads = 0;
         final changes = <NativeEpisodeLoad>[];
         await tester.pumpWidget(
           MaterialApp(
@@ -6159,9 +6550,11 @@ void main() {
               session: episode(1),
               onOpenVideo: (_) {},
               onEpisodeChanged: changes.add,
+              onResolutionCancelled: cancelled.add,
               loadEpisode: (url) async {
-                if (url == cards[1].watchUrl && fail) {
-                  throw StateError('Temporary read failure');
+                if (url == cards[1].watchUrl) {
+                  if (++targetReads == 1) return firstRead.future;
+                  if (fail) throw StateError('Temporary read failure');
                 }
                 return (
                   session: episode(url == cards[0].watchUrl ? 1 : 2),
@@ -6182,6 +6575,7 @@ void main() {
                   : t.videoPlayback.portraitFullscreen,
             ),
           );
+          await tester.pump();
           await tester.pump(const Duration(milliseconds: 300));
           if (mode == 'landscape') {
             tester.view.physicalSize = const Size(844, 390);
@@ -6200,12 +6594,39 @@ void main() {
         await tester.ensureVisible(target);
         await tester.pumpAndSettle();
         await tester.tap(target);
+        for (var n = 0; n < 5; n++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        final current = find.byKey(
+          ValueKey('episode-queue.${cards[0].watchUrl}'),
+        );
+        final cancel = find.byKey(const ValueKey('episode-queue.cancel'));
+        expect(cancel.hitTestable(), findsOneWidget);
+        expect(tester.widget<ListTile>(current).selected, isTrue);
+        expect(tester.widget<ListTile>(target).selected, isFalse);
+        await tester.tap(cancel);
+        await tester.pump();
+        firstRead.complete((session: episode(2), operations: null));
+        for (var n = 0; n < 5; n++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(cancelled, [cards[1].watchUrl]);
+        expect(cancel, findsNothing);
+        expect(changes, isEmpty);
+        await tester.tap(target);
         for (var n = 0; n < 8; n++) {
           await tester.pump(const Duration(milliseconds: 100));
         }
         expect(changes, isEmpty);
         expect(find.text(t.videoPlayback.episodeSwitchFailed), findsOneWidget);
+        final retry = find.byKey(const ValueKey('episode-queue.retry'));
+        expect(retry.hitTestable(), findsOneWidget);
+        expect(tester.widget<ListTile>(current).selected, isTrue);
+        expect(tester.widget<ListTile>(target).selected, isFalse);
+        fail = false;
         if (mode == 'portrait-focus' || mode == 'portrait-legacy') {
+          await tester.tap(find.byTooltip(t.common.close).hitTestable());
+          await tester.pumpAndSettle();
           expect(find.text(t.videoPlayback.minimizeShort), findsOneWidget);
           expect(find.text(t.videoPlayback.landscapeShort), findsOneWidget);
           expect(
@@ -6241,9 +6662,10 @@ void main() {
             reason:
                 'Failure feedback cannot cover the high frequency mode controls',
           );
+          await tester.tap(find.widgetWithText(TextButton, t.common.retry));
+        } else {
+          await tester.tap(retry);
         }
-        fail = false;
-        await tester.tap(find.widgetWithText(TextButton, t.common.retry));
         for (var n = 0; n < 8; n++) {
           await tester.pump(const Duration(milliseconds: 100));
         }
@@ -6266,6 +6688,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 100));
         }
         expect(changes.single.session.watchUrl, cards[1].watchUrl);
+        expect(find.byType(VideoPlaybackQuickPanel), findsNothing);
         expect(platform.playCount, 0);
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(seconds: 6));

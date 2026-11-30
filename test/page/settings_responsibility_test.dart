@@ -136,10 +136,10 @@ void main() {
       );
 
       final row = find.text(t.searchResult.bikaBlockedTitles);
-      final input = find.byKey(const ValueKey('bika-block-rule-input'));
-      final add = find.byKey(const ValueKey('bika-block-rule-add'));
+      final input = find.byKey(const ValueKey('block-keyword-input'));
+      final add = find.byKey(const ValueKey('block-keyword-add'));
       Finder remove(String rule) =>
-          find.byKey(ValueKey(('bika-block-rule-remove', rule)));
+          find.byTooltip(t.searchResult.bikaRemoveBlockRule(rule: rule));
 
       Future<void> openEditor() async {
         await tester.tap(row);
@@ -172,7 +172,7 @@ void main() {
 
       await tester.enterText(input, '  two WORD phrase  ');
       await tester.pumpAndSettle();
-      expect(tester.widget<TextButton>(add).onPressed, isNull);
+      expect(tester.widget<IconButton>(add).onPressed, isNull);
       expect(remove('Two word phrase'), findsOneWidget);
       expect(remove('two WORD phrase'), findsNothing);
 
@@ -226,19 +226,19 @@ void main() {
           await tester.tap(find.text(t.searchResult.bikaBlockedTitles));
           await tester.pumpAndSettle();
 
-          final list = find.byKey(const ValueKey('bika-block-rule-list'));
-          final input = find.byKey(const ValueKey('bika-block-rule-input'));
+          final list = find.byKey(const ValueKey('block-keyword-list'));
+          final input = find.byKey(const ValueKey('block-keyword-input'));
           final save = find.text(t.common.save);
           final cancel = find.text(t.common.cancel);
           final scrollable = find.descendant(
             of: list,
             matching: find.byType(Scrollable),
           );
-          final last = find.byKey(
-            ValueKey(('bika-block-rule-remove', rules.last)),
+          final last = find.byTooltip(
+            t.searchResult.bikaRemoveBlockRule(rule: rules.last),
           );
-          final initial = find.byKey(
-            ValueKey(('bika-block-rule-remove', rules.first)),
+          final initial = find.byTooltip(
+            t.searchResult.bikaRemoveBlockRule(rule: rules.first),
           );
           if (keyboard > 0) {
             await tester.tap(input);
@@ -260,6 +260,13 @@ void main() {
             );
             expect(dialog.height, lessThanOrEqualTo(525));
             expect(initial.hitTestable(), findsOneWidget);
+            final second = find.byTooltip(
+              t.searchResult.bikaRemoveBlockRule(rule: rules[1]),
+            );
+            final firstPosition = tester.getTopLeft(initial);
+            final secondPosition = tester.getTopLeft(second);
+            expect(secondPosition.dy, firstPosition.dy);
+            expect(secondPosition.dx, greaterThan(firstPosition.dx));
           } else {
             expect(listRect.height, greaterThan(44));
             expect(saveBefore.bottom, lessThan(viewport.height - keyboard));
@@ -281,7 +288,7 @@ void main() {
           expect(last, findsNothing);
           expect(
             find
-                .byKey(ValueKey(('bika-block-rule-remove', rules[22])))
+                .byTooltip(t.searchResult.bikaRemoveBlockRule(rule: rules[22]))
                 .hitTestable(),
             findsOneWidget,
           );

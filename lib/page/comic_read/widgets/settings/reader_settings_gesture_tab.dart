@@ -27,6 +27,23 @@ class _ReaderSettingsGestureTab extends StatelessWidget {
             const SizedBox(height: 18),
           ],
           const _DoubleTapSection(),
+          if (webtoon) ...[
+            const SizedBox(height: 18),
+            _SettingsSection(
+              title: t.reader.webtoon,
+              children: [
+                _SettingsSwitchTile(
+                  title: t.reader.zoomedContinuousScroll,
+                  subtitle: t.reader.zoomedContinuousScrollSubtitle,
+                  value: settings.zoomedContinuousScroll,
+                  onChanged: (value) => context.updateEffectiveReadSetting(
+                    (current) =>
+                        current.copyWith(zoomedContinuousScroll: value),
+                  ),
+                ),
+              ],
+            ),
+          ],
           if (isAndroidPhone) const SizedBox(height: 18),
           if (isAndroidPhone) const _VolumeKeyPageTurnSection(),
         ],

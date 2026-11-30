@@ -230,6 +230,15 @@ void main() {
     'manifest': {'uuid': _uuid, 'version': '0.1.4', 'updateUrl': _releaseUrl},
   });
 
+  test('a closed store ignores late single-install actions', () async {
+    final store = PluginStoreCubit();
+    await store.close();
+    await store.installFromCloud(CloudPluginItem.fromJson({}));
+    await store.installFromLocalBytes(const [], fileName: 'closed.cjs');
+    await store.installFromNetworkUrl('https://fixture.invalid/closed.cjs');
+    expect(store.state.installing, isFalse);
+  });
+
   test(
     'store installs eligible missing plugins in order despite a failure',
     () async {
@@ -1324,6 +1333,19 @@ void main() {
     'ordinary shared update rolls back script and config on preparation failure',
     () async {
       await seed(enabled: true);
+      final previousRuntime = await ensureQjsRuntimeReady(
+        pluginId: _uuid,
+        initialize: false,
+      );
+      final finishRead = Completer<void>();
+      final read = runWithPluginSessionRuntimeCall(
+        previousRuntime,
+        () => finishRead.future,
+      );
+      addTearDown(() async {
+        finishRead.complete();
+        await read;
+      });
       final beforeInfo = objectbox.pluginInfoBox.getAll().single.toJson();
       final beforeConfig = objectbox.pluginConfigBox.getAll().single.toJson();
       final replacement = objectbox.pluginInfoBox.getAll().single
@@ -1335,6 +1357,8 @@ void main() {
         throwsStateError,
       );
       api.failBuild = false;
+      expect(api.dropped, isNot(contains(previousRuntime)));
+      expect(api.runtimes[previousRuntime]?.bundle?.bundleJs, 'old bundle');
       expect(objectbox.pluginInfoBox.getAll().single.toJson(), beforeInfo);
       expect(objectbox.pluginConfigBox.getAll().single.toJson(), beforeConfig);
       expect(

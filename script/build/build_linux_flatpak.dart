@@ -1,4 +1,5 @@
 #!/usr/bin/env dart
+
 // ignore_for_file: avoid_print
 
 import 'dart:convert';
@@ -72,7 +73,10 @@ Future<void> _buildLinuxRelease(String projectRoot) async {
   if (await crashpad.exists()) {
     await _run('chmod', ['+x', crashpad.path], cwd: projectRoot);
   } else {
-    _log('crashpad_handler not bundled (non-crashpad backend?), skip chmod.', color: _yellow);
+    _log(
+      'crashpad_handler not bundled (non-crashpad backend?), skip chmod.',
+      color: _yellow,
+    );
   }
 }
 
@@ -99,7 +103,42 @@ Future<void> _uploadSentrySymbolsIfConfigured(String projectRoot) async {
   ], cwd: projectRoot);
 }
 
-Future<void> _buildFlatpak(String projectRoot) async {
+const _defaultManifest = 'flatpak/io.github.windy.breeze.yml';
+
+typedef _ManifestInfo = (
+  String path,
+  String appId,
+  String runtime,
+  String sdk,
+  String version,
+);
+
+Future<_ManifestInfo> _readManifest(String projectRoot) async {
+  final configured = Platform.environment['MANIFEST']?.trim() ?? '';
+  final path = configured.isEmpty ? _defaultManifest : configured;
+  final file = File(path.startsWith('/') ? path : '$projectRoot/$path');
+  final contents = await file.readAsString();
+
+  String valueFor(String key) {
+    final match = RegExp(
+      "^$key:[ \\t]*[\"']?([a-zA-Z0-9_.-]+)[\"']?[ \\t]*(?:#.*)?\$",
+      multiLine: true,
+    ).firstMatch(contents);
+    if (match == null) throw FormatException('Missing $key in ${file.path}');
+    return match.group(1)!;
+  }
+
+  return (
+    file.path,
+    valueFor('app-id'),
+    valueFor('runtime'),
+    valueFor('sdk'),
+    valueFor('runtime-version'),
+  );
+}
+
+Future<void> _buildFlatpak(String projectRoot, _ManifestInfo manifest) async {
+  final (manifestPath, appId, _, _, _) = manifest;
   final env = Platform.environment;
   final buildDir = env['BUILD_DIR']?.trim().isNotEmpty == true
       ? env['BUILD_DIR']!.trim()
@@ -107,9 +146,6 @@ Future<void> _buildFlatpak(String projectRoot) async {
   final repoDir = env['REPO_DIR']?.trim().isNotEmpty == true
       ? env['REPO_DIR']!.trim()
       : 'repo-flatpak';
-  final manifest = env['MANIFEST']?.trim().isNotEmpty == true
-      ? env['MANIFEST']!.trim()
-      : 'flatpak/io.github.windy.breeze.yml';
   final bundleName = env['BUNDLE_NAME']?.trim().isNotEmpty == true
       ? env['BUNDLE_NAME']!.trim()
       : 'breeze.flatpak';
@@ -133,7 +169,7 @@ Future<void> _buildFlatpak(String projectRoot) async {
     if (useUserInstall) '--user',
     if (installDepsFrom.isNotEmpty) '--install-deps-from=$installDepsFrom',
     buildDir,
-    manifest,
+    manifestPath,
   ];
 
   await _run('flatpak-builder', args, cwd: projectRoot);
@@ -141,28 +177,38 @@ Future<void> _buildFlatpak(String projectRoot) async {
     'build-bundle',
     repoDir,
     bundleName,
-    'io.github.windy.breeze',
+    appId,
   ], cwd: projectRoot);
 }
 
-Future<void> main() async {
-  if (!Platform.isLinux) {
-    _fail('This script only supports Linux CI runtime.');
+Future<void> main(List<String> args) async {
+  if (args.contains('--help')) {
+    print(
+      'Usage: dart script/build/build_linux_flatpak.dart '
+      '[--check-manifest | --package-only] [--local-only]',
+    );
+    return;
   }
 
-  final scriptFile = File.fromUri(Platform.script);
-  final scriptDir = scriptFile.parent.path;
-  final projectRoot = Directory(scriptDir).parent.parent.path;
+  final projectRoot = File.fromUri(Platform.script).parent.parent.parent.path;
+  final manifest = await _readManifest(projectRoot);
+  final (_, appId, runtime, sdk, version) = manifest;
+  _log('Flatpak ID: $appId');
+  _log('Runtime: $runtime//$version · SDK: $sdk//$version');
+  if (args.contains('--check-manifest')) return;
+  if (!Platform.isLinux) {
+    _fail('Packaging the Flutter Linux application requires Linux.');
+  }
 
   _log('=== Breeze Linux Build Pipeline ===', color: _green);
   _log('Project root: $projectRoot', color: _green);
 
-  await _buildLinuxRelease(projectRoot);
-  await _uploadSentrySymbolsIfConfigured(projectRoot);
-  await _buildFlatpak(projectRoot);
-
-  _log(
-    'Pipeline completed: build -> symbol upload (optional) -> flatpak.',
-    color: _green,
-  );
+  if (!args.contains('--package-only')) {
+    await _buildLinuxRelease(projectRoot);
+    if (!args.contains('--local-only')) {
+      await _uploadSentrySymbolsIfConfigured(projectRoot);
+    }
+  }
+  await _buildFlatpak(projectRoot, manifest);
+  _log('Flatpak bundle prepared locally.', color: _green);
 }

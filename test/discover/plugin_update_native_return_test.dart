@@ -43,8 +43,7 @@ Uint8List _bytes(Object value) => Uint8List.fromList(utf8.encode(jsonEncode(valu
 class _Api extends RustLibApi {
   final runtimes = <String, QjsRuntimeBuildRequest>{};
   final calls = <String>[];
-  Completer<void>? dropGate, dropStarted, freshRequested;
-  Completer<Uint8List>? freshInfo;
+  Completer<void>? dropGate, dropStarted;
   @override
   Future<bool> crateApiQjsIsQjsRuntimeInitialized({required String name}) async => runtimes.containsKey(name);
   @override
@@ -67,10 +66,6 @@ class _Api extends RustLibApi {
       if (runtimeName == 'global') return _bytes(_info(_a, '1.1.0'));
       final uuid = runtimeName.contains(_b) || bundleJs?.contains(_b) == true ? _b : _a;
       final fresh = uuid == _a && bundleJs?.contains('new') == true;
-      if (fresh && freshInfo != null) {
-        if (freshRequested?.isCompleted == false) freshRequested!.complete();
-        return freshInfo!.future;
-      }
       return _bytes(_info(uuid, fresh ? '1.1.0' : '1.0.0'));
     }
     if (fnPath == 'getSettingsBundle') {
@@ -145,7 +140,6 @@ void main() {
   });
   tearDown(() {
     if (api.dropGate?.isCompleted == false) api.dropGate!.complete();
-    if (api.freshInfo?.isCompleted == false) api.freshInfo!.complete(_bytes(_info(_a, '1.1.0')));
     messenger.setMockMethodCallHandler(SystemChannels.platform_views, null);
     messenger.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'), null);
     for (final channel in channels) { messenger.setMockMethodCallHandler(channel, null); }
@@ -177,7 +171,10 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize); addTearDown(tester.view.resetDevicePixelRatio);
       await tester.runAsync(() async {
         SharedPreferences.setMockInitialValues({'discover_plugin_layout_v1': layout});
-        api.runtimes.clear(); api.calls.clear(); api.dropGate = null; api.dropStarted = null; api.freshInfo = null; api.freshRequested = null;
+        api.runtimes.clear();
+        api.calls.clear();
+        api.dropGate = null;
+        api.dropStarted = null;
         objectbox.pluginInfoBox.removeAll(); await service.refreshFromDb();
         for (final uuid in [_a, _b]) {
           await service.upsert(PluginInfo(uuid: uuid, version: '1.0.0', originScript: '$uuid old',
@@ -277,8 +274,8 @@ void main() {
       }
       expect(router.current.name, PluginSettingsRoute.name);
       await tester.runAsync(() async {
-        api.dropGate = Completer<void>(); api.dropStarted = Completer<void>();
-        api.freshInfo = Completer<Uint8List>(); api.freshRequested = Completer<void>();
+        api.dropGate = Completer<void>();
+        api.dropStarted = Completer<void>();
       });
       late Future<String> updating;
       await tester.runAsync(() async {
@@ -291,9 +288,13 @@ void main() {
         unawaited(router.maybePop()); await frames(tester);
       }
       await tester.runAsync(() async { api.dropGate!.complete(); await updating.timeout(const Duration(seconds: 5)); });
-      await until(tester, () => api.freshRequested!.isCompleted, 'new bundle getInfo starts in Discover');
-      await tester.runAsync(() async { api.freshInfo!.complete(_bytes(_info(_a, '1.1.0'))); });
-      await until(tester, () => discover.state.infoStates[_a]?.data?['version'] == '1.1.0' && discover.state.infoStates[_a]?.loading == false, 'fresh bundle metadata publishes');
+      await until(
+        tester,
+        () =>
+            discover.state.infoStates[_a]?.data?['version'] == '1.1.0' &&
+            discover.state.infoStates[_a]?.loading == false,
+        'Discover displays the metadata published by the installer',
+      );
       expect(service.getCachedPluginInfo(_a)?['version'], '1.1.0');
       if (phase == 'cancel-pop') {
         final gesture = await tester.startGesture(const Offset(5, 450));

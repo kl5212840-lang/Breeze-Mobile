@@ -11,8 +11,9 @@ import 'package:zephyr/network/http/plugin/qjs_download_runtime.dart';
 import 'package:zephyr/object_box/model.dart';
 import 'package:zephyr/object_box/objectbox.g.dart';
 import 'package:zephyr/page/comic_info/comic_info.dart';
+import 'package:zephyr/page/comic_info/method/comic_work_metadata.dart';
 import 'package:zephyr/page/comic_info/json/normal/normal_comic_all_info.dart'
-    show ComicInfo, ComicInfoActionItem;
+    show ComicInfo, ComicInfoActionItem, ComicInfoMetadata;
 import 'package:zephyr/plugin/plugin_registry_service.dart';
 import 'package:zephyr/src/rust/api/simple.dart';
 import 'package:zephyr/type/enum.dart';
@@ -24,12 +25,18 @@ import 'package:zephyr/widgets/picture_bloc/models/picture_info.dart';
 import 'package:zephyr/widgets/toast.dart';
 
 class ComicParticularsWidget extends StatelessWidget {
+  static const coverRadius = 14.0;
+  static bool isCompact(double width) => width < 520;
+  static double coverHeight(double width) => isCompact(width) ? 176 : 230;
+
   final ComicInfo comicInfo;
   final String from;
   final ComicEntryType type;
   final VoidCallback? onContinueRead;
   final VoidCallback? onCoverTap;
   final Widget? sideActions;
+  final String previewMetadata;
+  final Widget Function(PictureInfo, double, VoidCallback?)? coverBuilder;
 
   const ComicParticularsWidget({
     super.key,
@@ -39,6 +46,8 @@ class ComicParticularsWidget extends StatelessWidget {
     this.onContinueRead,
     this.onCoverTap,
     this.sideActions,
+    this.previewMetadata = '',
+    this.coverBuilder,
   });
 
   @override
@@ -52,64 +61,70 @@ class ComicParticularsWidget extends StatelessWidget {
       cartoonId: comicInfo.id,
     );
 
-    return SizedBox(
-      width: double.infinity,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final compact = constraints.maxWidth < 520;
-          final info = _InfoColumn(
-            comicInfo: comicInfo,
-            from: from,
-            type: type,
-            onContinueRead: onContinueRead,
-          );
-
-          if (compact) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Cover(
-                      pictureInfo: pictureInfo,
-                      height: 176,
-                      borderRadius: 14,
-                      onTap: onCoverTap,
-                    ),
-                    if (sideActions != null) ...[
-                      const SizedBox(width: 14),
-                      Expanded(child: sideActions!),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 12),
-                info,
-              ],
-            );
-          }
-
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Cover(
-                pictureInfo: pictureInfo,
-                height: 230,
-                borderRadius: 14,
-                onTap: onCoverTap,
-              ),
-              const SizedBox(width: 16),
-              Expanded(child: info),
-              if (sideActions != null) ...[
-                const SizedBox(width: 16),
-                SizedBox(width: 170, child: sideActions!),
-              ],
-            ],
-          );
-        },
+    return _layout(
+      cover: (height) =>
+          coverBuilder?.call(pictureInfo, height, onCoverTap) ??
+          Cover(
+            pictureInfo: pictureInfo,
+            height: height,
+            borderRadius: coverRadius,
+            onTap: onCoverTap,
+          ),
+      info: _InfoColumn(
+        comicInfo: comicInfo,
+        from: from,
+        type: type,
+        onContinueRead: onContinueRead,
+        previewMetadata: previewMetadata,
       ),
+      sideActions: sideActions,
     );
   }
+
+  static Widget _layout({
+    required Widget Function(double) cover,
+    required Widget info,
+    Widget? sideActions,
+  }) => SizedBox(
+    width: double.infinity,
+    child: LayoutBuilder(
+      builder: (context, constraints) {
+        final coverWidget = cover(coverHeight(constraints.maxWidth));
+        if (isCompact(constraints.maxWidth)) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  coverWidget,
+                  if (sideActions != null) ...[
+                    const SizedBox(width: 14),
+                    Expanded(child: sideActions),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 12),
+              info,
+            ],
+          );
+        }
+
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            coverWidget,
+            const SizedBox(width: 16),
+            Expanded(child: info),
+            if (sideActions != null) ...[
+              const SizedBox(width: 16),
+              SizedBox(width: 170, child: sideActions),
+            ],
+          ],
+        );
+      },
+    ),
+  );
 }
 
 class _InfoColumn extends StatefulWidget {
@@ -118,12 +133,14 @@ class _InfoColumn extends StatefulWidget {
     required this.from,
     required this.type,
     required this.onContinueRead,
+    required this.previewMetadata,
   });
 
   final ComicInfo comicInfo;
   final String from;
   final ComicEntryType type;
   final VoidCallback? onContinueRead;
+  final String previewMetadata;
 
   @override
   State<_InfoColumn> createState() => _InfoColumnState();
@@ -237,18 +254,127 @@ class _InfoColumnState extends State<_InfoColumn> {
 
   @override
   Widget build(BuildContext context) {
-    final displaySource = _resolvePluginDisplayName(widget.from);
-    final titleStyle = context.theme.textTheme.headlineSmall?.copyWith(
-      fontWeight: FontWeight.w800,
-      height: 1.15,
-      color: context.textColor,
-    );
-
+    final indexed = widget.comicInfo.titleMeta.indexed
+        .where((entry) => entry.$2.name.trim().isNotEmpty)
+        .toList();
+    indexed.sort((a, b) {
+      final order = _titleFactOrder(a.$2).compareTo(_titleFactOrder(b.$2));
+      return order == 0 ? a.$1.compareTo(b.$1) : order;
+    });
+    final facts = [for (final (_, item) in indexed) item];
+    final authors = widget.comicInfo.metadata.where(comicDetailAuthorGroup);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
+        _comicHeading(
+          context,
+          from: widget.from,
+          title: widget.comicInfo.title,
+          storageSize: _storageSize,
+        ),
+        for (final author in authors)
+          AllChipWidget(
+            comicId: widget.comicInfo.id,
+            metadata: author,
+            from: widget.from,
+          ),
+        if (widget.previewMetadata.isNotEmpty && authors.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              convertChineseForDisplay(widget.previewMetadata),
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: context.theme.textTheme.bodySmall,
+            ),
+          ),
+        if (facts.isNotEmpty)
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            children: [
+              for (final item in facts)
+                ComicMetadataCopyPill(
+                  item: item,
+                  quiet: true,
+                  secondary: _titleFactOrder(item) > 6,
+                ),
+            ],
+          ),
+        ComicReadingHistoryBanner(
+          source: widget.from,
+          comicId: widget.comicInfo.id,
+          comicTitle: widget.comicInfo.title,
+          onContinueRead: widget.onContinueRead,
+        ),
+      ],
+    );
+  }
+}
+
+bool comicDetailAuthorGroup(ComicInfoMetadata group) =>
+    comicWorkFieldKey(group.type) == 'author' ||
+    comicWorkFieldKey(group.name) == 'author';
+
+int _titleFactOrder(ComicInfoActionItem item) =>
+    comicWorkFieldOrder(_titleFactLabel(item.name));
+
+String _titleFactLabel(String name) {
+  final separator = name.indexOf(RegExp('[:：]'));
+  return separator > 0 ? name.substring(0, separator) : '';
+}
+
+String _compactTitleFactName(String name) {
+  final label = _titleFactLabel(name);
+  final field = comicWorkFieldKey(label);
+  if (!const {'updated', 'published', 'chapters'}.contains(field)) return name;
+
+  final valueStart = label.length + 1;
+  final value = name.substring(valueStart);
+  final trimmed = value.trim();
+  if (field == 'chapters') {
+    final count = RegExp(r'^\d+$').hasMatch(trimmed)
+        ? int.tryParse(trimmed)
+        : null;
+    return count == null ? name : t.comicInfo.episodeCount(count: count);
+  }
+
+  final day = RegExp(r'^\s*\d{4}-\d{2}-\d{2}(?=[T ]|$)').stringMatch(value);
+  if (day == null || DateTime.tryParse(trimmed) == null) return name;
+  return field == 'updated'
+      ? t.comicEntry.updatedAt(time: day.trim())
+      : '${name.substring(0, valueStart)}$day';
+}
+
+Widget _comicHeading(
+  BuildContext context, {
+  required String from,
+  required String title,
+  int? storageSize,
+}) {
+  final displaySource = _resolvePluginDisplayName(from);
+  final titleStyle = context.theme.textTheme.headlineSmall?.copyWith(
+    fontWeight: FontWeight.w800,
+    height: 1.15,
+    color: context.textColor,
+  );
+
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      SelectableText(title.let(convertChineseForDisplay), style: titleStyle),
+      const SizedBox(height: 6),
+      Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        children: [
+          Text(
+            displaySource,
+            style: context.theme.textTheme.bodySmall?.copyWith(
+              color: context.theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          if (storageSize != null) ...[
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(
@@ -260,101 +386,65 @@ class _InfoColumnState extends State<_InfoColumn> {
                   ),
                 ),
               ),
-              child: Text(
-                displaySource,
-                style: context.theme.textTheme.labelMedium?.copyWith(
-                  letterSpacing: 0.8,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            if (_storageSize != null) ...[
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: context.theme.colorScheme.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: context.theme.colorScheme.outlineVariant.withValues(
-                      alpha: 0.3,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.storage_rounded,
+                    size: 14,
+                    color: context.textColor.withValues(alpha: 0.6),
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    downloadByteAmount(storageSize),
+                    style: context.theme.textTheme.labelMedium?.copyWith(
+                      letterSpacing: 0.8,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.storage_rounded,
-                      size: 14,
-                      color: context.textColor.withValues(alpha: 0.6),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      downloadByteAmount(_storageSize!),
-                      style: context.theme.textTheme.labelMedium?.copyWith(
-                        letterSpacing: 0.8,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
+                ],
               ),
-            ],
+            ),
           ],
-        ),
-        const SizedBox(height: 12),
-        SelectableText(
-          widget.comicInfo.title.let(convertChineseForDisplay),
-          style: titleStyle,
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: widget.comicInfo.titleMeta
-              .map((item) => ComicMetadataCopyPill(item: item))
-              .toList(),
-        ),
-        ComicReadingHistoryBanner(
-          source: widget.from,
-          comicId: widget.comicInfo.id,
-          comicTitle: widget.comicInfo.title,
-          onContinueRead: widget.onContinueRead,
-        ),
-      ],
-    );
-  }
+        ],
+      ),
+    ],
+  );
+}
 
-  String _resolvePluginDisplayName(String pluginIdRaw) {
-    final pluginId = _normalizePluginId(pluginIdRaw);
-    if (pluginId.isEmpty) {
-      return pluginIdRaw.trim();
-    }
-    final info = PluginRegistryService.I.getCachedPluginInfo(pluginId);
-    final name = info?['name']?.toString().trim() ?? '';
-    return name.isNotEmpty ? name : pluginId;
+String _resolvePluginDisplayName(String pluginIdRaw) {
+  final pluginId = _normalizePluginId(pluginIdRaw);
+  if (pluginId.isEmpty) {
+    return pluginIdRaw.trim();
   }
+  final info = PluginRegistryService.I.getCachedPluginInfo(pluginId);
+  final name = info?['name']?.toString().trim() ?? '';
+  return name.isNotEmpty ? name : pluginId;
+}
 
-  String _normalizePluginId(String raw) {
-    var value = raw.trim();
-    while (value.length >= 2 && value.startsWith('(') && value.endsWith(')')) {
-      value = value.substring(1, value.length - 1).trim();
-    }
-    return value;
+String _normalizePluginId(String raw) {
+  var value = raw.trim();
+  while (value.length >= 2 && value.startsWith('(') && value.endsWith(')')) {
+    value = value.substring(1, value.length - 1).trim();
   }
+  return value;
 }
 
 class ComicMetadataCopyPill extends StatelessWidget {
-  const ComicMetadataCopyPill({super.key, required this.item});
+  const ComicMetadataCopyPill({
+    super.key,
+    required this.item,
+    this.quiet = false,
+    this.secondary = false,
+  });
 
   final ComicInfoActionItem item;
+  final bool quiet, secondary;
 
   @override
   Widget build(BuildContext context) {
+    final compactName = quiet ? _compactTitleFactName(item.name) : item.name;
+    final displayName = convertChineseForDisplay(compactName);
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
@@ -377,35 +467,53 @@ class ComicMetadataCopyPill extends StatelessWidget {
           child: Center(
             widthFactor: 1,
             heightFactor: 1,
-            child: Ink(
-              decoration: BoxDecoration(
-                color: context.theme.colorScheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: context.theme.colorScheme.outlineVariant.withValues(
-                    alpha: 0.32,
-                  ),
-                ),
-              ),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 38),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 9,
-                  ),
-                  child: Text(
-                    item.name.let(convertChineseForDisplay),
-                    textAlign: TextAlign.center,
-                    softWrap: true,
-                    style: context.theme.textTheme.bodySmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      height: 1.15,
+            child: quiet
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Text(
+                      displayName,
+                      semanticsLabel: compactName == item.name
+                          ? null
+                          : convertChineseForDisplay(item.name),
+                      style:
+                          (secondary
+                                  ? context.theme.textTheme.bodySmall
+                                  : context.theme.textTheme.bodyMedium)
+                              ?.copyWith(
+                                color: secondary
+                                    ? context.theme.colorScheme.onSurfaceVariant
+                                    : context.theme.colorScheme.onSurface,
+                              ),
+                    ),
+                  )
+                : Ink(
+                    decoration: BoxDecoration(
+                      color: context.theme.colorScheme.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: context.theme.colorScheme.outlineVariant
+                            .withValues(alpha: 0.32),
+                      ),
+                    ),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 38),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 9,
+                        ),
+                        child: Text(
+                          displayName,
+                          textAlign: TextAlign.center,
+                          softWrap: true,
+                          style: context.theme.textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            height: 1.15,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ),
-            ),
           ),
         ),
       ),

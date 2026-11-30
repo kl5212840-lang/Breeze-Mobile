@@ -1,3 +1,4 @@
+import 'package:zephyr/page/bookshelf/method/local_comic_import.dart';
 import 'package:zephyr/widgets/app_interface_style.dart';
 import 'package:zephyr/widgets/breeze_navigation_bar.dart';
 import 'package:zephyr/page/search/widget/search_toolbar_scope.dart';
@@ -25,11 +26,13 @@ import 'package:zephyr/page/bookshelf/service/video_bookshelf_index.dart';
 import 'package:zephyr/page/bookshelf/widgets/bookshelf_scope_controls.dart';
 import 'package:zephyr/page/bookshelf/widgets/bookshelf_actions_scope.dart';
 import 'package:zephyr/page/bookshelf/widgets/bookshelf_header_slots.dart';
+import 'package:zephyr/page/bookshelf/widgets/bookshelf_search_header.dart';
 import 'package:zephyr/page/bookshelf/widgets/bookshelf_selection_toolbar.dart';
 import 'package:zephyr/page/bookshelf/service/bookshelf_source_preferences.dart';
 import 'package:zephyr/page/bookshelf/widgets/bookshelf_source_manager.dart';
 import 'package:zephyr/page/bookshelf/widgets/video_bookshelf_pane.dart';
 import 'package:zephyr/page/search/widget/search_input_dialog.dart';
+import 'package:zephyr/page/search/widget/search_field_surface.dart';
 import 'package:zephyr/page/source_shell/source_native_controls.dart';
 import 'package:zephyr/page/video/native_video_controls.dart';
 import 'package:zephyr/plugin/plugin_registry_service.dart';
@@ -89,6 +92,7 @@ class _BookshelfPageContentState extends State<_BookshelfPageContent> {
   final _comicSelecting = [false, false, false],
       _videoSelecting = [false, false, false];
   final _searchFocusNode = FocusNode();
+  int _searchSession = 0;
   final _header = BookshelfHeaderController();
   final _keywordDebouncer = Debouncer(milliseconds: 500);
   (BookshelfSearchCubit, ShelfPageMode, String)? _pendingKeyword;
@@ -336,10 +340,11 @@ class _BookshelfPageContentState extends State<_BookshelfPageContent> {
   }
 
   void _searchFocusChanged() {
-    if (mounted) setState(() {});
+    if (mounted && !_isSearchExpanded) setState(() {});
   }
 
   String _sourceTitle(String id) {
+    if (id == localComicSource) return t.localComics.sourceName;
     final name =
         PluginRegistryService.I
             .getCachedPluginInfo(id)?['name']
@@ -540,20 +545,7 @@ class _BookshelfPageContentState extends State<_BookshelfPageContent> {
       _refreshAll();
     },
     child: Scaffold(
-      appBar: SearchToolbarScope.appBar(
-        context,
-        (_) => AppBar(
-          automaticallyImplyLeading: false,
-          titleSpacing: CollectionToolbarMetrics.sourceContentInset,
-          scrolledUnderElevation: 0,
-          toolbarHeight: SearchToolbarScope.stableHeight(
-            context,
-            _headerHeight(context),
-          ),
-          title: _buildHeader(),
-        ),
-        searching: _isSearchExpanded,
-      ),
+      appBar: _buildAppBar(context),
       body: Column(
         children: [
           _buildMediaRow(),
@@ -795,12 +787,41 @@ class _BookshelfPageContentState extends State<_BookshelfPageContent> {
     );
   }
 
-  Widget _buildHeader() {
+  PreferredSizeWidget _buildAppBar(BuildContext context) {
+    final nativeSearch = usesSystemSearchSurface(context);
+    final continuousSearch = nativeSearch || usesAndroidSearchSurface(context);
+    final height = SearchToolbarScope.stableHeight(
+      context,
+      _headerHeight(context),
+    );
+    return SearchToolbarScope.appBar(
+      context,
+      (_) => AppBar(
+        automaticallyImplyLeading: false,
+        titleSpacing: CollectionToolbarMetrics.sourceContentInset,
+        scrolledUnderElevation: 0,
+        toolbarHeight: height,
+        title: _buildHeader(
+          continuousSearch: continuousSearch,
+          nativeSearch: nativeSearch,
+          height: height,
+        ),
+      ),
+      searching: continuousSearch || _isSearchExpanded,
+    );
+  }
+
+  Widget _buildHeader({
+    required bool continuousSearch,
+    required bool nativeSearch,
+    required double height,
+  }) {
     return ListenableBuilder(
       key: const ValueKey('bookshelf.main-header'),
       listenable: _header,
-      child: _isSearchExpanded ? _searchField() : null,
+      child: _isSearchExpanded && !continuousSearch ? _searchField() : null,
       builder: (context, field) {
+        if (field != null) return Row(children: [Expanded(child: field)]);
         final slots = _header.slots;
         final theme = Theme.of(context);
         final pane = (_showVideos, _mode);
@@ -809,59 +830,66 @@ class _BookshelfPageContentState extends State<_BookshelfPageContent> {
           _keywordScope(_showVideos, _mode),
         ));
         final extent = CollectionToolbarMetrics.actionExtentOf(context);
+        final heading = _buildHeading(context, theme, subtitle);
+        void openSearch() => _openSearch(focusImmediately: !nativeSearch);
+        final trigger =
+            BlocSelector<BookshelfSearchCubit, BookshelfSearchState, String>(
+              bloc: _activeSearch,
+              selector: (state) => state.stateOf(_mode).keyword,
+              builder: (context, query) => Badge(
+                isLabelVisible: !_isSearchExpanded && query.isNotEmpty,
+                child: SourceChromeIconButton(
+                  key: const ValueKey('bookshelf.search'),
+                  icon: Icons.search,
+                  symbol: 'magnifyingglass',
+                  tooltip: query.isEmpty
+                      ? t.bookshelf.searchList
+                      : '${t.bookshelf.searchList} · $query',
+                  onPressed: _scopeLocked ? null : openSearch,
+                ),
+              ),
+            );
+        final trailingActions = [
+          const CollectionCoverPrivacyButton(
+            key: ValueKey('bookshelf.cover-privacy'),
+            emphasizeProtected: true,
+          ),
+          SizedBox(
+            height: extent,
+            width: extent,
+            child: _scopeLocked || slots?.more == null
+                ? null
+                : IgnorePointer(
+                    ignoring: !_header.hasCurrentSlots,
+                    child: KeyedSubtree(
+                      // Keep the trigger painted until its replacement
+                      // arrives and retire the old menu with its scope.
+                      key: ValueKey((_header.slotsGeneration, slots?.identity)),
+                      child: slots!.more!,
+                    ),
+                  ),
+          ),
+        ];
+        if (continuousSearch) {
+          final session = _searchSession;
+          return BookshelfSearchHeader(
+            expanded: _isSearchExpanded,
+            height: height,
+            heading: heading,
+            trigger: trigger,
+            onReopen: openSearch,
+            onOpened: nativeSearch ? () => _focusSearch(session) : null,
+            trailingActions: trailingActions,
+            editor: (opacity, reveal) =>
+                _searchField(contentOpacity: opacity, reveal: reveal),
+          );
+        }
         return Row(
           spacing: CollectionToolbarMetrics.searchControlGap,
           children: [
-            Expanded(child: field ?? _buildHeading(context, theme, subtitle)),
-            if (field == null)
-              BlocSelector<BookshelfSearchCubit, BookshelfSearchState, String>(
-                bloc: _activeSearch,
-                selector: (state) => state.stateOf(_mode).keyword,
-                builder: (context, query) => Badge(
-                  isLabelVisible: !_isSearchExpanded && query.isNotEmpty,
-                  child: SourceChromeIconButton(
-                    key: const ValueKey('bookshelf.search'),
-                    icon: _isSearchExpanded
-                        ? Icons.close_rounded
-                        : Icons.search,
-                    symbol: _isSearchExpanded ? 'xmark' : 'magnifyingglass',
-                    tooltip: _isSearchExpanded
-                        ? t.common.close
-                        : query.isEmpty
-                        ? t.bookshelf.searchList
-                        : '${t.bookshelf.searchList} · $query',
-                    onPressed: _scopeLocked
-                        ? null
-                        : _isSearchExpanded
-                        ? _exitSearch
-                        : _openSearch,
-                  ),
-                ),
-              ),
-            if (field == null)
-              const CollectionCoverPrivacyButton(
-                key: ValueKey('bookshelf.cover-privacy'),
-                emphasizeProtected: true,
-              ),
-            if (field == null)
-              SizedBox(
-                height: extent,
-                width: extent,
-                child: _scopeLocked || slots?.more == null
-                    ? null
-                    : IgnorePointer(
-                        ignoring: !_header.hasCurrentSlots,
-                        child: KeyedSubtree(
-                          // Keep the trigger painted until its replacement
-                          // arrives and retire the old menu with its scope.
-                          key: ValueKey((
-                            _header.slotsGeneration,
-                            slots?.identity,
-                          )),
-                          child: slots!.more!,
-                        ),
-                      ),
-              ),
+            Expanded(child: heading),
+            trigger,
+            ...trailingActions,
           ],
         );
       },
@@ -964,13 +992,20 @@ class _BookshelfPageContentState extends State<_BookshelfPageContent> {
     );
   }
 
-  void _openSearch() {
+  void _openSearch({required bool focusImmediately}) {
+    if (_isSearchExpanded || _scopeLocked) return;
+    final session = ++_searchSession;
     setState(() => _isSearchExpanded = true);
+    if (focusImmediately) _focusSearch(session);
+  }
+
+  void _focusSearch(int session) {
     requestSearchKeyboard(
       _searchFocusNode,
       isCurrent: () =>
           mounted &&
           _isSearchExpanded &&
+          session == _searchSession &&
           !_scopeLocked &&
           ModalRoute.of(context)?.isCurrent != false,
     );
@@ -1034,51 +1069,75 @@ class _BookshelfPageContentState extends State<_BookshelfPageContent> {
         },
       );
 
-  Widget _searchField() =>
-      BlocBuilder<BookshelfSearchCubit, BookshelfSearchState>(
-        bloc: _activeSearch,
-        builder: (context, state) {
-          final mode = _mode, cubit = _activeSearch, video = _showVideos;
-          return IgnorePointer(
-            ignoring: _scopeLocked,
-            child: SearchQueryField(
-              key: ValueKey('shelf-search.$_showVideos.${mode.name}'),
-              onClose: _exitSearch,
-              closeKey: const ValueKey('bookshelf.search'),
-              query: state.stateOf(mode).keyword,
-              inline: true,
-              animateExpansion: true,
-              focusNode: _searchFocusNode,
-              leadingControlWidth: KeywordScopeMenu.leadingWidth(context),
-              leadingControl: _searchScopeMenu(),
-              closeOnSubmit: false,
-              hintText: t.bookshelf.searchList,
-              semanticLabel: t.bookshelf.searchList,
-              onChanged: (value) {
-                _keywordDebouncer.cancel();
-                _pendingKeyword = null;
-                if (value.isEmpty) {
-                  cubit.setKeyword(mode, '');
-                  _refreshFor(video, mode);
-                } else {
-                  _pendingKeyword = (cubit, mode, value);
-                  _keywordDebouncer.run(() {
-                    if (mounted) _flushPendingKeyword();
-                  });
-                }
-              },
-              onSubmitted: (value) {
-                _keywordDebouncer.cancel();
-                _pendingKeyword = null;
-                cubit.setKeyword(mode, value.trim());
-                _refreshFor(video, mode);
-              },
+  Widget _searchField({
+    Animation<double>? contentOpacity,
+    SearchFieldReveal? reveal,
+  }) {
+    final session = _searchSession;
+    return BlocBuilder<BookshelfSearchCubit, BookshelfSearchState>(
+      bloc: _activeSearch,
+      builder: (context, state) {
+        final mode = _mode, cubit = _activeSearch, video = _showVideos;
+        bool canEdit() =>
+            mounted &&
+            _isSearchExpanded &&
+            session == _searchSession &&
+            !_scopeLocked &&
+            video == _showVideos &&
+            mode == _mode;
+        return IgnorePointer(
+          ignoring: _scopeLocked,
+          child: SearchQueryField(
+            key: ValueKey('shelf-search.$_showVideos.${mode.name}'),
+            onClose: () {
+              if (canEdit()) _exitSearch();
+            },
+            closeKey: ValueKey(
+              contentOpacity == null
+                  ? 'bookshelf.search'
+                  : 'bookshelf.search-close',
             ),
-          );
-        },
-      );
+            query: state.stateOf(mode).keyword,
+            queryRevision: session,
+            inline: true,
+            animateExpansion: contentOpacity == null,
+            inlineContentOpacity: contentOpacity,
+            inlineReveal: reveal,
+            focusNode: _searchFocusNode,
+            leadingControlWidth: KeywordScopeMenu.leadingWidth(context),
+            leadingControl: _searchScopeMenu(),
+            closeOnSubmit: false,
+            hintText: t.bookshelf.searchList,
+            semanticLabel: t.bookshelf.searchList,
+            onChanged: (value) {
+              if (!canEdit()) return;
+              _keywordDebouncer.cancel();
+              _pendingKeyword = null;
+              if (value.isEmpty) {
+                cubit.setKeyword(mode, '');
+                _refreshFor(video, mode);
+              } else {
+                _pendingKeyword = (cubit, mode, value);
+                _keywordDebouncer.run(() {
+                  if (mounted) _flushPendingKeyword();
+                });
+              }
+            },
+            onSubmitted: (value) {
+              if (!canEdit()) return;
+              _keywordDebouncer.cancel();
+              _pendingKeyword = null;
+              cubit.setKeyword(mode, value.trim());
+              _refreshFor(video, mode);
+            },
+          ),
+        );
+      },
+    );
+  }
 
   void _exitSearch() {
+    if (!_isSearchExpanded) return;
     _clearSearchKeyword();
     _searchFocusNode.unfocus();
     setState(() => _isSearchExpanded = false);

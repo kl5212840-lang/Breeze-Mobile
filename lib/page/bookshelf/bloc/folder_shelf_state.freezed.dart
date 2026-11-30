@@ -15,7 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$FolderShelfState {
 
- ShelfPageMode get mode; String get currentPath; List<ComicFolder> get folders; Map<String, ComicShelfFolderCount> get folderCounts; List<ComicSimplifyEntryInfo> get comics; Map<String, String> get comicSearchTexts; ShelfFacetSelection get facets; Map<String, String> get comicFolderLabels; SearchStatusState? get search; bool get isLoading; String? get error; String? get actionMessage; int get actionRevision; bool get sortAscending; bool get selectionMode; Set<String> get selectedFolderPaths; Set<String> get selectedComicKeys;
+ ShelfPageMode get mode; String get currentPath; List<ComicFolder> get folders; Map<String, ComicShelfFolderCount> get folderCounts; List<ComicSimplifyEntryInfo> get comics; int? get comicTotal; bool get isLoadingPage; bool get pageFailed; Map<String, String> get comicSearchTexts; ShelfFacetSelection get facets; Map<String, String> get comicFolderLabels; SearchStatusState? get search; bool get isLoading; String? get error; String? get actionMessage; int get actionRevision; bool get sortAscending; bool get selectionMode; Set<String> get selectedFolderPaths; Set<String> get selectedComicKeys;
 /// Create a copy of FolderShelfState
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -27,20 +27,20 @@ $FolderShelfStateCopyWith<FolderShelfState> get copyWith => _$FolderShelfStateCo
 @override
 bool operator ==(Object other) {
   final _this = this as FolderShelfState;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is FolderShelfState&&(identical(other.mode, _this.mode) || other.mode == _this.mode)&&(identical(other.currentPath, _this.currentPath) || other.currentPath == _this.currentPath)&&const DeepCollectionEquality().equals(other.folders, _this.folders)&&const DeepCollectionEquality().equals(other.folderCounts, _this.folderCounts)&&const DeepCollectionEquality().equals(other.comics, _this.comics)&&const DeepCollectionEquality().equals(other.comicSearchTexts, _this.comicSearchTexts)&&(identical(other.facets, _this.facets) || other.facets == _this.facets)&&const DeepCollectionEquality().equals(other.comicFolderLabels, _this.comicFolderLabels)&&(identical(other.search, _this.search) || other.search == _this.search)&&(identical(other.isLoading, _this.isLoading) || other.isLoading == _this.isLoading)&&(identical(other.error, _this.error) || other.error == _this.error)&&(identical(other.actionMessage, _this.actionMessage) || other.actionMessage == _this.actionMessage)&&(identical(other.actionRevision, _this.actionRevision) || other.actionRevision == _this.actionRevision)&&(identical(other.sortAscending, _this.sortAscending) || other.sortAscending == _this.sortAscending)&&(identical(other.selectionMode, _this.selectionMode) || other.selectionMode == _this.selectionMode)&&const DeepCollectionEquality().equals(other.selectedFolderPaths, _this.selectedFolderPaths)&&const DeepCollectionEquality().equals(other.selectedComicKeys, _this.selectedComicKeys));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is FolderShelfState&&(identical(other.mode, _this.mode) || other.mode == _this.mode)&&(identical(other.currentPath, _this.currentPath) || other.currentPath == _this.currentPath)&&const DeepCollectionEquality().equals(other.folders, _this.folders)&&const DeepCollectionEquality().equals(other.folderCounts, _this.folderCounts)&&const DeepCollectionEquality().equals(other.comics, _this.comics)&&(identical(other.comicTotal, _this.comicTotal) || other.comicTotal == _this.comicTotal)&&(identical(other.isLoadingPage, _this.isLoadingPage) || other.isLoadingPage == _this.isLoadingPage)&&(identical(other.pageFailed, _this.pageFailed) || other.pageFailed == _this.pageFailed)&&const DeepCollectionEquality().equals(other.comicSearchTexts, _this.comicSearchTexts)&&(identical(other.facets, _this.facets) || other.facets == _this.facets)&&const DeepCollectionEquality().equals(other.comicFolderLabels, _this.comicFolderLabels)&&(identical(other.search, _this.search) || other.search == _this.search)&&(identical(other.isLoading, _this.isLoading) || other.isLoading == _this.isLoading)&&(identical(other.error, _this.error) || other.error == _this.error)&&(identical(other.actionMessage, _this.actionMessage) || other.actionMessage == _this.actionMessage)&&(identical(other.actionRevision, _this.actionRevision) || other.actionRevision == _this.actionRevision)&&(identical(other.sortAscending, _this.sortAscending) || other.sortAscending == _this.sortAscending)&&(identical(other.selectionMode, _this.selectionMode) || other.selectionMode == _this.selectionMode)&&const DeepCollectionEquality().equals(other.selectedFolderPaths, _this.selectedFolderPaths)&&const DeepCollectionEquality().equals(other.selectedComicKeys, _this.selectedComicKeys));
 }
 
 
 @override
 int get hashCode {
   final _this = this as FolderShelfState;
-  return Object.hash(runtimeType,_this.mode,_this.currentPath,const DeepCollectionEquality().hash(_this.folders),const DeepCollectionEquality().hash(_this.folderCounts),const DeepCollectionEquality().hash(_this.comics),const DeepCollectionEquality().hash(_this.comicSearchTexts),_this.facets,const DeepCollectionEquality().hash(_this.comicFolderLabels),_this.search,_this.isLoading,_this.error,_this.actionMessage,_this.actionRevision,_this.sortAscending,_this.selectionMode,const DeepCollectionEquality().hash(_this.selectedFolderPaths),const DeepCollectionEquality().hash(_this.selectedComicKeys));
+  return Object.hashAll([runtimeType,_this.mode,_this.currentPath,const DeepCollectionEquality().hash(_this.folders),const DeepCollectionEquality().hash(_this.folderCounts),const DeepCollectionEquality().hash(_this.comics),_this.comicTotal,_this.isLoadingPage,_this.pageFailed,const DeepCollectionEquality().hash(_this.comicSearchTexts),_this.facets,const DeepCollectionEquality().hash(_this.comicFolderLabels),_this.search,_this.isLoading,_this.error,_this.actionMessage,_this.actionRevision,_this.sortAscending,_this.selectionMode,const DeepCollectionEquality().hash(_this.selectedFolderPaths),const DeepCollectionEquality().hash(_this.selectedComicKeys)]);
 }
 
 @override
 String toString() {
   final _this = this as FolderShelfState;
-  return 'FolderShelfState(mode: ${_this.mode}, currentPath: ${_this.currentPath}, folders: ${_this.folders}, folderCounts: ${_this.folderCounts}, comics: ${_this.comics}, comicSearchTexts: ${_this.comicSearchTexts}, facets: ${_this.facets}, comicFolderLabels: ${_this.comicFolderLabels}, search: ${_this.search}, isLoading: ${_this.isLoading}, error: ${_this.error}, actionMessage: ${_this.actionMessage}, actionRevision: ${_this.actionRevision}, sortAscending: ${_this.sortAscending}, selectionMode: ${_this.selectionMode}, selectedFolderPaths: ${_this.selectedFolderPaths}, selectedComicKeys: ${_this.selectedComicKeys})';
+  return 'FolderShelfState(mode: ${_this.mode}, currentPath: ${_this.currentPath}, folders: ${_this.folders}, folderCounts: ${_this.folderCounts}, comics: ${_this.comics}, comicTotal: ${_this.comicTotal}, isLoadingPage: ${_this.isLoadingPage}, pageFailed: ${_this.pageFailed}, comicSearchTexts: ${_this.comicSearchTexts}, facets: ${_this.facets}, comicFolderLabels: ${_this.comicFolderLabels}, search: ${_this.search}, isLoading: ${_this.isLoading}, error: ${_this.error}, actionMessage: ${_this.actionMessage}, actionRevision: ${_this.actionRevision}, sortAscending: ${_this.sortAscending}, selectionMode: ${_this.selectionMode}, selectedFolderPaths: ${_this.selectedFolderPaths}, selectedComicKeys: ${_this.selectedComicKeys})';
 }
 
 
@@ -51,7 +51,7 @@ abstract mixin class $FolderShelfStateCopyWith<$Res>  {
   factory $FolderShelfStateCopyWith(FolderShelfState value, $Res Function(FolderShelfState) _then) = _$FolderShelfStateCopyWithImpl;
 @useResult
 $Res call({
- ShelfPageMode mode, String currentPath, List<ComicFolder> folders, Map<String, ComicShelfFolderCount> folderCounts, List<ComicSimplifyEntryInfo> comics, Map<String, String> comicSearchTexts, ShelfFacetSelection facets, Map<String, String> comicFolderLabels, SearchStatusState? search, bool isLoading, String? error, String? actionMessage, int actionRevision, bool sortAscending, bool selectionMode, Set<String> selectedFolderPaths, Set<String> selectedComicKeys
+ ShelfPageMode mode, String currentPath, List<ComicFolder> folders, Map<String, ComicShelfFolderCount> folderCounts, List<ComicSimplifyEntryInfo> comics, int? comicTotal, bool isLoadingPage, bool pageFailed, Map<String, String> comicSearchTexts, ShelfFacetSelection facets, Map<String, String> comicFolderLabels, SearchStatusState? search, bool isLoading, String? error, String? actionMessage, int actionRevision, bool sortAscending, bool selectionMode, Set<String> selectedFolderPaths, Set<String> selectedComicKeys
 });
 
 
@@ -68,14 +68,17 @@ class _$FolderShelfStateCopyWithImpl<$Res>
 
 /// Create a copy of FolderShelfState
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? mode = null,Object? currentPath = null,Object? folders = null,Object? folderCounts = null,Object? comics = null,Object? comicSearchTexts = null,Object? facets = null,Object? comicFolderLabels = null,Object? search = freezed,Object? isLoading = null,Object? error = freezed,Object? actionMessage = freezed,Object? actionRevision = null,Object? sortAscending = null,Object? selectionMode = null,Object? selectedFolderPaths = null,Object? selectedComicKeys = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? mode = null,Object? currentPath = null,Object? folders = null,Object? folderCounts = null,Object? comics = null,Object? comicTotal = freezed,Object? isLoadingPage = null,Object? pageFailed = null,Object? comicSearchTexts = null,Object? facets = null,Object? comicFolderLabels = null,Object? search = freezed,Object? isLoading = null,Object? error = freezed,Object? actionMessage = freezed,Object? actionRevision = null,Object? sortAscending = null,Object? selectionMode = null,Object? selectedFolderPaths = null,Object? selectedComicKeys = null,}) {
   return _then(FolderShelfState(
 mode: null == mode ? _self.mode : mode // ignore: cast_nullable_to_non_nullable
 as ShelfPageMode,currentPath: null == currentPath ? _self.currentPath : currentPath // ignore: cast_nullable_to_non_nullable
 as String,folders: null == folders ? _self.folders : folders // ignore: cast_nullable_to_non_nullable
 as List<ComicFolder>,folderCounts: null == folderCounts ? _self.folderCounts : folderCounts // ignore: cast_nullable_to_non_nullable
 as Map<String, ComicShelfFolderCount>,comics: null == comics ? _self.comics : comics // ignore: cast_nullable_to_non_nullable
-as List<ComicSimplifyEntryInfo>,comicSearchTexts: null == comicSearchTexts ? _self.comicSearchTexts : comicSearchTexts // ignore: cast_nullable_to_non_nullable
+as List<ComicSimplifyEntryInfo>,comicTotal: freezed == comicTotal ? _self.comicTotal : comicTotal // ignore: cast_nullable_to_non_nullable
+as int?,isLoadingPage: null == isLoadingPage ? _self.isLoadingPage : isLoadingPage // ignore: cast_nullable_to_non_nullable
+as bool,pageFailed: null == pageFailed ? _self.pageFailed : pageFailed // ignore: cast_nullable_to_non_nullable
+as bool,comicSearchTexts: null == comicSearchTexts ? _self.comicSearchTexts : comicSearchTexts // ignore: cast_nullable_to_non_nullable
 as Map<String, String>,facets: null == facets ? _self.facets : facets // ignore: cast_nullable_to_non_nullable
 as ShelfFacetSelection,comicFolderLabels: null == comicFolderLabels ? _self.comicFolderLabels : comicFolderLabels // ignore: cast_nullable_to_non_nullable
 as Map<String, String>,search: freezed == search ? _self.search : search // ignore: cast_nullable_to_non_nullable
@@ -193,10 +196,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( ShelfPageMode mode,  String currentPath,  List<ComicFolder> folders,  Map<String, ComicShelfFolderCount> folderCounts,  List<ComicSimplifyEntryInfo> comics,  Map<String, String> comicSearchTexts,  ShelfFacetSelection facets,  Map<String, String> comicFolderLabels,  SearchStatusState? search,  bool isLoading,  String? error,  String? actionMessage,  int actionRevision,  bool sortAscending,  bool selectionMode,  Set<String> selectedFolderPaths,  Set<String> selectedComicKeys)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( ShelfPageMode mode,  String currentPath,  List<ComicFolder> folders,  Map<String, ComicShelfFolderCount> folderCounts,  List<ComicSimplifyEntryInfo> comics,  int? comicTotal,  bool isLoadingPage,  bool pageFailed,  Map<String, String> comicSearchTexts,  ShelfFacetSelection facets,  Map<String, String> comicFolderLabels,  SearchStatusState? search,  bool isLoading,  String? error,  String? actionMessage,  int actionRevision,  bool sortAscending,  bool selectionMode,  Set<String> selectedFolderPaths,  Set<String> selectedComicKeys)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _FolderShelfState() when $default != null:
-return $default(_that.mode,_that.currentPath,_that.folders,_that.folderCounts,_that.comics,_that.comicSearchTexts,_that.facets,_that.comicFolderLabels,_that.search,_that.isLoading,_that.error,_that.actionMessage,_that.actionRevision,_that.sortAscending,_that.selectionMode,_that.selectedFolderPaths,_that.selectedComicKeys);case _:
+return $default(_that.mode,_that.currentPath,_that.folders,_that.folderCounts,_that.comics,_that.comicTotal,_that.isLoadingPage,_that.pageFailed,_that.comicSearchTexts,_that.facets,_that.comicFolderLabels,_that.search,_that.isLoading,_that.error,_that.actionMessage,_that.actionRevision,_that.sortAscending,_that.selectionMode,_that.selectedFolderPaths,_that.selectedComicKeys);case _:
   return orElse();
 
 }
@@ -214,10 +217,10 @@ return $default(_that.mode,_that.currentPath,_that.folders,_that.folderCounts,_t
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( ShelfPageMode mode,  String currentPath,  List<ComicFolder> folders,  Map<String, ComicShelfFolderCount> folderCounts,  List<ComicSimplifyEntryInfo> comics,  Map<String, String> comicSearchTexts,  ShelfFacetSelection facets,  Map<String, String> comicFolderLabels,  SearchStatusState? search,  bool isLoading,  String? error,  String? actionMessage,  int actionRevision,  bool sortAscending,  bool selectionMode,  Set<String> selectedFolderPaths,  Set<String> selectedComicKeys)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( ShelfPageMode mode,  String currentPath,  List<ComicFolder> folders,  Map<String, ComicShelfFolderCount> folderCounts,  List<ComicSimplifyEntryInfo> comics,  int? comicTotal,  bool isLoadingPage,  bool pageFailed,  Map<String, String> comicSearchTexts,  ShelfFacetSelection facets,  Map<String, String> comicFolderLabels,  SearchStatusState? search,  bool isLoading,  String? error,  String? actionMessage,  int actionRevision,  bool sortAscending,  bool selectionMode,  Set<String> selectedFolderPaths,  Set<String> selectedComicKeys)  $default,) {final _that = this;
 switch (_that) {
 case _FolderShelfState():
-return $default(_that.mode,_that.currentPath,_that.folders,_that.folderCounts,_that.comics,_that.comicSearchTexts,_that.facets,_that.comicFolderLabels,_that.search,_that.isLoading,_that.error,_that.actionMessage,_that.actionRevision,_that.sortAscending,_that.selectionMode,_that.selectedFolderPaths,_that.selectedComicKeys);case _:
+return $default(_that.mode,_that.currentPath,_that.folders,_that.folderCounts,_that.comics,_that.comicTotal,_that.isLoadingPage,_that.pageFailed,_that.comicSearchTexts,_that.facets,_that.comicFolderLabels,_that.search,_that.isLoading,_that.error,_that.actionMessage,_that.actionRevision,_that.sortAscending,_that.selectionMode,_that.selectedFolderPaths,_that.selectedComicKeys);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -234,10 +237,10 @@ return $default(_that.mode,_that.currentPath,_that.folders,_that.folderCounts,_t
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( ShelfPageMode mode,  String currentPath,  List<ComicFolder> folders,  Map<String, ComicShelfFolderCount> folderCounts,  List<ComicSimplifyEntryInfo> comics,  Map<String, String> comicSearchTexts,  ShelfFacetSelection facets,  Map<String, String> comicFolderLabels,  SearchStatusState? search,  bool isLoading,  String? error,  String? actionMessage,  int actionRevision,  bool sortAscending,  bool selectionMode,  Set<String> selectedFolderPaths,  Set<String> selectedComicKeys)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( ShelfPageMode mode,  String currentPath,  List<ComicFolder> folders,  Map<String, ComicShelfFolderCount> folderCounts,  List<ComicSimplifyEntryInfo> comics,  int? comicTotal,  bool isLoadingPage,  bool pageFailed,  Map<String, String> comicSearchTexts,  ShelfFacetSelection facets,  Map<String, String> comicFolderLabels,  SearchStatusState? search,  bool isLoading,  String? error,  String? actionMessage,  int actionRevision,  bool sortAscending,  bool selectionMode,  Set<String> selectedFolderPaths,  Set<String> selectedComicKeys)?  $default,) {final _that = this;
 switch (_that) {
 case _FolderShelfState() when $default != null:
-return $default(_that.mode,_that.currentPath,_that.folders,_that.folderCounts,_that.comics,_that.comicSearchTexts,_that.facets,_that.comicFolderLabels,_that.search,_that.isLoading,_that.error,_that.actionMessage,_that.actionRevision,_that.sortAscending,_that.selectionMode,_that.selectedFolderPaths,_that.selectedComicKeys);case _:
+return $default(_that.mode,_that.currentPath,_that.folders,_that.folderCounts,_that.comics,_that.comicTotal,_that.isLoadingPage,_that.pageFailed,_that.comicSearchTexts,_that.facets,_that.comicFolderLabels,_that.search,_that.isLoading,_that.error,_that.actionMessage,_that.actionRevision,_that.sortAscending,_that.selectionMode,_that.selectedFolderPaths,_that.selectedComicKeys);case _:
   return null;
 
 }
@@ -249,7 +252,7 @@ return $default(_that.mode,_that.currentPath,_that.folders,_that.folderCounts,_t
 
 
 class _FolderShelfState extends FolderShelfState {
-  const _FolderShelfState({required this.mode, this.currentPath = kFolderShelfRootPath,  List<ComicFolder> folders = const <ComicFolder>[],  Map<String, ComicShelfFolderCount> folderCounts = const <String, ComicShelfFolderCount>{},  List<ComicSimplifyEntryInfo> comics = const <ComicSimplifyEntryInfo>[],  Map<String, String> comicSearchTexts = const <String, String>{}, this.facets = const ShelfFacetSelection(),  Map<String, String> comicFolderLabels = const <String, String>{}, this.search, this.isLoading = false, this.error, this.actionMessage, this.actionRevision = 0, this.sortAscending = false, this.selectionMode = false,  Set<String> selectedFolderPaths = const <String>{},  Set<String> selectedComicKeys = const <String>{}}): _folders = folders,_folderCounts = folderCounts,_comics = comics,_comicSearchTexts = comicSearchTexts,_comicFolderLabels = comicFolderLabels,_selectedFolderPaths = selectedFolderPaths,_selectedComicKeys = selectedComicKeys,super._();
+  const _FolderShelfState({required this.mode, this.currentPath = kFolderShelfRootPath,  List<ComicFolder> folders = const <ComicFolder>[],  Map<String, ComicShelfFolderCount> folderCounts = const <String, ComicShelfFolderCount>{},  List<ComicSimplifyEntryInfo> comics = const <ComicSimplifyEntryInfo>[], this.comicTotal, this.isLoadingPage = false, this.pageFailed = false,  Map<String, String> comicSearchTexts = const <String, String>{}, this.facets = const ShelfFacetSelection(),  Map<String, String> comicFolderLabels = const <String, String>{}, this.search, this.isLoading = false, this.error, this.actionMessage, this.actionRevision = 0, this.sortAscending = false, this.selectionMode = false,  Set<String> selectedFolderPaths = const <String>{},  Set<String> selectedComicKeys = const <String>{}}): _folders = folders,_folderCounts = folderCounts,_comics = comics,_comicSearchTexts = comicSearchTexts,_comicFolderLabels = comicFolderLabels,_selectedFolderPaths = selectedFolderPaths,_selectedComicKeys = selectedComicKeys,super._();
   
 
 @override final  ShelfPageMode mode;
@@ -275,6 +278,9 @@ class _FolderShelfState extends FolderShelfState {
   return EqualUnmodifiableListView(_comics);
 }
 
+@override final  int? comicTotal;
+@override@JsonKey() final  bool isLoadingPage;
+@override@JsonKey() final  bool pageFailed;
  final  Map<String, String> _comicSearchTexts;
 @override@JsonKey() Map<String, String> get comicSearchTexts {
   if (_comicSearchTexts is EqualUnmodifiableMapView) return _comicSearchTexts;
@@ -322,18 +328,18 @@ _$FolderShelfStateCopyWith<_FolderShelfState> get copyWith => __$FolderShelfStat
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _FolderShelfState&&(identical(other.mode, mode) || other.mode == mode)&&(identical(other.currentPath, currentPath) || other.currentPath == currentPath)&&const DeepCollectionEquality().equals(other.folders, _folders)&&const DeepCollectionEquality().equals(other.folderCounts, _folderCounts)&&const DeepCollectionEquality().equals(other.comics, _comics)&&const DeepCollectionEquality().equals(other.comicSearchTexts, _comicSearchTexts)&&(identical(other.facets, facets) || other.facets == facets)&&const DeepCollectionEquality().equals(other.comicFolderLabels, _comicFolderLabels)&&(identical(other.search, search) || other.search == search)&&(identical(other.isLoading, isLoading) || other.isLoading == isLoading)&&(identical(other.error, error) || other.error == error)&&(identical(other.actionMessage, actionMessage) || other.actionMessage == actionMessage)&&(identical(other.actionRevision, actionRevision) || other.actionRevision == actionRevision)&&(identical(other.sortAscending, sortAscending) || other.sortAscending == sortAscending)&&(identical(other.selectionMode, selectionMode) || other.selectionMode == selectionMode)&&const DeepCollectionEquality().equals(other.selectedFolderPaths, _selectedFolderPaths)&&const DeepCollectionEquality().equals(other.selectedComicKeys, _selectedComicKeys));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _FolderShelfState&&(identical(other.mode, mode) || other.mode == mode)&&(identical(other.currentPath, currentPath) || other.currentPath == currentPath)&&const DeepCollectionEquality().equals(other.folders, _folders)&&const DeepCollectionEquality().equals(other.folderCounts, _folderCounts)&&const DeepCollectionEquality().equals(other.comics, _comics)&&(identical(other.comicTotal, comicTotal) || other.comicTotal == comicTotal)&&(identical(other.isLoadingPage, isLoadingPage) || other.isLoadingPage == isLoadingPage)&&(identical(other.pageFailed, pageFailed) || other.pageFailed == pageFailed)&&const DeepCollectionEquality().equals(other.comicSearchTexts, _comicSearchTexts)&&(identical(other.facets, facets) || other.facets == facets)&&const DeepCollectionEquality().equals(other.comicFolderLabels, _comicFolderLabels)&&(identical(other.search, search) || other.search == search)&&(identical(other.isLoading, isLoading) || other.isLoading == isLoading)&&(identical(other.error, error) || other.error == error)&&(identical(other.actionMessage, actionMessage) || other.actionMessage == actionMessage)&&(identical(other.actionRevision, actionRevision) || other.actionRevision == actionRevision)&&(identical(other.sortAscending, sortAscending) || other.sortAscending == sortAscending)&&(identical(other.selectionMode, selectionMode) || other.selectionMode == selectionMode)&&const DeepCollectionEquality().equals(other.selectedFolderPaths, _selectedFolderPaths)&&const DeepCollectionEquality().equals(other.selectedComicKeys, _selectedComicKeys));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,mode,currentPath,const DeepCollectionEquality().hash(_folders),const DeepCollectionEquality().hash(_folderCounts),const DeepCollectionEquality().hash(_comics),const DeepCollectionEquality().hash(_comicSearchTexts),facets,const DeepCollectionEquality().hash(_comicFolderLabels),search,isLoading,error,actionMessage,actionRevision,sortAscending,selectionMode,const DeepCollectionEquality().hash(_selectedFolderPaths),const DeepCollectionEquality().hash(_selectedComicKeys));
+    return Object.hashAll([runtimeType,mode,currentPath,const DeepCollectionEquality().hash(_folders),const DeepCollectionEquality().hash(_folderCounts),const DeepCollectionEquality().hash(_comics),comicTotal,isLoadingPage,pageFailed,const DeepCollectionEquality().hash(_comicSearchTexts),facets,const DeepCollectionEquality().hash(_comicFolderLabels),search,isLoading,error,actionMessage,actionRevision,sortAscending,selectionMode,const DeepCollectionEquality().hash(_selectedFolderPaths),const DeepCollectionEquality().hash(_selectedComicKeys)]);
 }
 
 @override
 String toString() {
-    return 'FolderShelfState(mode: $mode, currentPath: $currentPath, folders: $folders, folderCounts: $folderCounts, comics: $comics, comicSearchTexts: $comicSearchTexts, facets: $facets, comicFolderLabels: $comicFolderLabels, search: $search, isLoading: $isLoading, error: $error, actionMessage: $actionMessage, actionRevision: $actionRevision, sortAscending: $sortAscending, selectionMode: $selectionMode, selectedFolderPaths: $selectedFolderPaths, selectedComicKeys: $selectedComicKeys)';
+    return 'FolderShelfState(mode: $mode, currentPath: $currentPath, folders: $folders, folderCounts: $folderCounts, comics: $comics, comicTotal: $comicTotal, isLoadingPage: $isLoadingPage, pageFailed: $pageFailed, comicSearchTexts: $comicSearchTexts, facets: $facets, comicFolderLabels: $comicFolderLabels, search: $search, isLoading: $isLoading, error: $error, actionMessage: $actionMessage, actionRevision: $actionRevision, sortAscending: $sortAscending, selectionMode: $selectionMode, selectedFolderPaths: $selectedFolderPaths, selectedComicKeys: $selectedComicKeys)';
 }
 
 
@@ -344,7 +350,7 @@ abstract mixin class _$FolderShelfStateCopyWith<$Res> implements $FolderShelfSta
   factory _$FolderShelfStateCopyWith(_FolderShelfState value, $Res Function(_FolderShelfState) _then) = __$FolderShelfStateCopyWithImpl;
 @override @useResult
 $Res call({
- ShelfPageMode mode, String currentPath, List<ComicFolder> folders, Map<String, ComicShelfFolderCount> folderCounts, List<ComicSimplifyEntryInfo> comics, Map<String, String> comicSearchTexts, ShelfFacetSelection facets, Map<String, String> comicFolderLabels, SearchStatusState? search, bool isLoading, String? error, String? actionMessage, int actionRevision, bool sortAscending, bool selectionMode, Set<String> selectedFolderPaths, Set<String> selectedComicKeys
+ ShelfPageMode mode, String currentPath, List<ComicFolder> folders, Map<String, ComicShelfFolderCount> folderCounts, List<ComicSimplifyEntryInfo> comics, int? comicTotal, bool isLoadingPage, bool pageFailed, Map<String, String> comicSearchTexts, ShelfFacetSelection facets, Map<String, String> comicFolderLabels, SearchStatusState? search, bool isLoading, String? error, String? actionMessage, int actionRevision, bool sortAscending, bool selectionMode, Set<String> selectedFolderPaths, Set<String> selectedComicKeys
 });
 
 
@@ -361,14 +367,17 @@ class __$FolderShelfStateCopyWithImpl<$Res>
 
 /// Create a copy of FolderShelfState
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? mode = null,Object? currentPath = null,Object? folders = null,Object? folderCounts = null,Object? comics = null,Object? comicSearchTexts = null,Object? facets = null,Object? comicFolderLabels = null,Object? search = freezed,Object? isLoading = null,Object? error = freezed,Object? actionMessage = freezed,Object? actionRevision = null,Object? sortAscending = null,Object? selectionMode = null,Object? selectedFolderPaths = null,Object? selectedComicKeys = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? mode = null,Object? currentPath = null,Object? folders = null,Object? folderCounts = null,Object? comics = null,Object? comicTotal = freezed,Object? isLoadingPage = null,Object? pageFailed = null,Object? comicSearchTexts = null,Object? facets = null,Object? comicFolderLabels = null,Object? search = freezed,Object? isLoading = null,Object? error = freezed,Object? actionMessage = freezed,Object? actionRevision = null,Object? sortAscending = null,Object? selectionMode = null,Object? selectedFolderPaths = null,Object? selectedComicKeys = null,}) {
   return _then(_FolderShelfState(
 mode: null == mode ? _self.mode : mode // ignore: cast_nullable_to_non_nullable
 as ShelfPageMode,currentPath: null == currentPath ? _self.currentPath : currentPath // ignore: cast_nullable_to_non_nullable
 as String,folders: null == folders ? _self._folders : folders // ignore: cast_nullable_to_non_nullable
 as List<ComicFolder>,folderCounts: null == folderCounts ? _self._folderCounts : folderCounts // ignore: cast_nullable_to_non_nullable
 as Map<String, ComicShelfFolderCount>,comics: null == comics ? _self._comics : comics // ignore: cast_nullable_to_non_nullable
-as List<ComicSimplifyEntryInfo>,comicSearchTexts: null == comicSearchTexts ? _self._comicSearchTexts : comicSearchTexts // ignore: cast_nullable_to_non_nullable
+as List<ComicSimplifyEntryInfo>,comicTotal: freezed == comicTotal ? _self.comicTotal : comicTotal // ignore: cast_nullable_to_non_nullable
+as int?,isLoadingPage: null == isLoadingPage ? _self.isLoadingPage : isLoadingPage // ignore: cast_nullable_to_non_nullable
+as bool,pageFailed: null == pageFailed ? _self.pageFailed : pageFailed // ignore: cast_nullable_to_non_nullable
+as bool,comicSearchTexts: null == comicSearchTexts ? _self._comicSearchTexts : comicSearchTexts // ignore: cast_nullable_to_non_nullable
 as Map<String, String>,facets: null == facets ? _self.facets : facets // ignore: cast_nullable_to_non_nullable
 as ShelfFacetSelection,comicFolderLabels: null == comicFolderLabels ? _self._comicFolderLabels : comicFolderLabels // ignore: cast_nullable_to_non_nullable
 as Map<String, String>,search: freezed == search ? _self.search : search // ignore: cast_nullable_to_non_nullable

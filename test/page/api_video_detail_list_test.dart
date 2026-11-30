@@ -64,13 +64,118 @@ void main() {
         matching: find.text(description),
       );
       expect(full, findsOneWidget);
+      expect(tester.widget<Text>(full).maxLines, 3);
+      await tester.tap(find.text(t.videoPlayback.expandDescription));
+      await tester.pumpAndSettle();
       expect(tester.widget<Text>(full).maxLines, isNull);
+      await tester.ensureVisible(
+        find.text(t.videoPlayback.collapseDescription),
+      );
+      await tester.tap(find.text(t.videoPlayback.collapseDescription));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(full).maxLines, 3);
       await tester.tap(find.byTooltip(t.common.close));
       await tester.pumpAndSettle();
       expect(tester.getRect(cover), rect);
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('an open video details panel joins its visible row request', (
+    tester,
+  ) async {
+    phone(tester);
+    final pending = Completer<ApiVideoItem>();
+    final url = Uri.parse('https://example.test/anime/late.html');
+    var requests = 0;
+    var opens = 0;
+    await tester.pumpWidget(
+      page(
+        ApiVideoCollection(
+          items: [
+            ApiVideoItem(
+              id: 'late',
+              title: 'Delayed video',
+              detailUrl: url,
+              language: 'Language from the list',
+              sourceViews: 24,
+            ),
+          ],
+          mode: ApiVideoView.list,
+          onOpen: (_) => opens++,
+          storageKey: 'source.metadata.pending',
+          compactAnime: true,
+          recordNoteBuilder: (_) => 'Existing watch record',
+          loadDetail: (_) {
+            requests++;
+            return pending.future;
+          },
+        ),
+      ),
+    );
+    await tester.tap(find.byTooltip(t.download.workDetails));
+    await tester.pumpAndSettle();
+    final panel = find.byType(ListView);
+    Finder inPanel(String text) =>
+        find.descendant(of: panel, matching: find.text(text));
+    expect(requests, 1);
+    expect(opens, 0);
+    expect(inPanel(t.common.loading), findsOneWidget);
+    expect(inPanel('Existing watch record'), findsOneWidget);
+    pending.complete(
+      ApiVideoItem(
+        id: 'late',
+        title: 'Delayed video',
+        detailUrl: url,
+        actors: 'Voice performer',
+        genres: 'New genre',
+        language: 'Another language from the response',
+        sourceViews: 27,
+        sourceRating: 8.5,
+        description: 'Full synopsis from the delayed response',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(inPanel(t.common.loading), findsNothing);
+    expect(inPanel(t.videoLibrary.language), findsOneWidget);
+    expect(inPanel('Language from the list'), findsWidgets);
+    expect(inPanel(t.videoLibrary.sourceViews(count: 24)), findsOneWidget);
+    expect(inPanel('Existing watch record'), findsOneWidget);
+    final scrollable = find.descendant(
+      of: panel,
+      matching: find.byType(Scrollable),
+    );
+    await tester.scrollUntilVisible(
+      inPanel('New genre'),
+      48,
+      scrollable: scrollable,
+    );
+    expect(inPanel(t.videoLibrary.voiceCast), findsOneWidget);
+    expect(inPanel('Voice performer'), findsOneWidget);
+    expect(inPanel('New genre'), findsOneWidget);
+    expect(
+      tester.getTopLeft(inPanel('Voice performer')).dy,
+      lessThan(tester.getTopLeft(inPanel('New genre')).dy),
+    );
+    expect(inPanel('Another language from the response'), findsNothing);
+    expect(inPanel(t.videoLibrary.sourceViews(count: 27)), findsNothing);
+    for (final value in [
+      'Full synopsis from the delayed response',
+      t.videoLibrary.sourceRatingOnly(score: 8.5),
+    ]) {
+      await tester.scrollUntilVisible(
+        inPanel(value),
+        48,
+        scrollable: scrollable,
+      );
+      expect(inPanel(value).hitTestable(), findsOneWidget);
+    }
+    await tester.tap(find.byTooltip(t.common.close));
+    await tester.pumpAndSettle();
+    expect(requests, 1);
+    expect(opens, 0);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('large text keeps portrait and landscape cover proportions', (
     tester,

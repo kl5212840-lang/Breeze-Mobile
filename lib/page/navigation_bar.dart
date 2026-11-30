@@ -71,6 +71,7 @@ class NavigationBar extends StatefulWidget {
 class _NavigationBarState extends State<NavigationBar> {
   double? _nativeNavHeight;
   Timer? _syncTimer;
+  Duration? _syncInterval;
   StreamSubscription<NoticeSync>? _syncSubscription;
   StreamSubscription<NeedLogin>? _loginSubscription;
   StreamSubscription<ToastEvent>? _toastSubscription;
@@ -153,11 +154,7 @@ class _NavigationBarState extends State<NavigationBar> {
       cubit: context.read<ComicFollowCubit>(),
     )..start();
 
-    // 每隔 5 分钟执行一次
-    const duration = Duration(minutes: 5);
-    _syncTimer = Timer.periodic(duration, (Timer timer) async {
-      await _autoSync();
-    });
+    _scheduleSync(settings.state.syncSetting);
 
     // 用来手动触发同步
     _syncSubscription = eventBus.on<NoticeSync>().listen((event) {
@@ -198,13 +195,28 @@ class _NavigationBarState extends State<NavigationBar> {
   }
 
   void _onSettings(GlobalSettingState state) {
+    if (!mounted) return;
+    _scheduleSync(state.syncSetting);
     final next = MainNavigationLayout.decode(state.mainNavigationSlots);
-    if (!mounted || next.encoded == _layout.encoded) return;
+    if (next.encoded == _layout.encoded) return;
     final selected = next.contains(_selectedDestination)
         ? _selectedDestination
         : MainNavigationDestination.more;
     setState(() => _layout = next);
     _select(selected);
+  }
+
+  void _scheduleSync(SyncSettingState setting) {
+    final seconds = setting.autoSyncIntervalSeconds;
+    final interval = setting.autoSync
+        ? Duration(seconds: seconds > 0 ? seconds : 300)
+        : null;
+    if (_syncInterval == interval) return;
+    _syncInterval = interval;
+    _syncTimer?.cancel();
+    _syncTimer = interval == null
+        ? null
+        : Timer.periodic(interval, (_) => unawaited(_autoSync()));
   }
 
   bool _dismissOpenSwipe() {

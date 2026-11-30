@@ -1,3 +1,4 @@
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 import 'package:zephyr/widgets/plugin_installation_guard.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -536,6 +537,7 @@ abstract final class VideoBookshelfIndex {
     VideoBookshelfRow row, {
     bool forDownloadRecovery = false,
     bool fromDownloadDetails = false,
+    ShelfCoverTransition? coverTransition,
   }) async {
     if (row.localResourceId != null) {
       await openLocalVideo(context, row.localResourceId!);
@@ -591,6 +593,7 @@ abstract final class VideoBookshelfIndex {
         },
       },
       currentFrom: row.source,
+      videoCover: coverTransition,
     );
   }
 

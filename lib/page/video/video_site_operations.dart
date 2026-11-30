@@ -150,9 +150,12 @@ const videoSiteOperationBody = r'''
   }
   const safeImage = value => { if (!value) return ''; try { const u = new URL(value, expected); return same(u) ||
     u.protocol === 'https:' && !u.username && !u.password ? u.href : ''; } catch (_) { return ''; } };
-  const comments = (doc, replies = false, replyTarget = '', offset = 0) => {
+  const commentRoot = (doc, replies, replyTarget) => {
     const root = doc.querySelector(replies ? 'div[id^="reply-start"]' : '#comment-start');
-    const targetRoot = !replies || root?.id === 'reply-start-' + replyTarget ? root : null;
+    return !replies || root?.id === 'reply-start-' + replyTarget ? root : null;
+  };
+  const comments = (doc, replies = false, replyTarget = '', offset = 0) => {
+    const targetRoot = commentRoot(doc, replies, replyTarget);
     const children = Array.from(targetRoot?.children || []), items = [];
     const step = replies ? 2 : 4;
     let cursor = offset * step;
@@ -208,7 +211,14 @@ const videoSiteOperationBody = r'''
     if (!/^\d+$/.test(expected.searchParams.get('v') || '')) throw 'unsupported';
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100000) throw 'invalid';
     if (offset > 0) {
-      const cached = replyId ? state.replies?.[replyId] : state.comments;
+      const readCache = () => replyId ? state.replies?.[replyId] : state.comments;
+      let cached = readCache();
+      // A playback refresh replaces the browser document and its memory.
+      // Reuse the reader's offset only if the site's thread still matches.
+      if ((!cached || cached.url !== expected.href) && /^sha256:[0-9a-f]{64}$/.test(revision)) {
+        await commentPage(replyId);
+        cached = readCache();
+      }
       if (!cached || cached.url !== expected.href || cached.revision !== revision) throw 'stale';
       return { ...comments(cached.doc, !!replyId, replyId, offset), revision: cached.revision };
     }
@@ -225,7 +235,12 @@ const videoSiteOperationBody = r'''
     if (typeof html !== 'string') throw 'unsupported';
     const doc = parse(html), result = comments(doc, !!replyId, replyId);
     if (!result.supported) throw 'unsupported';
-    const version = 'r' + (state.commentRevision = (state.commentRevision || 0) + 1);
+    const markup = commentRoot(doc, !!replyId, replyId).innerHTML;
+    const digest = typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined'
+      ? await crypto.subtle.digest('SHA-256', new TextEncoder().encode(markup)) : null;
+    const version = digest
+      ? 'sha256:' + Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+      : 'r' + (state.commentRevision = (state.commentRevision || 0) + 1);
     if (!replyId) state.comments = { url: expected.href, doc, revision: version };
     else {
       state.replies ||= Object.create(null);
@@ -734,8 +749,59 @@ class VideoSiteOperations {
   final VideoCommentDraftStore _drafts;
   final int _draftGeneration;
 
-  String _draftKey(String? replyId) =>
-      '${page.origin}/watch?v=${page.queryParameters['v']}#${replyId ?? 'root'}';
+  String get commentOwner =>
+      '${page.origin}/watch?v=${page.queryParameters['v']}';
+
+  String _draftKey(String? replyId) => '$commentOwner#${replyId ?? 'root'}';
+
+  bool sharesCommentThreadWith(VideoSiteOperations other) =>
+      commentOwner == other.commentOwner &&
+      identical(_drafts, other._drafts) &&
+      _draftGeneration == other._draftGeneration &&
+      _draftGeneration == _drafts.generation;
+
+  final _replyReads = <String, Future<VideoSiteResult<VideoCommentThread>>>{};
+  final _firstReplies =
+      <String, (DateTime, VideoSiteResult<VideoCommentThread>)>{};
+
+  VideoSiteResult<VideoCommentThread>? cachedFirstReplies(String replyId) {
+    if (!ownsCommentSession) return null;
+    final entry = _firstReplies[replyId];
+    if (entry == null ||
+        DateTime.now().difference(entry.$1) > const Duration(minutes: 1)) {
+      return null;
+    }
+    return entry.$2;
+  }
+
+  Future<VideoSiteResult<VideoCommentThread>> readFirstReplies(
+    String replyId,
+  ) => _replyReads.putIfAbsent(replyId, () async {
+    await Future<void>.value();
+    try {
+      while (busy) {
+        await whenIdle;
+      }
+      if (!ownsCommentSession) {
+        return (
+          status: VideoSiteStatus.changed,
+          value: null,
+          writeUnconfirmed: false,
+        );
+      }
+      final result = await readComments(replyId: replyId);
+      if (ownsCommentSession && result.value != null) {
+        _firstReplies.remove(replyId);
+        if (_firstReplies.length >= 24) {
+          _firstReplies.remove(_firstReplies.keys.first);
+        }
+        _firstReplies[replyId] = (DateTime.now(), result);
+      }
+      return result;
+    } finally {
+      _replyReads.remove(replyId);
+    }
+  });
 
   VideoCommentDraft commentDraft(String? replyId) =>
       _draftGeneration == _drafts.generation
@@ -945,6 +1011,7 @@ class VideoSiteOperations {
         writeUnconfirmed: false,
       );
     }
+    if (replyId != null) _firstReplies.remove(replyId);
     final key = _draftKey(replyId), body = text.trim();
     final current = _drafts.read(key);
     if (current.unconfirmed && current.text.trim() == body) {

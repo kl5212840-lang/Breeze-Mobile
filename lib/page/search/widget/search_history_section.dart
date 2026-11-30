@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:zephyr/i18n/strings.g.dart';
 import 'package:zephyr/page/search/widget/search_tool_glyph.dart';
+import 'package:zephyr/widgets/android_glass_plate.dart';
+import 'package:zephyr/widgets/native_material_surface.dart';
 import 'package:zephyr/widgets/short_alert.dart';
 
 /// Shared by comic and video search. Destructive actions affect only the
@@ -106,6 +108,7 @@ class _SearchHistorySectionState extends State<SearchHistorySection> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final glass = AndroidGlassPlate.enabledOf(context);
     final allSelected =
         widget.words.isNotEmpty && _selected.containsAll(widget.words);
     final clearing = !_managing || widget.compact && allSelected;
@@ -149,57 +152,67 @@ class _SearchHistorySectionState extends State<SearchHistorySection> {
                   ),
                 ),
                 if (widget.words.isNotEmpty) ...[
-                  TextButton(
-                    key: const ValueKey('search-history.manage'),
-                    onPressed: _locked ? null : _toggleManagement,
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(44, 44),
-                    ),
-                    child: Text(
-                      _managing ? t.common.done : t.videoSource.manage,
+                  NativeMaterialSurface.androidToolbar(
+                    selected: _managing,
+                    child: TextButton(
+                      key: const ValueKey('search-history.manage'),
+                      onPressed: _locked ? null : _toggleManagement,
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(44, 44),
+                      ),
+                      child: Text(
+                        _managing ? t.common.done : t.videoSource.manage,
+                      ),
                     ),
                   ),
                   if (widget.compact && _managing)
-                    IconButton(
-                      key: const ValueKey('search-history.select-all'),
-                      tooltip: selectAllLabel,
-                      constraints: const BoxConstraints(
-                        minWidth: 44,
-                        minHeight: 44,
-                      ),
-                      visualDensity: VisualDensity.standard,
-                      onPressed: _locked ? null : () => _toggleAll(allSelected),
-                      icon: SearchToolGlyph(
-                        allSelected
-                            ? SearchTool.deselectAll
-                            : SearchTool.selectAll,
-                        size: 22,
+                    NativeMaterialSurface.androidToolbar(
+                      selected: allSelected,
+                      child: IconButton(
+                        key: const ValueKey('search-history.select-all'),
+                        tooltip: selectAllLabel,
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
+                        ),
+                        visualDensity: VisualDensity.standard,
+                        onPressed: _locked
+                            ? null
+                            : () => _toggleAll(allSelected),
+                        icon: SearchToolGlyph(
+                          allSelected
+                              ? SearchTool.deselectAll
+                              : SearchTool.selectAll,
+                          size: 22,
+                        ),
                       ),
                     ),
                   if (_managing || !widget.compact)
-                    IconButton(
-                      key: ValueKey(
-                        clearing
-                            ? 'search-history.clear'
-                            : 'search-history.delete-selected',
+                    NativeMaterialSurface.androidToolbar(
+                      child: IconButton(
+                        key: ValueKey(
+                          clearing
+                              ? 'search-history.clear'
+                              : 'search-history.delete-selected',
+                        ),
+                        tooltip: clearing
+                            ? t.search.clearHistory
+                            : t.bookshelf.deleteSelected,
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
+                        ),
+                        visualDensity: VisualDensity.standard,
+                        onPressed: _locked || (_managing && _selected.isEmpty)
+                            ? null
+                            : () => _remove(
+                                _managing
+                                    ? Set.of(_selected)
+                                    : widget.words.toSet(),
+                                clearing: clearing,
+                              ),
+                        icon: const SearchToolGlyph(SearchTool.trash, size: 22),
                       ),
-                      tooltip: clearing
-                          ? t.search.clearHistory
-                          : t.bookshelf.deleteSelected,
-                      constraints: const BoxConstraints(
-                        minWidth: 44,
-                        minHeight: 44,
-                      ),
-                      visualDensity: VisualDensity.standard,
-                      onPressed: _locked || (_managing && _selected.isEmpty)
-                          ? null
-                          : () => _remove(
-                              _managing
-                                  ? Set.of(_selected)
-                                  : widget.words.toSet(),
-                              clearing: clearing,
-                            ),
-                      icon: const SearchToolGlyph(SearchTool.trash, size: 22),
                     ),
                 ],
               ],
@@ -214,13 +227,18 @@ class _SearchHistorySectionState extends State<SearchHistorySection> {
                 children: [
                   Expanded(child: scope),
                   if (_managing)
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        minimumSize: const Size(44, 44),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    NativeMaterialSurface.androidToolbar(
+                      selected: allSelected,
+                      child: TextButton(
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(44, 44),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: _locked
+                            ? null
+                            : () => _toggleAll(allSelected),
+                        child: Text(selectAllLabel),
                       ),
-                      onPressed: _locked ? null : () => _toggleAll(allSelected),
-                      child: Text(selectAllLabel),
                     ),
                 ],
               ),
@@ -295,7 +313,11 @@ class _SearchHistorySectionState extends State<SearchHistorySection> {
                     runSpacing: 0,
                     children: [
                       for (var index = 0; index < shown; index++)
-                        _historyChip(widget.words[index], widths[index]),
+                        _historyChip(
+                          widget.words[index],
+                          widths[index],
+                          glass: glass,
+                        ),
                     ],
                   ),
                   if (!_managing && hasOverflow)
@@ -323,7 +345,7 @@ class _SearchHistorySectionState extends State<SearchHistorySection> {
     );
   }
 
-  Widget _historyChip(String word, double width) {
+  Widget _historyChip(String word, double width, {required bool glass}) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final selected = _selected.contains(word);
@@ -359,14 +381,21 @@ class _SearchHistorySectionState extends State<SearchHistorySection> {
                 Positioned.fill(
                   top: 5,
                   bottom: 5,
-                  child: Ink(
-                    decoration: ShapeDecoration(
-                      shape: shape,
-                      color: selected
-                          ? colors.secondaryContainer
-                          : colors.surface,
-                    ),
-                  ),
+                  child: glass
+                      ? AndroidGlassPlate(
+                          role: selected
+                              ? AndroidGlassRole.selection
+                              : AndroidGlassRole.track,
+                          corners: const BorderRadius.all(Radius.circular(999)),
+                        )
+                      : Ink(
+                          decoration: ShapeDecoration(
+                            shape: shape,
+                            color: selected
+                                ? colors.secondaryContainer
+                                : colors.surface,
+                          ),
+                        ),
                 ),
                 ConstrainedBox(
                   constraints: const BoxConstraints(minHeight: 44),

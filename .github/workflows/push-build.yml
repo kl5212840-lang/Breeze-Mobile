@@ -62,13 +62,16 @@ jobs:
       # - name: 克隆 rquickjs_playground
       #   run: git clone https://github.com/deretame/rquickjs_playground.git
 
-      - name: 释放空间 (Nuclear Mode)
+      - name: 清理未使用的托管运行器组件
+        if: ${{ runner.environment == 'github-hosted' }}
+        shell: bash
         run: |
-          sudo rm -rf /opt/hostedtoolcache /usr/local/lib/android /usr/share/dotnet /opt/codeql
-          sudo mkdir -p /usr/local/lib/android/sdk
-          sudo chown -R $USER:$USER /usr/local/lib/android
-          docker system prune -a -f
+          set -euo pipefail
+          sudo rm -rf -- /usr/share/dotnet /opt/ghc /opt/codeql
+          sudo rm -rf -- /usr/local/lib/android/sdk/emulator /usr/local/lib/android/sdk/system-images
+          sudo docker image prune --all --force
           sudo apt-get clean
+          df -h "$GITHUB_WORKSPACE"
 
       - name: 安装编译依赖 (LLVM/Clang)
         run: |
@@ -390,17 +393,7 @@ jobs:
   # 4. macOS 构建
   # ══════════════════════════════════════════
   build-macos:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: arm64
-            runner: macos-15
-            rust_target: aarch64-apple-darwin
-          - arch: x64
-            runner: macos-15-intel
-            rust_target: x86_64-apple-darwin
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-15
     env:
       CARGO_HOME: ${{ github.workspace }}/.cargo
       RUSTUP_HOME: ${{ github.workspace }}/.rustup
@@ -434,7 +427,7 @@ jobs:
       - name: 安装 Rust 工具链
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.rust_target }}
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
 
       - name: 校验并修复 rustup
         shell: bash
@@ -478,31 +471,22 @@ jobs:
         run: |
           export PATH="$CARGO_HOME/bin:$PATH"
           rustup toolchain list
-          rm -rf build/macos dist/macos
-          mkdir -p dist/macos
-          fvm flutter build macos --release --split-debug-info="build/symbols/macos-${{ matrix.arch }}"
+          fvm flutter build macos --release --split-debug-info=build/symbols/macos
 
-          APP_PATH=$(find build/macos/Build/Products/Release -maxdepth 1 -name "*.app" | head -n 1)
-          if [ -z "$APP_PATH" ]; then
-            echo "Failed to find built .app for ${{ matrix.arch }}"
-            exit 1
-          fi
-
-          APP_NAME=$(basename "$APP_PATH")
-          cp -R "$APP_PATH" "dist/macos/$APP_NAME"
-
-      - name: 制作 DMG
+      - name: 校验架构并制作 DMG
+        shell: bash
         run: |
-          APP_PATH=$(find dist/macos -maxdepth 1 -name "*.app" | head -n 1)
+          set -euo pipefail
+          APP_PATH=$(find build/macos/Build/Products/Release -maxdepth 1 -name "*.app" -print -quit)
           if [ -z "$APP_PATH" ]; then
-            echo "Failed to find staged .app for ${{ matrix.arch }}"
+            echo "Failed to find built .app"
             exit 1
           fi
 
           APP_NAME=$(basename "$APP_PATH")
-          DMG_NAME="Breeze-macOS-${{ matrix.arch }}.dmg"
-
-          rm -f "$DMG_NAME"
+          APP_EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP_PATH/Contents/Info.plist")
+          lipo -verify_arch arm64 x86_64 "$APP_PATH/Contents/MacOS/$APP_EXECUTABLE"
+          DMG_NAME="Breeze-macOS.dmg"
           create-dmg \
             --volname "Breeze Installer" \
             --window-pos 200 120 \
@@ -517,8 +501,8 @@ jobs:
       - name: 上传 macOS DMG
         uses: actions/upload-artifact@v6
         with:
-          name: macos-dmg-${{ matrix.arch }}
-          path: Breeze-macOS-${{ matrix.arch }}.dmg
+          name: macos-dmg
+          path: Breeze-macOS.dmg
 
   # ══════════════════════════════════════════
   # 5. iOS 构建 (免签)

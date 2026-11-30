@@ -15,17 +15,20 @@ class AndroidToolbarIconButton extends StatelessWidget {
     required this.icon,
     required this.onPressed,
     this.selected,
+    this.extent,
   });
 
   final String tooltip;
   final Widget icon;
   final VoidCallback? onPressed;
   final bool? selected;
+  final double? extent;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final extent = CollectionToolbarMetrics.actionExtentOf(context);
+    final extent =
+        this.extent ?? CollectionToolbarMetrics.actionExtentOf(context);
     final highContrast = MediaQuery.highContrastOf(context);
     final role = selected == true
         ? AndroidGlassRole.toolbarSelected

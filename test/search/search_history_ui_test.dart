@@ -396,17 +396,12 @@ void main() {
       );
       await tester.pumpAndSettle();
       final field = tester.widget<TextField>(find.byType(TextField));
-      final colors = Theme.of(
-        tester.element(find.byType(TextField)),
-      ).colorScheme;
-      // The outer SearchFieldSurface owns the only background.
-      expect(field.decoration?.filled, isFalse);
+      final fill = field.decoration!.fillColor! as WidgetStateColor;
+      expect(fill.resolve({}), Colors.transparent);
+      expect(fill.resolve({WidgetState.focused}).a, lessThan(.15));
       expect(field.decoration?.enabledBorder, isA<OutlineInputBorder>());
       expect(field.decoration?.focusedBorder, isA<OutlineInputBorder>());
-      expect(
-        field.decoration?.focusedBorder?.borderSide,
-        BorderSide(color: colors.primary.withValues(alpha: .74)),
-      );
+      expect(field.decoration?.focusedBorder?.borderSide, BorderSide.none);
       await tester.tap(find.byTooltip(t.search.title));
       await tester.pumpAndSettle();
       expect(submitted, '关键词');

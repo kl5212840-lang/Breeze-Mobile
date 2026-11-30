@@ -248,10 +248,12 @@ void main() {
           final primary = tester.widget<SettingSection>(
             find.byType(SettingSection).first,
           );
-          expect(primary.title, isEmpty);
+          expect(primary.title, t.settings.languageAndText);
           expect(primary.footer, isNull);
-          expect(primary.details, isEmpty);
-          expect(find.byType(SettingDetailsNotes), findsNothing);
+          expect(primary.details, {
+            t.settings.chineseConvert: t.settings.chineseConvertSubtitle,
+          });
+          expect(find.byType(SettingDetailsNotes), findsOneWidget);
           expect(find.text(t.settings.interfaceStyleHint), findsNothing);
           final display = tester
               .widgetList<SettingSection>(find.byType(SettingSection))
@@ -260,7 +262,7 @@ void main() {
               );
           expect(display.details, isEmpty);
           expect(display.footer, t.settings.amoledSubtitle);
-          expect(primary.children.length, 6);
+          expect(primary.children.length, 3);
           final styleEntry = find.byKey(
             const ValueKey('settings.switch-style'),
           );
@@ -334,23 +336,36 @@ void main() {
             await tester.ensureVisible(styleEntry);
           }
           await tester.pumpAndSettle();
-          final choices = tester.widgetList<SettingChoiceTile>(
-            find.byWidgetPredicate(
-              (widget) =>
-                  widget is SettingChoiceTile &&
-                  [
-                    t.settings.language,
-                    t.settings.theme,
-                    t.settings.interfaceStyle,
-                  ].contains(widget.title),
-            ),
-          );
-          expect(choices.length, 3);
-          for (final choice in choices) {
-            expect(choice.description, isNull);
+          for (final title in [
+            t.settings.language,
+            t.settings.theme,
+            t.settings.interfaceStyle,
+          ]) {
+            final choice = find.byWidgetPredicate(
+              (widget) => widget is SettingChoiceTile && widget.title == title,
+            );
+            if (choice.evaluate().isEmpty) {
+              await tester.scrollUntilVisible(
+                choice,
+                -140,
+                scrollable: find.byType(Scrollable).first,
+              );
+            } else {
+              await tester.ensureVisible(choice);
+            }
+            await tester.pumpAndSettle();
+            expect(tester.widget<SettingChoiceTile>(choice).description, isNull);
           }
           final colorEntry = find.text(t.settings.themeColor);
-          await tester.ensureVisible(colorEntry);
+          if (colorEntry.evaluate().isEmpty) {
+            await tester.scrollUntilVisible(
+              colorEntry,
+              140,
+              scrollable: find.byType(Scrollable).first,
+            );
+          } else {
+            await tester.ensureVisible(colorEntry);
+          }
           await tester.pumpAndSettle();
           await tester.tap(colorEntry);
           await tester.pumpAndSettle();
@@ -406,7 +421,7 @@ void main() {
             const ValueKey('appearance.preview'),
             'settings-appearance-large-$style-${brightness.name}',
           );
-          expect(find.byType(SettingDetailsNotes), findsNothing);
+          expect(find.byType(SettingDetailsNotes), findsOneWidget);
           expect(find.text(t.settings.dynamicColorSubtitle), findsNothing);
           expect(find.text(t.settings.notchAdaptationSubtitle), findsNothing);
           await tester.scrollUntilVisible(

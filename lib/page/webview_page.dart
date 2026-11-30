@@ -8,6 +8,7 @@ import 'dart:io';
 
 import 'package:auto_route/annotations.dart';
 import 'package:desktop_webview_linux/desktop_webview_linux.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -94,6 +95,11 @@ class _WebViewPageState extends State<WebViewPage> {
     final webview = await WebviewWindow.create(
       configuration: CreateConfiguration(title: _title, titleBarHeight: 0),
     );
+
+    if (!mounted) {
+      webview.close();
+      return;
+    }
 
     webview.setOnUrlRequestCallback((nextUrl) {
       unawaited(
@@ -421,16 +427,38 @@ class _WebViewPageState extends State<WebViewPage> {
               action(
                 icon: Icons.refresh_rounded,
                 label: t.common.refresh,
-                onPressed: () {
-                  setState(() => _mainFrameError = null);
-                  _controller?.reload();
-                },
+                onPressed: _reload,
               ),
             ],
           ),
         ),
       ),
     );
+  }
+
+  Future<void> _reload() async {
+    final controller = _controller;
+    if (!mounted || controller == null) return;
+
+    final generation = _documentGeneration;
+    setState(() {
+      _mainFrameError = null;
+      _progress = 0;
+    });
+    try {
+      await controller.reload();
+    } on Exception catch (error) {
+      if (error is! MissingPluginException && error is! PlatformException) {
+        rethrow;
+      }
+      if (!mounted ||
+          !identical(_controller, controller) ||
+          generation != _documentGeneration) {
+        return;
+      }
+      logger.w('WebView reload failed', error: error);
+      setState(() => _mainFrameError = t.webview.loadFailed);
+    }
   }
 
   String get _platformTag => Platform.isLinux ? 'linux' : 'inappwebview';
@@ -609,13 +637,7 @@ class _WebViewPageState extends State<WebViewPage> {
               alignment: WrapAlignment.center,
               children: [
                 FilledButton.tonal(
-                  onPressed: () {
-                    setState(() {
-                      _mainFrameError = null;
-                      _progress = 0;
-                    });
-                    _controller?.reload();
-                  },
+                  onPressed: _reload,
                   child: Text(t.webview.retry),
                 ),
                 if (uri != null)

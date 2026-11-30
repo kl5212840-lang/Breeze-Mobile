@@ -1,7 +1,11 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:zephyr/page/bookshelf/widgets/bookshelf_floating_selection_actions.dart';
 import 'package:zephyr/page/bookshelf/widgets/bookshelf_selection_toolbar.dart';
+import 'package:zephyr/page/video/video_native_navigation.dart';
+import 'package:zephyr/widgets/app_interface_style.dart';
+import 'package:zephyr/widgets/native_material_surface.dart';
 
 void main() {
   Future<void> mount(
@@ -12,13 +16,16 @@ void main() {
     bool reduceMotion = false,
     bool busy = false,
     double scale = 1,
+    double navigationInset = 0,
+    ValueNotifier<String>? style,
     VoidCallback? action,
     VoidCallback? rowTap,
   }) async {
     tester.view.physicalSize = const Size(320, 640);
     tester.view.devicePixelRatio = 1;
-    await tester.pumpWidget(
-      MaterialApp(
+    final app = NativeNavigationInset(
+      bottom: navigationInset,
+      child: MaterialApp(
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context).copyWith(
             textScaler: TextScaler.linear(scale),
@@ -61,9 +68,11 @@ void main() {
                     ],
                     child: ListView.builder(
                       controller: controller,
-                      padding: const EdgeInsets.only(
-                        bottom: BookshelfFloatingSelectionActions
-                            .contentBottomPadding,
+                      padding: EdgeInsets.only(
+                        bottom:
+                            navigationInset +
+                            BookshelfFloatingSelectionActions
+                                .contentBottomPadding,
                       ),
                       itemExtent: 60,
                       itemCount: 40,
@@ -80,6 +89,9 @@ void main() {
           ),
         ),
       ),
+    );
+    await tester.pumpWidget(
+      style == null ? app : AppInterfaceStyleScope(style: style, child: app),
     );
     await tester.pumpAndSettle();
   }
@@ -143,10 +155,7 @@ void main() {
     final surface = find.descendant(
       of: find.byKey(const ValueKey('shelf-selection.floating-actions')),
       matching: find.byWidgetPredicate(
-        (widget) =>
-            widget is Material &&
-            widget.shape is StadiumBorder &&
-            widget.elevation > 0,
+        (widget) => widget is NativeMaterialSurface && widget.floating,
       ),
     );
     expect(surface, findsOneWidget);
@@ -162,7 +171,85 @@ void main() {
       closeTo(tester.getTopRight(button('move')).dx, .01),
     );
     expect(tester.takeException(), isNull);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets(
+    'iOS System has one native glass plate above navigation and leaves the last row reachable',
+    (tester) async {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final channels = <MethodChannel>[];
+      messenger.setMockMethodCallHandler(SystemChannels.platform_views, (
+        call,
+      ) async {
+        if (call.method == 'create') {
+          final args = call.arguments as Map;
+          final channel = MethodChannel('${args['viewType']}.${args['id']}');
+          channels.add(channel);
+          messenger.setMockMethodCallHandler(channel, (_) async => null);
+        }
+        return null;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(SystemChannels.platform_views, null);
+        for (final channel in channels) {
+          messenger.setMockMethodCallHandler(channel, null);
+        }
+      });
+      final controller = ScrollController(), count = ValueNotifier(1);
+      final style = ValueNotifier('system');
+      addTearDown(controller.dispose);
+      addTearDown(count.dispose);
+      addTearDown(style.dispose);
+      const navigation = 76.0;
+      await mount(
+        tester,
+        controller: controller,
+        count: count,
+        navigationInset: navigation,
+        style: style,
+      );
+      final host = find.byKey(
+        const ValueKey('shelf-selection.floating-actions'),
+      );
+      final plate = find.descendant(
+        of: host,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is UiKitView && widget.viewType == 'breeze.search.surface',
+        ),
+      );
+      expect(plate, findsOneWidget);
+      final params = tester.widget<UiKitView>(plate).creationParams as Map;
+      expect(params['panelRadius'], 26);
+      expect(params['readableContent'], isFalse);
+      expect(tester.getRect(plate), tester.getRect(host));
+      expect(tester.getBottomLeft(plate).dy, 640 - navigation - 12);
+      for (final id in ['move', 'remove']) {
+        final native = find.descendant(
+          of: button(id),
+          matching: find.byType(UiKitView),
+        );
+        final config = tester.widget<UiKitView>(native).creationParams as Map;
+        expect(config['bare'], isTrue);
+        expect(tester.getSize(native).shortestSide, greaterThanOrEqualTo(44));
+        expect(native.hitTestable(), findsOneWidget);
+      }
+      controller.jumpTo(controller.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getBottomLeft(find.text('作品 39')).dy,
+        lessThan(tester.getTopLeft(plate).dy),
+      );
+      style.value = 'breeze';
+      await tester.pumpAndSettle();
+      expect(plate, findsNothing);
+      expect(tester.getBottomLeft(host).dy, 640 - navigation - 12);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
 
   testWidgets(
     'only user downward drag hides; upward drag reveals and cancel stays available',
