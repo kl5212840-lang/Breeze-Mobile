@@ -1,32 +1,54 @@
 # Breeze Mobile
 
-Breeze Mobile 是 [Breeze](https://github.com/breeze-project-org/Breeze) 的独立维护分支。这里提供本分支的 iOS / iPadOS 和 Android 安装包及更新说明。
+Breeze Mobile 是基于上游 [Breeze](https://github.com/breeze-project-org/Breeze) 的个人维护分支，主要面向 iPhone 和 Android，用于漫画阅读和视频播放。
+
+这个分支按维护者的个人使用习惯重构了底部导航和常用页面布局，调整了从书架、搜索进入作品详情及返回的交互，并定制了阅读器和播放器控件、主题与玻璃样式。内容来源通过插件接入，也可以导入本地漫画。
+
+> 本分支仅为个人学习而维护和发布。请在授权范围内使用第三方内容。 [使用说明与免责声明](#使用说明与免责声明)
+
+## 致谢
+
+感谢上游 Breeze 的开发者 [windy](https://github.com/deretame) 和项目贡献者。 [上游 Breeze](https://github.com/breeze-project-org/Breeze)
+
+上游 Breeze 的 iOS 和 macOS 图片超分实现参考了 Aidoku 的思路与模型处理方式。感谢 [Aidoku](https://github.com/Aidoku/Aidoku)。
+
+| [![Sentry Logo](asset/sentry-wordmark-dark-400x119.png)](https://sentry.io/) | 感谢 **[Sentry](https://sentry.io/)** 为上游 Breeze 提供的错误监控赞助。 |
+| :--------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
 
 ## 本分支下载
 
-[最新发布和更新说明](https://github.com/kl5212840-lang/Breeze/releases/latest)
+[最新发布和更新说明](https://github.com/kl5212840-lang/Breeze-Mobile/releases/latest)
 
-- **iOS / iPadOS 15.0 及以上**。下载后需[自行签名安装](#ios-侧载)。[下载 3.0.38 IPA](https://github.com/kl5212840-lang/Breeze/releases/download/v3.0.38/Breeze-iOS-v3.0.38.ipa)
-- **Android 8.0 及以上（ARM64）**。[下载 3.0.38 APK](https://github.com/kl5212840-lang/Breeze/releases/download/v3.0.38/Breeze-Android-v3.0.38-arm64-v8a.apk)
+- **iPhone（iOS 15.0 及以上）**。下载后需[自行签名安装](#ios-侧载)。[下载 3.0.40 IPA](https://github.com/kl5212840-lang/Breeze-Mobile/releases/download/v3.0.40/Breeze-iOS-v3.0.40.ipa)
+- **Android 8.0 及以上（ARM64）**。[下载 3.0.40 APK](https://github.com/kl5212840-lang/Breeze-Mobile/releases/download/v3.0.40/Breeze-Android-v3.0.40-arm64-v8a.apk)
 
 iOS 和 Android 可在应用内检查本分支更新。升级前建议备份应用数据，安装包的 SHA-256 校验值见发布页的 `SHA256SUMS.txt`。
 
-插件可在应用内「插件商店」安装和更新。[本分支插件仓库](https://github.com/kl5212840-lang/Breeze-plugins)
+安装后，在应用的「发现」页打开「插件商店」，按需安装和更新插件。[本分支插件仓库](https://github.com/kl5212840-lang/Breeze-plugins)
 
-## 上游项目鸣谢
+## iOS 侧载
 
-感谢以下组织对开源社区的支持：
+从[本分支下载](#本分支下载)获取 IPA 后，可使用下列工具安装。覆盖安装时请沿用原来的签名账号和应用标识。
 
-| [![Sentry Logo](asset/sentry-wordmark-dark-400x119.png)](https://sentry.io/) | 上游 Breeze 获得 **[Sentry](https://sentry.io/)** 的错误监控赞助。 |
-| :--------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
+### AltStore
 
-同时感谢 **[Aidoku](https://github.com/Aidoku/Aidoku)** 项目。上游 Breeze 在 iOS / macOS 图片超分实现上参考了 Aidoku 的思路与模型处理方式。
+可使用 AltStore 签名安装 IPA，续签与使用说明见官方指南。
+
+- [AltStore 官方网站](https://altstore.io/)
+- [AltStore 官方图文指南（英文）](https://faq.altstore.io/)
+- [知乎：基于 AltStore 的越狱工具自签教程](https://zhuanlan.zhihu.com/p/143936759)
+- [哔哩哔哩：iOS无限自签IPA玩法](https://b23.tv/UbuuJTZ)
+
+### 其他安装方式
+
+- **Sideloadly** 支持在 Windows 和 macOS 上签名安装。 [官网与教程](https://sideloadly.io/)
+- **TrollStore（巨魔商店）** 的适用范围以[支持版本及安装指南](https://ios.cfw.guide/installing-trollstore/)为准。
 
 ## 项目开发指南
 
-插件开发文档见[上游插件开发指南](https://deretame.github.io/plugin-dev-docs/)。
+插件开发文档见[上游插件开发指南](https://breeze-project-org.github.io/plugin-dev-docs/)。
 
-[上游插件列表](https://github.com/deretame/Breeze-plugin-list)
+[上游插件列表](https://github.com/breeze-project-org/Breeze-plugin-list)
 
 > **注：** 插件功能仍在beta阶段，可能会有较大改动，不建议基于此开发插件，仅适合学习用途。
 
@@ -65,7 +87,7 @@ iOS 和 Android 可在应用内检查本分支更新。升级前建议备份应�
 
 ## 上游安装指南
 
-以下说明沿用上游项目。本分支的 iOS 和 Android 安装包见[本分支下载](#本分支下载)。
+以下为上游 Breeze 的各平台安装说明。Breeze Mobile 的移动端安装包见[本分支下载](#本分支下载)。
 
 ### 📱 Android/鸿蒙
 
@@ -187,24 +209,6 @@ brew uninstall --zap breeze
 >
 > _(备选方法：在“应用程序”文件夹中找到 Breeze，按住 `Control` 键点击应用图标，然后在弹出的菜单中选择“打开”。)_
 
-## iOS 侧载
-
-从[本分支发布页](https://github.com/kl5212840-lang/Breeze/releases/latest)下载 IPA 后，可使用下列工具安装。覆盖安装时请沿用原来的签名账号和应用标识。
-
-### AltStore
-
-可使用 AltStore 签名安装 IPA，续签与使用说明见官方指南。
-
-- [AltStore 官方网站](https://altstore.io/)
-- [AltStore 官方图文指南（英文）](https://faq.altstore.io/)
-- [知乎：基于 AltStore 的越狱工具自签教程](https://zhuanlan.zhihu.com/p/143936759)
-- [哔哩哔哩：iOS无限自签IPA玩法](https://b23.tv/UbuuJTZ)
-
-### 其他安装方式
-
-- **Sideloadly** 支持在 Windows 和 macOS 上签名安装。 [官网与教程](https://sideloadly.io/)
-- **TrollStore（巨魔商店）** 的适用范围以[支持版本及安装指南](https://ios.cfw.guide/installing-trollstore/)为准。
-
 ---
 
 ## 使用说明与免责声明
@@ -219,22 +223,19 @@ brew uninstall --zap breeze
    插件在提供功能时可能处理登录信息、会话和内容请求，请仅安装可信插件。阅读记录、收藏和账号数据可能保存在设备及你启用的备份或同步服务中；分享诊断前请检查敏感信息。
 5. **网络与可用性**
    第三方站点、接口、线路和验证规则可能变化，内容可能失效或暂时不可访问。应用无法保证第三方服务持续可用；重要本地数据请定期备份。
-6. **使用范围**
-   请遵守所在地区的法律法规、站点规则及年龄要求，并确认你有权访问、下载或分享相关内容。
+6. **第三方内容的使用范围**
+   访问、下载或分享插件接入的内容时，请确认你拥有相应权利，并遵守适用法律、来源站点规则和年龄要求。
 7. **问题反馈**
    内容、版权或站点账号问题请联系来源站点或权利人。应用与插件的功能问题请向相应项目反馈；提交截图和日志前请遮去账号、口令及其他敏感信息。
-8. **开源许可与责任边界**
-   软件以“原样”提供，不承诺无错误、不中断或适合特定用途。Breeze 及相关组件分别遵循其开源许可；担保与责任限制以相应许可和适用法律为准，本说明不排除法律规定不能免除的责任。
+8. **开源许可与责任**
+   软件按原样提供。软件的使用、修改和分发遵循项目的 MPL-2.0 许可及各组件的许可。担保、责任限制和法定权利以许可证和适用法律为准。 [项目许可证](LICENSE) · [MPL-2.0 第 6、7 节](https://www.mozilla.org/en-US/MPL/2.0/)
 
-本说明帮助你了解应用与第三方服务的边界，不替代开源许可或站点条款。可随时从“关于”或插件设置再次查看。
-
-项目的 [MPL-2.0 许可原文](LICENSE) 及第三方许可保持不变；担保与责任条款参见 [MPL 2.0 第6、7节](https://www.mozilla.org/en-US/MPL/2.0/)。本说明不构成来源站点的官方授权。
+应用内的使用说明可从「关于」或插件设置查看。
 
 ---
 
 ## 上游项目信息
 
-- 上游开发者 [windy](https://github.com/deretame)
 - [上游 Breeze 仓库](https://github.com/breeze-project-org/Breeze)
 - [上游 Telegram 社区](https://t.me/breeze_zh_cn)
 
