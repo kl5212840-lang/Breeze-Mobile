@@ -410,9 +410,6 @@ jobs:
       # - name: 克隆 rquickjs_playground
       #   run: git clone https://github.com/deretame/rquickjs_playground.git
 
-      - name: 安装打包依赖 (create-dmg)
-        run: brew install create-dmg
-
       - name: 设置 Dart SDK
         uses: dart-lang/setup-dart@v1
 
@@ -472,37 +469,6 @@ jobs:
           export PATH="$CARGO_HOME/bin:$PATH"
           rustup toolchain list
           fvm flutter build macos --release --split-debug-info=build/symbols/macos
-
-      - name: 校验架构并制作 DMG
-        shell: bash
-        run: |
-          set -euo pipefail
-          APP_PATH=$(find build/macos/Build/Products/Release -maxdepth 1 -name "*.app" -print -quit)
-          if [ -z "$APP_PATH" ]; then
-            echo "Failed to find built .app"
-            exit 1
-          fi
-
-          APP_NAME=$(basename "$APP_PATH")
-          APP_EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP_PATH/Contents/Info.plist")
-          lipo -verify_arch arm64 x86_64 "$APP_PATH/Contents/MacOS/$APP_EXECUTABLE"
-          DMG_NAME="Breeze-macOS.dmg"
-          create-dmg \
-            --volname "Breeze Installer" \
-            --window-pos 200 120 \
-            --window-size 600 400 \
-            --icon-size 100 \
-            --icon "$APP_NAME" 150 190 \
-            --hide-extension "$APP_NAME" \
-            --app-drop-link 450 190 \
-            "$DMG_NAME" \
-            "$APP_PATH"
-
-      - name: 上传 macOS DMG
-        uses: actions/upload-artifact@v6
-        with:
-          name: macos-dmg
-          path: Breeze-macOS.dmg
 
   # ══════════════════════════════════════════
   # 5. iOS 构建 (免签)
