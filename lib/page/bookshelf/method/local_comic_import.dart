@@ -40,9 +40,11 @@ const localComicImageExtensions = [
   'bmp',
 ];
 const _pendingImport = '.breeze-incomplete-import';
-const _maxPages = 20000;
-const _maxImageBytes = 128 * 1024 * 1024;
-const _maxBookBytes = 4 * 1024 * 1024 * 1024;
+const localComicMaxPages = 20000;
+const localComicMaxDirectoryDepth = 24;
+const localComicMaxDirectoryEntries = localComicMaxPages + 2000;
+const localComicMaxImageBytes = 128 * 1024 * 1024;
+const localComicMaxBookBytes = 4 * 1024 * 1024 * 1024;
 
 class LocalComicDuplicate implements Exception {
   const LocalComicDuplicate(this.title);
@@ -75,20 +77,23 @@ Future<List<LocalComicChapterInput>> scanLocalComicDirectory(
   var entries = 0;
   var pages = 0;
   Future<void> walk(Directory directory, List<String> names) async {
-    if (++directories > _maxPages || names.length > 24) {
+    if (++directories > localComicMaxPages ||
+        names.length > localComicMaxDirectoryDepth) {
       throw LocalComicInputError.tooLarge;
     }
     final images = <File>[];
     final children = <Directory>[];
     await for (final entry in directory.list(followLinks: false)) {
-      if (++entries > _maxPages + 2000) throw LocalComicInputError.tooLarge;
+      if (++entries > localComicMaxDirectoryEntries) {
+        throw LocalComicInputError.tooLarge;
+      }
       final name = p.basename(entry.path);
       if (name.startsWith('.') || name == '__MACOSX') continue;
       if (entry is File &&
           localComicImageExtensions.contains(
             p.extension(name).toLowerCase().substringOrEmpty,
           )) {
-        if (++pages > _maxPages) throw LocalComicInputError.tooLarge;
+        if (++pages > localComicMaxPages) throw LocalComicInputError.tooLarge;
         images.add(entry);
       } else if (entry is Directory) {
         children.add(entry);
@@ -188,7 +193,7 @@ Future<({String extension, int length})> readLocalComicImage(File file) async {
   final input = await file.open();
   try {
     final length = await input.length();
-    if (length > _maxImageBytes) throw LocalComicInputError.tooLarge;
+    if (length > localComicMaxImageBytes) throw LocalComicInputError.tooLarge;
     final bytes = await input.read(32);
     final extension = _imageExtension(bytes);
     if (extension == null) throw LocalComicInputError.invalidImage;
@@ -253,7 +258,9 @@ Future<ComicImportResult> _persistComic(
       for (final (imageIndex, source) in input.images.indexed) {
         final data = await readLocalComicImage(source);
         totalBytes += data.length;
-        if (totalBytes > _maxBookBytes) throw LocalComicInputError.tooLarge;
+        if (totalBytes > localComicMaxBookBytes) {
+          throw LocalComicInputError.tooLarge;
+        }
         final copy = await source.copy(
           p.join(staging.path, '${chapterIndex}_$imageIndex'),
         );

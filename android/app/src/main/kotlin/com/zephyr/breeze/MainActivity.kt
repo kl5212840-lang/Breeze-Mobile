@@ -28,7 +28,7 @@ open class MainActivity: FlutterFragmentActivity() {
         private const val TAG = "ImpellerConfig"
         private const val IMPELLER_CHANNEL = "impeller_config"
         private const val PREFS_NAME = "flutter_engine_config"
-        private const val KEY_FORCE_ENABLE_IMPELLER = "force_enable_impeller"
+        private const val KEY_USE_COMPATIBILITY_RENDERER = "use_compatibility_renderer"
 
         init {
             System.loadLibrary("windcore")
@@ -56,6 +56,7 @@ open class MainActivity: FlutterFragmentActivity() {
     private var videoSeekPreview: AndroidVideoSeekPreview? = null
     private var androidHlsAssets: AndroidHlsAssets? = null
     private var backupSecurity: BackupSecurityStore? = null
+    private var comicFolderPicker: AndroidComicFolderPicker? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         initRustlsPlatformVerifier(applicationContext)
@@ -64,15 +65,11 @@ open class MainActivity: FlutterFragmentActivity() {
 
     override fun createFlutterFragment(): FlutterFragment {
         val shellArgs = FlutterShellArgs.fromIntent(intent)
-        val forceEnableImpeller = isForceEnableImpeller()
-
-        if (!forceEnableImpeller) {
+        if (usesCompatibilityRenderer()) {
             shellArgs.add(FlutterShellArgs.ARG_DISABLE_IMPELLER)
-            Log.i(TAG, "Impeller is disabled by user setting on this device.")
-        }
-
-        if (forceEnableImpeller) {
-            Log.i(TAG, "Impeller force-enable switch is ON. Keeping Impeller enabled.")
+            Log.i(TAG, "Android renderer mode: compatibility")
+        } else {
+            Log.i(TAG, "Android renderer mode: automatic")
         }
 
         return FlutterFragment.withNewEngine()
@@ -94,6 +91,8 @@ open class MainActivity: FlutterFragmentActivity() {
         androidHlsAssets = AndroidHlsAssets(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         backupSecurity?.close()
         backupSecurity = BackupSecurityStore(this, flutterEngine.dartExecutor.binaryMessenger)
+        comicFolderPicker?.close()
+        comicFolderPicker = AndroidComicFolderPicker(this, flutterEngine.dartExecutor.binaryMessenger)
         
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "breeze.download.capacity")
             .setMethodCallHandler { call, result ->
@@ -157,18 +156,16 @@ open class MainActivity: FlutterFragmentActivity() {
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, IMPELLER_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
-                "setForceEnableImpeller" -> {
-                    val enable = call.argument<Boolean>("enable") ?: false
-                    saveForceEnableImpeller(enable)
-                    Log.i(TAG, "Updated force enable Impeller: $enable")
-                    result.success(null)
+                "setUseCompatibilityRenderer" -> {
+                    val enabled = call.argument<Boolean>("enabled")
+                    if (enabled == null) {
+                        result.error("invalid_argument", "Missing renderer preference", null)
+                    } else {
+                        saveUseCompatibilityRenderer(enabled)
+                        result.success(null)
+                    }
                 }
-                "getForceEnableImpeller" -> {
-                    result.success(isForceEnableImpeller())
-                }
-                "isImpellerForceEnableSupported" -> {
-                    result.success(true)
-                }
+                "getUseCompatibilityRenderer" -> result.success(usesCompatibilityRenderer())
                 else -> result.notImplemented()
             }
         }
@@ -267,6 +264,7 @@ open class MainActivity: FlutterFragmentActivity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (videoSystemActions?.onActivityResult(requestCode, resultCode, data) == true) return
         if (backupSecurity?.onActivityResult(requestCode, resultCode, data) == true) return
+        if (comicFolderPicker?.onActivityResult(requestCode, resultCode, data) == true) return
         if (requestCode == REQUEST_CODE_PICK_BACKUP_ZIP) {
             Log.i("FilePicker", "onActivityResult: resultCode=$resultCode, data=$data")
             val result = pendingFilePickerResult
@@ -313,6 +311,8 @@ open class MainActivity: FlutterFragmentActivity() {
         videoSeekPreview = null
         androidHlsAssets?.close()
         androidHlsAssets = null
+        comicFolderPicker?.close()
+        comicFolderPicker = null
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "breeze.download.capacity")
             .setMethodCallHandler(null)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
@@ -325,16 +325,18 @@ open class MainActivity: FlutterFragmentActivity() {
         super.onDestroy()
     }
 
-    private fun saveForceEnableImpeller(enable: Boolean) {
+    private fun saveUseCompatibilityRenderer(enabled: Boolean) {
         getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putBoolean(KEY_FORCE_ENABLE_IMPELLER, enable)
+            .putBoolean(KEY_USE_COMPATIBILITY_RENDERER, enabled)
             .apply()
     }
 
-    private fun isForceEnableImpeller(): Boolean {
+    private fun usesCompatibilityRenderer(): Boolean {
+        // The retired force-enable flag was off by default. Its false value
+        // cannot distinguish a normal install from an intentional opt-out.
         return getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(KEY_FORCE_ENABLE_IMPELLER, false)
+            .getBoolean(KEY_USE_COMPATIBILITY_RENDERER, false)
     }
 
     private fun getMemoryInfo(): Map<String, Long> {

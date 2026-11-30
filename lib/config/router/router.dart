@@ -2,6 +2,7 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:zephyr/config/router/router.gr.dart';
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 
 @AutoRouterConfig(replaceInRouteName: 'Screen|Page,Route')
 class AppRouter extends RootStackRouter {
@@ -13,14 +14,14 @@ class AppRouter extends RootStackRouter {
   List<AutoRoute> get routes => [
     AutoRoute(page: AppBootstrapRoute.page, initial: true),
     if (kDebugMode) AutoRoute(page: CoreMLUpscaleDebugRoute.page),
-    AutoRoute(page: NavigationBar.page),
+    AutoRoute(page: _coverSource(NavigationBar.page)),
     AutoRoute(page: LoginRoute.page),
-    AutoRoute(page: ComicListRoute.page),
+    AutoRoute(page: _coverSource(ComicListRoute.page)),
     AutoRoute(page: SourceShellRoute.page),
     AutoRoute(page: SourceSettingsHubRoute.page),
-    AutoRoute(page: DiscoverRoute.page),
-    AutoRoute(page: SearchResultRoute.page),
-    AutoRoute(page: SearchAggregateResultRoute.page),
+    AutoRoute(page: _coverSource(DiscoverRoute.page)),
+    AutoRoute(page: _coverSource(SearchResultRoute.page)),
+    AutoRoute(page: _coverSource(SearchAggregateResultRoute.page)),
     AutoRoute(page: ComicInfoRoute.page),
     AutoRoute(page: CommentsRoute.page),
     AutoRoute(page: PluginCommentsScaffoldRoute.page),
@@ -41,26 +42,38 @@ class AppRouter extends RootStackRouter {
     AutoRoute(page: AboutRoute.page),
     AutoRoute(page: FullRouteImageRoute.page),
     AutoRoute(page: ChangelogRoute.page),
-    AutoRoute(page: SearchRoute.page),
+    AutoRoute(page: _coverSource(SearchRoute.page)),
     AutoRoute(page: PluginStoreRoute.page),
     AutoRoute(page: PluginSettingsRoute.page),
     AutoRoute(page: PluginDetailRoute.page),
-    AutoRoute(page: PluginFunctionRoute.page),
-    AutoRoute(page: OldHomeRoute.page),
-    AutoRoute(page: OldRankingRoute.page),
+    AutoRoute(page: _coverSource(PluginFunctionRoute.page)),
+    AutoRoute(page: _coverSource(OldHomeRoute.page)),
+    AutoRoute(page: _coverSource(OldRankingRoute.page)),
     AutoRoute(page: MoreRoute.page),
     if (kDebugMode) AutoRoute(page: QjsRuntimeDebugRoute.page),
     AutoRoute(page: CacheSettingRoute.page),
     AutoRoute(page: RealSrSettingRoute.page),
     AutoRoute(page: BookshelfSettingRoute.page),
     AutoRoute(page: DataBackupRoute.page),
-    AutoRoute(page: ComicFollowRoute.page),
-    AutoRoute(page: DownloadCenterRoute.page),
+    AutoRoute(page: _coverSource(ComicFollowRoute.page)),
+    AutoRoute(page: _coverSource(DownloadCenterRoute.page)),
   ];
 
   @override
   List<AutoRouteGuard> get guards => [];
 }
+
+PageInfo _coverSource(PageInfo page) => page.copyWith(
+  builder: (data) {
+    final child = page.builder(data);
+    return CoverTransitionSourceHost(
+      child: switch (child) {
+        AutoRouteWrapper wrapper => WrappedRoute(child: wrapper),
+        _ => child,
+      },
+    );
+  },
+);
 
 void popToRoot(BuildContext context) {
   context.router.popUntil((route) => route.settings.name == 'NavigationBar');

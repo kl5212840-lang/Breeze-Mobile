@@ -6158,6 +6158,8 @@ void main() {
         );
         final originalLoads = web.loads.length;
         await tester.ensureVisible(google);
+        await _pump(tester);
+        expect(google.hitTestable(), findsOneWidget);
         await tester.tap(google);
         await _pump(tester);
         expect(find.text(t.videoSiteAccount.googleWebsiteNote), findsOneWidget);

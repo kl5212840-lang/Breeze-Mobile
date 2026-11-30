@@ -38,6 +38,7 @@ import 'package:zephyr/page/source_shell/view/source_video_content.dart';
 import 'package:zephyr/page/source_shell/source_back_button.dart';
 import 'package:zephyr/page/source_shell/source_native_controls.dart';
 import 'package:zephyr/widgets/collection_cover_privacy.dart';
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 import 'package:zephyr/widgets/app_interface_style.dart';
 import 'package:zephyr/page/source_shell/source_return_preferences.dart';
 import 'package:zephyr/page/video/video_native_navigation.dart';
@@ -63,30 +64,32 @@ class SourceShellPage extends StatelessWidget {
   final String initialSectionId;
 
   @override
-  Widget build(BuildContext context) => SourceExperienceBoundary(
-    source: source,
-    builder: (context) {
-      final visibility = context.select(
-        (GlobalSettingCubit? cubit) => (
-          cubit?.state.showSourceHome ?? true,
-          cubit?.state.showSourceSiteFavorites ?? true,
-        ),
-      );
-      final body = _SourceShellBody(
-        source: source,
-        sourceName: sourceName,
-        sections: sections,
-        initialSectionId: initialSectionId,
-        showHome: visibility.$1,
-        showSiteFavorites: visibility.$2,
-      );
-      return supportsBikaAccessLines(
-            source,
-            PluginRegistryService.I.getCachedPluginInfo(source),
-          )
-          ? BikaAccessLineGate(source: source, child: body)
-          : body;
-    },
+  Widget build(BuildContext context) => CoverTransitionSourceHost(
+    child: SourceExperienceBoundary(
+      source: source,
+      builder: (context) {
+        final visibility = context.select(
+          (GlobalSettingCubit? cubit) => (
+            cubit?.state.showSourceHome ?? true,
+            cubit?.state.showSourceSiteFavorites ?? true,
+          ),
+        );
+        final body = _SourceShellBody(
+          source: source,
+          sourceName: sourceName,
+          sections: sections,
+          initialSectionId: initialSectionId,
+          showHome: visibility.$1,
+          showSiteFavorites: visibility.$2,
+        );
+        return supportsBikaAccessLines(
+              source,
+              PluginRegistryService.I.getCachedPluginInfo(source),
+            )
+            ? BikaAccessLineGate(source: source, child: body)
+            : body;
+      },
+    ),
   );
 }
 

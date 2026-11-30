@@ -21,6 +21,8 @@ import 'package:zephyr/util/error_filter.dart';
 import 'package:zephyr/service/image_recovery.dart';
 import 'package:zephyr/service/page_read_tasks.dart';
 import 'package:zephyr/service/reader/comic_chapter_reading_progress.dart';
+import 'package:zephyr/widgets/comic_entry/models/unified_comic_list_item_mapper.dart';
+import 'package:zephyr/widgets/comic_simplify_entry/comic_simplify_entry_info.dart';
 import 'package:zephyr/plugin/bridge/plugin_session_write_fence.dart';
 import 'package:zephyr/plugin/bridge/plugin_config_bridge.dart'
     show
@@ -343,6 +345,15 @@ class GetComicInfoBloc extends Bloc<GetComicInfoEvent, GetComicInfoState> {
         favoriteId: event.comicId,
         historyId: event.comicId,
       ));
+      if (!refreshing) {
+        unawaited(
+          localRead.then((snapshot) {
+            if (!canCommit() || snapshot == null) return;
+            if (state.status == GetComicInfoStatus.success) return;
+            emit(state.copyWith(localStatus: _presentLocalStatus(snapshot)));
+          }),
+        );
+      }
       final progressRead = ComicChapterReadingProgress.instance
           .ensureLoaded()
           .catchError((Object error) {
@@ -454,13 +465,7 @@ class GetComicInfoBloc extends Bloc<GetComicInfoEvent, GetComicInfoState> {
           comicId: resolvedComicId,
           localStatus: localStatus == null
               ? null
-              : (
-                  isFavorite: localStatus.isFavorite,
-                  historySummary: _formatHistory(
-                    localStatus,
-                    normalComicInfo.eps,
-                  ),
-                ),
+              : _presentLocalStatus(localStatus, normalComicInfo.eps),
           recovering: false,
         ),
       );
@@ -547,6 +552,7 @@ typedef _ComicDetailStatusSnapshot = ({
   String chapterTitle,
   int pageIndex,
   DateTime? lastReadAt,
+  ComicSimplifyEntryInfo? cachedInfo,
 });
 
 Future<_ComicDetailStatusSnapshot?> _readComicDetailLocalStatus(
@@ -573,6 +579,7 @@ _ComicDetailStatusSnapshot _queryComicDetailLocalStatus(
       .query(
         UnifiedComicFavorite_.uniqueKey.equals(
           '${request.source}:${request.favoriteId}',
+          caseSensitive: true,
         ),
       )
       .build();
@@ -581,6 +588,7 @@ _ComicDetailStatusSnapshot _queryComicDetailLocalStatus(
       .query(
         UnifiedComicHistory_.uniqueKey.equals(
           '${request.source}:${request.historyId}',
+          caseSensitive: true,
         ),
       )
       .build();
@@ -588,18 +596,58 @@ _ComicDetailStatusSnapshot _queryComicDetailLocalStatus(
     final favorite = favoriteQuery.findFirst();
     final history = historyQuery.findFirst();
     final visible = history != null && !history.deleted ? history : null;
+    final isFavorite = favorite != null && !favorite.deleted;
     return (
-      isFavorite: favorite != null && !favorite.deleted,
+      isFavorite: isFavorite,
       chapterId: visible?.chapterId ?? '',
       chapterTitle: visible?.chapterTitle ?? '',
       pageIndex: visible?.pageIndex ?? 0,
       lastReadAt: visible?.lastReadAt,
+      cachedInfo: isFavorite
+          ? unifiedComicFromUnifiedFavorite(favorite).toSimplifyEntryInfo()
+          : visible != null
+          ? unifiedComicFromUnifiedHistory(visible).toSimplifyEntryInfo()
+          : _readDownloadedPreview(store, request),
     );
   } finally {
     favoriteQuery.close();
     historyQuery.close();
   }
 }
+
+ComicSimplifyEntryInfo? _readDownloadedPreview(
+  Store store,
+  _ComicDetailStatusKey request,
+) {
+  final query = store
+      .box<UnifiedComicDownload>()
+      .query(
+        UnifiedComicDownload_.uniqueKey
+            .equals(
+              '${request.source}:${request.favoriteId}',
+              caseSensitive: true,
+            )
+            .and(UnifiedComicDownload_.deleted.equals(false)),
+      )
+      .build();
+  try {
+    final download = query.findFirst();
+    return download == null
+        ? null
+        : unifiedComicFromUnifiedDownload(download).toSimplifyEntryInfo();
+  } finally {
+    query.close();
+  }
+}
+
+ComicDetailLocalStatus _presentLocalStatus(
+  _ComicDetailStatusSnapshot snapshot, [
+  List<normal.Ep> chapters = const [],
+]) => (
+  isFavorite: snapshot.isFavorite,
+  historySummary: _formatHistory(snapshot, chapters),
+  cachedInfo: snapshot.cachedInfo,
+);
 
 String _formatHistory(
   _ComicDetailStatusSnapshot status,

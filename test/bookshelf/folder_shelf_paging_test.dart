@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:worker_manager/worker_manager.dart';
 import 'package:zephyr/main.dart';
@@ -8,6 +9,7 @@ import 'package:zephyr/object_box/objectbox.g.dart';
 import 'package:zephyr/page/bookshelf/bloc/folder_shelf_bloc.dart';
 import 'package:zephyr/page/bookshelf/cubit/search_status.dart';
 import 'package:zephyr/page/bookshelf/models/shelf_page_mode.dart';
+import 'package:zephyr/page/search/method/keyword_search_scope.dart';
 import 'package:zephyr/page/bookshelf/service/comic_folder_service.dart';
 import 'package:zephyr/src/rust/frb_generated.dart';
 
@@ -58,6 +60,9 @@ void main() {
           .environment['FRB_DART_LOAD_EXTERNAL_LIBRARY_NATIVE_LIB_DIR']
           ?.isNotEmpty ==
       true;
+  const nativeLibraryRequired =
+      'Set FRB_DART_LOAD_EXTERNAL_LIBRARY_NATIVE_LIB_DIR to the directory '
+      'containing the host Rust library to run the 10,000-record fixture.';
   var nativeInitialized = false;
   setUpAll(() async {
     if (explicitNativeLibrary) {
@@ -174,8 +179,92 @@ void main() {
         );
         expect(_ids(bloc.state), ['${count - 1}']);
       },
+      skip: count == 10000 && !explicitNativeLibrary
+          ? nativeLibraryRequired
+          : false,
     );
   }
+
+  test(
+    '10,000-record queries preserve mode, scope, and legacy identity',
+    () async {
+      const size = 10000;
+      String metadata(int i) =>
+          '[{"type":"tags","name":"Tags","value":["${i == size - 1 ? 'rare-tag' : 'common'}"]}]';
+      final date = DateTime.utc(2026);
+      objectbox.unifiedFavoriteBox.putMany([
+        for (var i = 0; i < size; i++)
+          createTestFavorite('test:$i')
+            ..comicId = '$i'
+            ..title = 'Favorite $i'
+            ..metadata = metadata(i),
+        createTestFavorite('legacy-favorite')
+          ..comicId = '7'
+          ..title = 'Old favorite alias'
+          ..updatedAt = DateTime.utc(2000),
+      ]);
+      objectbox.comicLinkBox.putMany([
+        for (var i = 0; i < size; i++) _link('test:$i', timestamp: i),
+        _link('legacy-favorite'),
+      ]);
+      objectbox.unifiedHistoryBox.putMany([
+        for (var i = 0; i < size; i++)
+          createTestHistory(
+              'test:$i',
+              updatedAt: date.add(Duration(seconds: i)),
+            )
+            ..comicId = '$i'
+            ..title = 'History $i'
+            ..metadata = metadata(i),
+      ]);
+
+      for (final (mode, title) in [
+        (ShelfPageMode.favorite, 'Favorite'),
+        (ShelfPageMode.history, 'History'),
+      ]) {
+        final bloc = FolderShelfBloc(mode: mode);
+        addTearDown(bloc.close);
+        expect(await bloc.refresh(), isTrue, reason: bloc.state.error);
+        expect(bloc.state.totalComics, size);
+        for (final scope in [
+          KeywordSearchScope.all,
+          KeywordSearchScope.title,
+        ]) {
+          bloc.setKeywordScope(scope);
+          final query = SearchStatusState(keyword: '$title 9999');
+          final timer = Stopwatch()..start();
+          await _reload(bloc, FolderShelfLoadRequested(search: query));
+          debugPrint('10k $mode / $scope: ${timer.elapsedMilliseconds} ms');
+          expect(_ids(bloc.state), ['9999']);
+          expect(bloc.state.search, query);
+          expect(
+            bloc.state.comicSearchTexts.values.single,
+            contains('rare-tag'),
+          );
+          final anchorScope = bloc.loadedViewportScope;
+          expect(await bloc.refresh(), isTrue, reason: bloc.state.error);
+          expect(bloc.loadedViewportScope, anchorScope);
+          expect(_ids(bloc.state), ['9999']);
+        }
+        const tag = FolderShelfLoadRequested(
+          search: SearchStatusState(keyword: 'rare-tag'),
+        );
+        await _reload(bloc, tag);
+        expect(_ids(bloc.state), isEmpty);
+        bloc.setKeywordScope(KeywordSearchScope.all);
+        await _reload(bloc, tag);
+        expect(_ids(bloc.state), ['9999']);
+        await _reload(
+          bloc,
+          const FolderShelfLoadRequested(
+            search: SearchStatusState(keyword: 'Old favorite alias'),
+          ),
+        );
+        expect(_ids(bloc.state), isEmpty);
+      }
+    },
+    skip: explicitNativeLibrary ? false : nativeLibraryRequired,
+  );
 
   test(
     'continuation keeps directory, source, sort and storage generations separate',

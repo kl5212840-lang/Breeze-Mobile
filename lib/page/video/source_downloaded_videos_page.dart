@@ -540,6 +540,11 @@ class _SourceDownloadedVideosPageState
               onOpen: () => _managing
                   ? _toggleItems(work.episodes)
                   : unawaited(openSourceDownloadedWork(context, work)),
+              onOpenWithCover: (cover) => openSourceDownloadedWork(
+                context,
+                work,
+                coverTransition: cover,
+              ),
               onManage: () => _manageItems(work.episodes),
               onRemove: () => unawaited(_deleteItems(work.episodes)),
             );

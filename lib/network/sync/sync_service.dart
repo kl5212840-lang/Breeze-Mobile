@@ -53,6 +53,7 @@ const String _appearanceBlockName = 'appearance';
 const String _navigationBlockName = 'mainNavigation';
 const String _libraryBlockName = 'library';
 const String _comicConcurrencyField = 'comicDownloadConcurrency';
+const String _coverTransitionField = 'coverTransitionEnabled';
 const String _readerStatusBarField = 'showSystemStatusBar';
 const String _readerBlockName = 'reader';
 const String _pluginsBlockName = 'plugins';
@@ -601,22 +602,27 @@ Future<SyncRunResult> autoSync(
   archive_ops.SyncArchiveCodecs codecs = const archive_ops.SyncArchiveCodecs(),
   archive_ops.SyncArchiveHooks? hooks,
   AppearanceGalleryResolver? resolveGalleryConflict,
-}) => runExclusiveStorageOperation(() async {
-  final current = globalSettingCubit?.state ?? state;
-  if (archives == null && !isSyncServiceConfigured(current)) {
-    return const SyncRunResult();
-  }
-  return archive_ops.runArchiveSync(
-    state: current,
-    direction: SyncDirection.recordsOnly,
-    globalSettingCubit: globalSettingCubit,
-    comicFollowCubit: comicFollowCubit,
-    archives: archives,
-    codecs: codecs,
-    hooks: hooks,
-    resolveGalleryConflict: resolveGalleryConflict,
-  );
-});
+}) async {
+  if (_syncOperations.automaticSyncPaused) return const SyncRunResult();
+  return runExclusiveStorageOperation(() async {
+    // A queued timer can reach the front after the user starts a preview.
+    if (_syncOperations.automaticSyncPaused) return const SyncRunResult();
+    final current = globalSettingCubit?.state ?? state;
+    if (archives == null && !isSyncServiceConfigured(current)) {
+      return const SyncRunResult();
+    }
+    return archive_ops.runArchiveSync(
+      state: current,
+      direction: SyncDirection.recordsOnly,
+      globalSettingCubit: globalSettingCubit,
+      comicFollowCubit: comicFollowCubit,
+      archives: archives,
+      codecs: codecs,
+      hooks: hooks,
+      resolveGalleryConflict: resolveGalleryConflict,
+    );
+  });
+}
 
 /// The collection's library-only command enters the same storage boundary as
 /// full sync and file backups. Full sync already owns it when it runs this channel.
@@ -1489,7 +1495,7 @@ List<Map<String, dynamic>> _portablePluginConfigRows(dynamic rows) => [
     {
       ...row,
       if (row['name'] is String && row['config'] is String)
-        'config': stripCopyDeviceRouteSettings(
+        'config': stripDeviceRouteSettings(
           row['name'] as String,
           row['config'] as String,
         ),
@@ -1777,6 +1783,8 @@ Map<String, Map<String, dynamic>> _extractSyncableSettingsBlocks(
       'retryDownloadUntilSuccess': json['retryDownloadUntilSuccess'],
       if (includeDevicePreferences)
         _comicConcurrencyField: json[_comicConcurrencyField],
+      if (includeDevicePreferences)
+        _coverTransitionField: json[_coverTransitionField],
       'videoDownloadConcurrency': json['videoDownloadConcurrency'],
       'downloadWifiOnly': json['downloadWifiOnly'],
       'downloadCompletionNotice': json['downloadCompletionNotice'],
@@ -1798,6 +1806,7 @@ Map<String, Map<String, dynamic>> _extractSyncableSettingsBlocks(
 }
 
 void _removeDevicePreferences(String block, Map<String, dynamic> data) {
+  data.remove(_coverTransitionField);
   if (block == _libraryBlockName) data.remove(_comicConcurrencyField);
   if (block == _readerBlockName) data.remove(_readerStatusBarField);
 }
@@ -1824,7 +1833,7 @@ bool _matchesPrereleaseBlockHash(
   final data = _extractSyncableSettingsBlocks(
     state,
     includeDevicePreferences: true,
-  )[block]!;
+  )[block]!..remove(_coverTransitionField);
   for (final value in values) {
     data[field] = value;
     if (_calculateStructuredMd5(data) == hash) return true;
@@ -2275,7 +2284,7 @@ void _persistPluginBlockData(
           localConfigByName[name]!.config,
         );
       }
-      localConfigByName[name]!.config = preserveCopyDeviceRouteSettings(
+      localConfigByName[name]!.config = preserveDeviceRouteSettings(
         name,
         existing?.config,
         localConfigByName[name]!.config,

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 import 'package:zephyr/config/global/global_setting.dart';
+import 'package:zephyr/config/global/navigation_appearance.dart';
 import 'package:zephyr/i18n/strings.g.dart';
 import 'package:zephyr/page/discover/service/discover_plugin_visibility.dart';
 import 'package:zephyr/page/discover/view/plugin_visibility_sheet.dart';
@@ -15,7 +16,9 @@ import 'package:zephyr/page/setting/global/appearance_setting_page.dart';
 import 'package:zephyr/page/setting/global/switch_style_setting_page.dart';
 import 'package:zephyr/service/local_appearance_images.dart';
 import 'package:zephyr/widgets/app_interface_style.dart';
+import 'package:zephyr/widgets/android_glass_plate.dart';
 import 'package:zephyr/widgets/breeze_control_colors.dart';
+import 'package:zephyr/widgets/breeze_overlay_theme.dart';
 import 'package:zephyr/widgets/breeze_switch.dart';
 import 'package:zephyr/widgets/breeze_theme_colors.dart';
 import 'package:zephyr/widgets/collection_cover_privacy.dart';
@@ -51,7 +54,89 @@ void main() {
     }
   });
 
-  testWidgets('Android keeps the same appearance options across styles', (
+  testWidgets(
+    'Android glass preview follows the drag before committing the preference',
+    (tester) async {
+      final cubit = GlobalSettingCubit();
+      final style = ValueNotifier('system');
+      addTearDown(cubit.close);
+      addTearDown(style.dispose);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 1100);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      cubit.updateState(
+        (state) =>
+            state.copyWith(navigationTransparency: minNavigationTransparency),
+      );
+      Color? alertColor;
+      await tester.pumpWidget(
+        BlocProvider.value(
+          value: cubit,
+          child: AppInterfaceStyleScope(
+            style: style,
+            child: MaterialApp(
+              builder: (context, child) {
+                alertColor = BreezeOverlayTheme.alertSurfaceOf(context);
+                return child!;
+              },
+              home: const AppearanceSettingPage(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(alertColor?.a, closeTo(.98, .001));
+
+      final slider = find.byKey(
+        const ValueKey('settings.navigation-transparency'),
+      );
+      final refractionSlider = find.byKey(
+        const ValueKey('settings.glass-refraction-strength'),
+      );
+      await tester.ensureVisible(slider);
+      await tester.pumpAndSettle();
+      final rect = tester.getRect(slider);
+      final preview = find.byWidgetPredicate(
+        (widget) =>
+            widget is AndroidGlassPlate &&
+            widget.role == AndroidGlassRole.navigation,
+      );
+      expect(refractionSlider, findsOneWidget);
+      expect(tester.getTopLeft(refractionSlider).dy, greaterThan(rect.bottom));
+      expect(tester.widget<Slider>(refractionSlider).onChanged, isNull);
+      expect(
+        tester.widget<AndroidGlassPlate>(preview).refractionStrength,
+        defaultGlassRefractionStrength,
+      );
+      final gesture = await tester.startGesture(
+        Offset(rect.right - 25, rect.center.dy),
+      );
+      await gesture.moveTo(Offset(rect.left + 2, rect.center.dy));
+      await tester.pump();
+      expect(
+        tester.widget<AndroidGlassPlate>(preview).transparency,
+        maxNavigationTransparency,
+      );
+      expect(cubit.state.navigationTransparency, minNavigationTransparency);
+      expect(alertColor?.a, closeTo(.98, .001));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(cubit.state.navigationTransparency, maxNavigationTransparency);
+      expect(
+        cubit.state.glassRefractionStrength,
+        defaultGlassRefractionStrength,
+      );
+      expect(alertColor?.a, closeTo(.84, .001));
+      style.value = 'breeze';
+      await tester.pumpAndSettle();
+      expect(refractionSlider, findsNothing);
+      expect(alertColor?.a, 1);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets('Android keeps shared appearance options across styles', (
     tester,
   ) async {
     final cubit = GlobalSettingCubit();
@@ -88,18 +173,16 @@ void main() {
       matching: find.byType(ListTile),
     );
     final paint = find.descendant(of: amoled, matching: find.byKey(_paintKey));
-    final groups = find.byType(SettingSection);
-    List<String> headings() => tester
-        .widgetList<SettingSection>(groups)
-        .map((section) => section.title)
-        .toList();
+    final glassTint = find.byKey(
+      const ValueKey('settings.navigation-transparency'),
+    );
 
     expect(entry, findsOneWidget);
     expect(paint, findsNothing);
-    final systemHeadings = headings();
+    expect(glassTint, findsOneWidget);
     expect(
       tester.widget<SettingSection>(displaySection).title,
-      t.settings.appearanceOptions,
+      t.settings.languageAndText,
     );
     await tester.tap(entry);
     await tester.pumpAndSettle();
@@ -119,16 +202,34 @@ void main() {
     expect(cubit.state.switchStyle, BreezeSwitchStyle.ring);
     Navigator.of(tester.element(picker)).pop();
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text(t.settings.amoled),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     expect(paint, findsOneWidget);
 
     style.value = 'breeze';
     await tester.pumpAndSettle();
-    expect(headings(), systemHeadings);
+    await tester.scrollUntilVisible(
+      font,
+      -120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(glassTint, findsNothing);
     expect(entry, findsOneWidget);
     expect(
       tester.widget<SettingSection>(displaySection).title,
-      t.settings.appearanceOptions,
+      t.settings.languageAndText,
     );
+    await tester.scrollUntilVisible(
+      find.text(t.settings.amoled),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     expect(paint, findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());

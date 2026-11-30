@@ -39,6 +39,7 @@ import 'package:zephyr/plugin/bridge/plugin_session_write_fence.dart';
 import 'package:zephyr/widgets/collection_toolbar_metrics.dart';
 import 'package:zephyr/widgets/image_recovery_region.dart';
 import 'package:zephyr/widgets/source_page_divider.dart';
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 import 'package:zephyr/widgets/toast.dart';
 import 'package:zephyr/widgets/short_alert.dart';
 import 'package:zephyr/config/router/router.gr.dart' show ComicInfoRoute;
@@ -939,6 +940,9 @@ class _SearchResultPageState extends State<_SearchResultPage>
                 comicId: found.id,
                 type: ComicEntryType.normal,
                 from: found.from,
+                shelfPreview: ShelfComicPreview(
+                  info: found.toSimplifyEntryInfo(),
+                ),
               ),
             ),
     );

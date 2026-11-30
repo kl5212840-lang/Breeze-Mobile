@@ -35,7 +35,7 @@ class TaskDialogSurface extends StatelessWidget {
       clipBehavior: Clip.none,
       child: NativeMaterialSurface(
         radius: borderRadius.topLeft.x,
-        androidGlass: true,
+        androidBackdrop: true,
         floating: android,
         readableContent: true,
         child: child,

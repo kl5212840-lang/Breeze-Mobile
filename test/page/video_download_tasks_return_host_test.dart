@@ -627,13 +627,19 @@ void main() {
             await tester.tap(find.byTooltip(t.videoPlayback.fullscreen));
             tester.view.physicalSize = const Size(844, 390);
             await tester.pump();
-            await tester.pump(const Duration(milliseconds: 400));
           }
           final download = find.byKey(
             ValueKey(
               fullscreen ? 'video-resolved-download' : 'video-inline.download',
             ),
           );
+          if (fullscreen) {
+            await _until(
+              tester,
+              () => download.hitTestable().evaluate().isNotEmpty,
+              'the fullscreen download action is available after rotation',
+            );
+          }
           await tester.ensureVisible(download);
           await tester.tap(download);
           await _until(

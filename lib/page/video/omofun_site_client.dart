@@ -427,9 +427,27 @@ class OmoSiteClient extends ChangeNotifier {
   bool _disposed = false;
   int _accountEpoch = 0;
   bool _writing = false;
+  int _commentSession = 0, _replyCacheEpoch = 0;
+  int get commentSession => _commentSession;
+  final _firstReplies =
+      <(String, String, String), (DateTime, Map<String, dynamic>)>{};
+  final _replyReads =
+      <(int, String, String, String), Future<Map<String, dynamic>>>{};
+
+  void _clearCommentSession() {
+    _commentSession++;
+    _invalidateReplyPages();
+  }
+
+  void _invalidateReplyPages() {
+    _replyCacheEpoch++;
+    _firstReplies.clear();
+    _replyReads.clear();
+  }
 
   void invalidateAccount() {
     _accountEpoch++;
+    if (account == null) _clearCommentSession();
     _setAccount(null);
   }
 
@@ -526,7 +544,11 @@ class OmoSiteClient extends ChangeNotifier {
   }
 
   void _setAccount(OmoSiteAccount? value) {
-    if (value?.id != account?.id) revision++;
+    if (value?.id != account?.id) {
+      revision++;
+      // Initial discovery of an existing cookie does not change its session.
+      if (account != null) _clearCommentSession();
+    }
     account = value;
     if (!_disposed) notifyListeners();
   }
@@ -649,6 +671,7 @@ class OmoSiteClient extends ChangeNotifier {
     _writing = true;
     final identity = account?.id;
     try {
+      _invalidateReplyPages();
       final result = await _call(liked ? 'commentLike' : 'commentUnlike', {
         'commentId': commentId,
       });
@@ -662,6 +685,7 @@ class OmoSiteClient extends ChangeNotifier {
         );
       }
     } finally {
+      _invalidateReplyPages();
       _writing = false;
     }
   }
@@ -867,17 +891,67 @@ class OmoSiteClient extends ChangeNotifier {
     );
   }
 
+  Map<String, dynamic>? cachedFirstReplies(
+    String vodId,
+    String episodeId,
+    String commentId,
+  ) {
+    final entry = _firstReplies[(vodId, episodeId, commentId)];
+    if (_disposed ||
+        entry == null ||
+        DateTime.now().difference(entry.$1) > const Duration(minutes: 1)) {
+      return null;
+    }
+    return entry.$2;
+  }
+
+  Future<Map<String, dynamic>> readFirstReplies(
+    String vodId,
+    String episodeId,
+    String commentId,
+  ) {
+    final cacheKey = (vodId, episodeId, commentId);
+    final cacheEpoch = _replyCacheEpoch;
+    final requestKey = (cacheEpoch, vodId, episodeId, commentId);
+    return _replyReads.putIfAbsent(requestKey, () async {
+      try {
+        final result = await comments(
+          vodId: vodId,
+          episodeId: episodeId,
+          commentId: commentId,
+        );
+        if (cacheEpoch == _replyCacheEpoch && result['kind'] == 'replies') {
+          _firstReplies.remove(cacheKey);
+          if (_firstReplies.length >= 24) {
+            _firstReplies.remove(_firstReplies.keys.first);
+          }
+          _firstReplies[cacheKey] = (DateTime.now(), result);
+        }
+        return result;
+      } finally {
+        _replyReads.remove(requestKey);
+      }
+    });
+  }
+
   Future<Map<String, dynamic>> comments({
     required String vodId,
     required String episodeId,
     String? commentId,
     int offset = 0,
-  }) => _call(commentId == null ? 'comments' : 'replies', {
-    'vodId': vodId,
-    'episodeId': episodeId,
-    'offset': offset,
-    'commentId': ?commentId,
-  });
+  }) async {
+    final session = commentSession;
+    final result = await _call(commentId == null ? 'comments' : 'replies', {
+      'vodId': vodId,
+      'episodeId': episodeId,
+      'offset': offset,
+      'commentId': ?commentId,
+    });
+    if (session != commentSession) {
+      throw const OmoSiteException('accountChanged');
+    }
+    return result;
+  }
 
   Future<Map<String, dynamic>> discussions(String vodId, {String? pageUrl}) =>
       _call('discussions', {'vodId': vodId, 'pageUrl': ?pageUrl});
@@ -890,8 +964,8 @@ class OmoSiteClient extends ChangeNotifier {
 
   @override
   void dispose() {
-    // Source-comment requests are read-only and have no persistent cache.
     _disposed = true;
+    _clearCommentSession();
     _accountEpoch++;
     account = null;
     super.dispose();

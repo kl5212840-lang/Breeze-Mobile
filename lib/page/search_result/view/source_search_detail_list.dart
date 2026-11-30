@@ -3,6 +3,7 @@ import 'package:auto_route/auto_route.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:zephyr/config/router/router.gr.dart';
 import 'package:zephyr/i18n/strings.g.dart';
+import 'package:zephyr/page/comic_info/method/comic_work_metadata.dart';
 import 'package:zephyr/network/http/plugin/qjs_download_runtime.dart'
     show normalizePluginId;
 import 'package:zephyr/widgets/collection_cover_fit.dart';
@@ -16,6 +17,7 @@ import 'package:zephyr/service/comic_like_updates.dart';
 import 'package:zephyr/widgets/comic_entry/models/models.dart';
 import 'package:zephyr/widgets/comic_entry/comic_record_time.dart';
 import 'package:zephyr/widgets/comic_simplify_entry/cover.dart';
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 import 'package:zephyr/widgets/comic_simplify_entry/jm_cover_like_badge.dart';
 import 'package:zephyr/widgets/work_list_divider.dart';
 import 'package:zephyr/widgets/source_page_divider.dart';
@@ -173,10 +175,16 @@ class SourceSearchDetailTile extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => CoverTransitionSource(
+    key: ValueKey((entry.from, entry.id)),
+    builder: _buildTile,
+  );
+
+  Widget _buildTile(BuildContext context, ShelfCoverAnchor anchor) {
     Widget coverImage({BoxFit fit = BoxFit.cover}) {
       final likeCounts = JmCoverLikeScope.maybeOf(context, entry.from);
       final image = CoverWidget(
+        key: anchor.coverKey,
         fileServer: entry.cover.url,
         path: entry.cover.cachePath,
         id: entry.id,
@@ -186,6 +194,8 @@ class SourceSearchDetailTile extends StatelessWidget {
         height: collectionLayout ? 120 : 116,
         fit: fit,
         containBackground: collectionLayout,
+        shelfAnchor: anchor,
+        shelfHeroEnabled: true,
       );
       if (likeCounts == null) return image;
       return JmCoverLikeVisibility(
@@ -208,8 +218,21 @@ class SourceSearchDetailTile extends StatelessWidget {
       key: ValueKey('detail-${entry.id}'),
       onLongPress: onLongPress,
       onTap: () async {
+        if (ModalRoute.isCurrentOf(context) == false) return;
+        final preview = await CoverWidget.captureComicPreview(
+          entry.toSimplifyEntryInfo(),
+          anchor,
+        );
+        if (!context.mounted || ModalRoute.isCurrentOf(context) == false) {
+          return;
+        }
         await context.pushRoute(
-          ComicInfoRoute(comicId: entry.id, type: type, from: entry.from),
+          ComicInfoRoute(
+            comicId: entry.id,
+            type: type,
+            from: entry.from,
+            shelfPreview: preview,
+          ),
         );
         if (context.mounted) _returned(context);
       },
@@ -445,9 +468,25 @@ class ComicDetailedCaption extends StatelessWidget {
       style: color == null ? detailStyle : detailStyle.copyWith(color: color),
     );
 
+    final metadataReader = showMetadata
+        ? comicWorkMetadataReader(
+            source: entry.from,
+            comicId: entry.id,
+            title: entry.title,
+            extern: entry.extern,
+            includeLikes: likeCounts == null,
+          )
+        : null;
     return DetailedMetadata(
       title: display(entry.title),
-      fields: showMetadata ? metadata : const [],
+      fields: showMetadata
+          ? orderComicWorkFields(
+              metadata,
+              keepSourceFirst: sourceName.isNotEmpty,
+            )
+          : const [],
+      loadDetails: metadataReader?.load,
+      prefillDetails: metadataReader?.prefill,
       additional: !showMetadata || likeCounts == null
           ? null
           : (context) => ListenableBuilder(

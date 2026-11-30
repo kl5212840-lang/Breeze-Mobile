@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:zephyr/page/bookshelf/service/shelf_facet_adapters.dart';
+import 'package:zephyr/page/video/native_video_controls.dart';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -302,7 +303,18 @@ void main() {
       bloc.add(FolderShelfToggleComicSelection(_key('child')));
       await wait(() => bloc.state.selectedComicKeys.contains(_key('child')));
       await tester.pump(const Duration(milliseconds: 300));
-      await tester.tap(find.byKey(ValueKey('comic-shelf.$action')));
+      if (action == 'copy') {
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(const ValueKey('comic-shelf.floating-actions')),
+            matching: find.byType(NativeVideoMenu),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(t.bookshelf.copyTo));
+      } else {
+        await tester.tap(find.byKey(const ValueKey('comic-shelf.move')));
+      }
       await tester.pumpAndSettle();
       final destination = find.byKey(ValueKey('shelf-folder.$path'));
       expect(tester.widget<ListTile>(destination).onTap, isNotNull);

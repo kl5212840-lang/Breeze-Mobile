@@ -1,7 +1,9 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as glass;
 import 'package:material_ui/material_ui.dart';
+import 'package:zephyr/config/global/navigation_appearance.dart';
 import 'package:zephyr/page/video/native_video_controls.dart';
 import 'package:zephyr/page/video/video_interaction.dart';
 import 'package:zephyr/page/video/video_selection_panel.dart';
@@ -38,7 +40,7 @@ void main() {
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets(
-    'Android glass stays in opted-in surfaces with a contrast fallback',
+    'Android system style covers shared panels with one opt-in backdrop',
     (tester) async {
       final style = ValueNotifier('system');
       addTearDown(style.dispose);
@@ -51,7 +53,7 @@ void main() {
               body: Column(
                 children: [
                   NativeMaterialSurface(
-                    androidGlass: true,
+                    androidBackdrop: true,
                     child: SizedBox(width: 200, height: 120),
                   ),
                   NativeMaterialSurface(
@@ -64,25 +66,118 @@ void main() {
         ),
       );
       await tester.pumpWidget(view(highContrast: false));
+      expect(find.byType(AndroidGlassPlate), findsNWidgets(2));
       expect(find.byType(BackdropFilter), findsOneWidget);
       expect(find.byType(UiKitView), findsNothing);
       style.value = 'breeze';
       await tester.pump();
+      expect(find.byType(AndroidGlassPlate), findsNothing);
       expect(find.byType(BackdropFilter), findsNothing);
       style.value = 'system';
       await tester.pumpWidget(view(highContrast: true));
+      expect(find.byType(AndroidGlassPlate), findsNothing);
       expect(find.byType(BackdropFilter), findsNothing);
       expect(tester.takeException(), isNull);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
-  test('Android navigation honors the full transparency setting', () {
-    expect(AndroidGlassPlate.navigationOpacity(-1), .98);
-    expect(AndroidGlassPlate.navigationOpacity(6), .94);
-    expect(AndroidGlassPlate.navigationOpacity(30), .70);
-    expect(AndroidGlassPlate.navigationOpacity(50), .50);
-    expect(AndroidGlassPlate.navigationOpacity(99), .50);
+  test('Android glass tint keeps clear and tinted endpoints readable', () {
+    double opacity(int transparency, Brightness brightness) =>
+        AndroidGlassPlate.tintOpacity(
+          AndroidGlassRole.navigation,
+          transparency,
+          brightness: brightness,
+        );
+    expect(opacity(-1, Brightness.light), closeTo(.76, .001));
+    expect(opacity(30, Brightness.light), inExclusiveRange(.22, .76));
+    expect(opacity(99, Brightness.light), closeTo(.22, .001));
+    expect(opacity(-1, Brightness.dark), closeTo(.80, .001));
+    expect(opacity(30, Brightness.dark), inExclusiveRange(.34, .80));
+    expect(opacity(99, Brightness.dark), closeTo(.34, .001));
+    for (final role in AndroidGlassRole.values) {
+      for (final brightness in Brightness.values) {
+        final clear = AndroidGlassPlate.tintOpacity(
+          role,
+          50,
+          brightness: brightness,
+        );
+        final tinted = AndroidGlassPlate.tintOpacity(
+          role,
+          2,
+          brightness: brightness,
+        );
+        expect(tinted, greaterThan(clear), reason: '$role / $brightness');
+      }
+    }
+  });
+
+  testWidgets(
+    'Android navigation glass softens its frost toward the clear endpoint',
+    (tester) async {
+      Future<double> frostOpacity(
+        Brightness brightness,
+        int transparency,
+      ) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(brightness: brightness),
+            home: Scaffold(
+              body: SizedBox(
+                width: 200,
+                height: 58,
+                child: AndroidGlassPlate(
+                  role: AndroidGlassRole.navigation,
+                  corners: BorderRadius.circular(29),
+                  transparency: transparency,
+                ),
+              ),
+            ),
+          ),
+        );
+        return tester
+            .widget<glass.AdaptiveGlass>(find.byType(glass.AdaptiveGlass))
+            .settings
+            .frostOpacity;
+      }
+
+      for (final brightness in Brightness.values) {
+        final clear = await frostOpacity(brightness, maxNavigationTransparency);
+        final middle = await frostOpacity(brightness, 26);
+        final tinted = await frostOpacity(
+          brightness,
+          minNavigationTransparency,
+        );
+        expect(clear, lessThan(.4));
+        expect(middle, inExclusiveRange(clear, tinted));
+        expect(tinted, closeTo(.56, .001));
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  test('refraction increases with the slider and stays inside the bevel', () {
+    for (final navigation in [true, false]) {
+      double reach(int value) {
+        final optics = AndroidGlassPlate.refractionFor(
+          value,
+          navigation: navigation,
+        );
+        return (optics.refractiveIndex - 1) * optics.thickness * 8 / 3;
+      }
+
+      expect(reach(0), 0);
+      expect(reach(100), closeTo(navigation ? 28 : 19, .001));
+      for (var value = 1; value <= 100; value++) {
+        expect(reach(value), greaterThan(reach(value - 1)));
+      }
+    }
+    final opticalDefault = AndroidGlassPlate.refractionFor(
+      defaultGlassRefractionStrength,
+      navigation: true,
+    );
+    expect(opticalDefault.thickness, 34);
+    expect(opticalDefault.refractiveIndex, closeTo(1.281, .001));
   });
 
   testWidgets(
@@ -93,13 +188,11 @@ void main() {
             MaterialApp(
               home: MediaQuery(
                 data: MediaQueryData(highContrast: highContrast),
-                child: const Scaffold(
+                child: Scaffold(
                   body: NativeMaterialSurface(
                     systemStyle: true,
-                    androidGlass: true,
-                    androidBackdrop: false,
-                    androidNavigationTransparency: 50,
-                    child: SizedBox(width: 200, height: 64),
+                    androidRole: AndroidGlassRole.navigation,
+                    child: const SizedBox(width: 200, height: 64),
                   ),
                 ),
               ),
@@ -110,7 +203,14 @@ void main() {
         find.byType(AndroidGlassPlate),
       );
       expect(plate.role, AndroidGlassRole.navigation);
-      expect(plate.androidNavigationTransparency, 50);
+      expect(plate.transparency, isNull);
+      glass.LiquidGlassSettings material() => tester
+          .widget<glass.AdaptiveGlass>(find.byType(glass.AdaptiveGlass))
+          .settings;
+      expect(material().bodyMode, glass.GlassBodyMode.clear);
+      expect(material().glassColor.a, closeTo(.22, .001));
+      expect(material().rimShade, 0);
+      expect(material().blur, greaterThan(0));
       expect(find.byType(BackdropFilter), findsNothing);
       await showNavigation(highContrast: true);
       expect(find.byType(AndroidGlassPlate), findsNothing);

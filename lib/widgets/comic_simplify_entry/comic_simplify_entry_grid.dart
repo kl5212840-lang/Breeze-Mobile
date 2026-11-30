@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:zephyr/widgets/comic_simplify_entry/comic_simplify_entry.dart';
 import 'package:zephyr/widgets/comic_simplify_entry/comic_simplify_entry_info.dart';
 import 'package:zephyr/type/enum.dart';
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 
 SliverGridDelegate buildComicSimplifyEntryGridDelegate({
   double mainAxisSpacing = 15,
@@ -23,6 +24,7 @@ class BaseComicGridSliver extends StatelessWidget {
   final VoidCallback? refresh;
   final ValueChanged<String>? onDeleteSuccess;
   final ValueChanged<ComicSimplifyEntryInfo>? onEntryTap;
+  final Future<void> Function(ShelfComicPreview)? onOpenWithPreview;
   final void Function(
     ComicSimplifyEntryInfo info,
     LongPressStartDetails details,
@@ -45,6 +47,7 @@ class BaseComicGridSliver extends StatelessWidget {
     this.refresh,
     this.onDeleteSuccess,
     this.onEntryTap,
+    this.onOpenWithPreview,
     this.onEntryLongPress,
     this.onEntrySecondaryTapDown,
     this.isEntrySelected,
@@ -71,6 +74,7 @@ class BaseComicGridSliver extends StatelessWidget {
             refresh: refresh,
             onDeleteSuccess: onDeleteSuccess,
             onTapOverride: onEntryTap,
+            onOpenWithPreview: onOpenWithPreview,
             onLongPressOverride: onEntryLongPress,
             onSecondaryTapDown: onEntrySecondaryTapDown,
             isSelected: isEntrySelected?.call(entries[index]) ?? false,

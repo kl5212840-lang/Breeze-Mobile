@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import 'package:zephyr/main.dart';
 import 'package:zephyr/network/http/plugin/qjs_network_route.dart';
+import 'package:zephyr/network/line_measurement_scope.dart';
 import 'package:zephyr/network/sync/plugin_config_merge.dart';
 import 'package:zephyr/object_box/model.dart';
 import 'package:zephyr/object_box/objectbox.g.dart';
@@ -215,6 +216,22 @@ void _register(
 }
 
 void registerPersistentCallbacks() {
+  _register('breeze.network.measurementScope', (String data) async {
+    final args = jsonDecode(data) as List<dynamic>;
+    final runtime = args.first as String;
+    final source = canonicalQjsSource(runtime);
+    if (source != copyPluginConfigSource && source != jmPluginConfigSource) {
+      return 'null';
+    }
+    return jsonEncode(
+      await lineMeasurementScope(
+        source,
+        runtime,
+        refresh: args.length > 1 && args[1] == true,
+      ),
+    );
+  });
+
   _register('save_plugin_config', (String data) async {
     final args = jsonDecode(data) as List<dynamic>;
     final runtime = args[0] as String;

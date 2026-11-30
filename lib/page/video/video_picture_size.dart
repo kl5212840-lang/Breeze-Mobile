@@ -25,28 +25,38 @@ class VideoPictureFrame extends StatelessWidget {
   final Size mediaSize;
   final Widget child;
 
+  static BoxFit _fit(VideoPictureSize mode) => switch (mode) {
+    VideoPictureSize.fit => BoxFit.contain,
+    VideoPictureSize.fill => BoxFit.cover,
+    _ => BoxFit.fill,
+  };
+
+  static Size _aperture(Size viewport, VideoPictureSize mode) {
+    final ratio = switch (mode) {
+      VideoPictureSize.wide => 16 / 9,
+      VideoPictureSize.standard => 4 / 3,
+      _ => null,
+    };
+    if (ratio == null) return viewport;
+    final width = math.min(viewport.width, viewport.height * ratio);
+    return Size(width, width / ratio);
+  }
+
+  static Rect visibleBounds(Size viewport, Size media, VideoPictureSize mode) =>
+      Alignment.center.inscribe(
+        applyBoxFit(_fit(mode), media, _aperture(viewport, mode)).destination,
+        Offset.zero & viewport,
+      );
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final ratio = switch (size) {
-        VideoPictureSize.wide => 16 / 9,
-        VideoPictureSize.standard => 4 / 3,
-        _ => null,
-      };
-      final viewport = constraints.biggest;
-      final width = ratio == null
-          ? viewport.width
-          : math.min(viewport.width, viewport.height * ratio);
+      final aperture = _aperture(constraints.biggest, size);
       return Center(
-        child: SizedBox(
-          width: width,
-          height: ratio == null ? viewport.height : width / ratio,
+        child: SizedBox.fromSize(
+          size: aperture,
           child: FittedBox(
-            fit: switch (size) {
-              VideoPictureSize.fit => BoxFit.contain,
-              VideoPictureSize.fill => BoxFit.cover,
-              _ => BoxFit.fill,
-            },
+            fit: _fit(size),
             clipBehavior: Clip.hardEdge,
             child: SizedBox.fromSize(size: mediaSize, child: child),
           ),

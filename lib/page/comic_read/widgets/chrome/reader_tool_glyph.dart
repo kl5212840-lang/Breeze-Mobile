@@ -12,17 +12,17 @@ class ReaderToolGlyph extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasSystemGlyph = switch (icon) {
+    final drawReaderGlyph = switch (icon) {
+      Icons.view_list_outlined => true,
       Icons.skip_previous_rounded ||
       Icons.skip_next_rounded ||
       Icons.home_outlined ||
-      Icons.view_list_outlined ||
       Icons.tune_rounded ||
       Icons.play_arrow_rounded ||
-      Icons.pause_rounded => true,
+      Icons.pause_rounded => usesNativeSourceChrome(context),
       _ => false,
     };
-    if (!hasSystemGlyph || !usesNativeSourceChrome(context)) {
+    if (!drawReaderGlyph) {
       return CollectionCommandGlyph(icon, size: size);
     }
     final iconTheme = IconTheme.of(context);
@@ -81,9 +81,10 @@ class _ReaderToolPainter extends CustomPainter {
           line,
         );
       case Icons.view_list_outlined:
+        line.strokeWidth = 2.15;
         for (final y in [6.0, 12.0, 18.0]) {
-          canvas.drawCircle(Offset(4.5, y), 1.1, fill);
-          canvas.drawLine(Offset(8.5, y), Offset(20, y), line);
+          canvas.drawCircle(Offset(4.75, y), 1.25, fill);
+          canvas.drawLine(Offset(8.5, y), Offset(20.5, y), line);
         }
       case Icons.tune_rounded:
         for (final (x, y) in [(8.0, 6.0), (15.5, 12.0), (10.5, 18.0)]) {

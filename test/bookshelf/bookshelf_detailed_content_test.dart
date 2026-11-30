@@ -138,10 +138,44 @@ void main() {
       );
       expect(find.text('Director name'), findsOneWidget);
       expect(synopsis, findsOneWidget);
+      expect(tester.widget<Text>(synopsis).maxLines, 3);
+      final expand = find.text(t.videoPlayback.expandDescription);
+      await tester.ensureVisible(expand);
+      await tester.tap(expand);
+      await tester.pumpAndSettle();
       expect(tester.widget<Text>(synopsis).maxLines, isNull);
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('known comic facts appear above the synopsis in its sheet', (
+    tester,
+  ) async {
+    const facts = '作者甲 · 校园 · 更新时间 2026-11-26 · 章节数 83';
+    const description = '已保存的作品简介';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: BookshelfDetailedCaption(
+            title: '收藏的漫画',
+            source: '来源',
+            metadata: facts,
+            description: description,
+            prefillDetails: (fields) => fields,
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byTooltip(t.download.workDetails));
+    await tester.pumpAndSettle();
+    Finder inSheet(String value) =>
+        find.descendant(of: find.byType(ListView), matching: find.text(value));
+    expect(
+      tester.getTopLeft(inSheet(facts)).dy,
+      lessThan(tester.getTopLeft(inSheet(description)).dy),
+    );
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('cover fit updates preserve the bookshelf list and scroll', (
     tester,

@@ -983,33 +983,20 @@ Future<Map<String, dynamic>> _runFolderShelfLoadTask(
       final resultScope = facets.isActive
           ? facets
           : const ShelfFacetSelection(scope: ShelfFacetScope.all);
-      final index = loadComicShelfFacetIndex(type: folderType);
       final query = _normalizeSearchText(keyword);
-      final matching = index.entries
-          .where(
-            (entry) =>
-                (sourceFilter == null || sourceFilter.contains(entry.source)) &&
-                (query.isEmpty ||
-                    (titleOnly
-                            ? _normalizeSearchText(
-                                index.comics[entry.key]?.title ?? '',
-                              )
-                            : entry.searchText)
-                        .contains(query)) &&
-                shelfFacetMatches(
-                  entry,
-                  resultScope,
-                  currentFolder: mode == ShelfPageMode.history
-                      ? null
-                      : currentPath,
-                ),
-          )
-          .toList();
-      final keys = matching.map((entry) => entry.key).toSet();
-      final comics = index.comics.entries
-          .where((entry) => keys.contains(entry.key))
-          .map((entry) => entry.value)
-          .toList();
+      final index = loadComicShelfFacetIndex(
+        type: folderType,
+        sources: sourceFilter,
+        titleQuery: titleOnly ? query : '',
+        includeEntry: (entry) =>
+            (titleOnly || query.isEmpty || entry.searchText.contains(query)) &&
+            shelfFacetMatches(
+              entry,
+              resultScope,
+              currentFolder: mode == ShelfPageMode.history ? null : currentPath,
+            ),
+      );
+      final comics = index.comics.values.toList();
       if (sortByViewTime) {
         _sortShelfItemsByViewTime(
           comics,
@@ -1038,10 +1025,10 @@ Future<Map<String, dynamic>> _runFolderShelfLoadTask(
         'folders': <ComicFolder>[],
         'comics': comics,
         'comicSearchTexts': {
-          for (final entry in matching) entry.key: entry.searchText,
+          for (final entry in index.entries) entry.key: entry.searchText,
         },
         'comicFolderLabels': {
-          for (final entry in matching)
+          for (final entry in index.entries)
             entry.key:
                 (entry.folders
                         .map((path) => index.folderLabels[path] ?? path)

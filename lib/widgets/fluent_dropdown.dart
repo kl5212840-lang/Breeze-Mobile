@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:zephyr/util/context/context_extensions.dart';
+import 'package:zephyr/widgets/android_glass_plate.dart';
 import 'package:zephyr/widgets/breeze_overlay_theme.dart';
+import 'package:zephyr/widgets/native_material_surface.dart';
 
 /// A single entry in a fluent popup menu.
 class FluentPopupMenuItem<T> {
@@ -182,25 +184,29 @@ class _FluentPopupMenuButtonState<T> extends State<FluentPopupMenuButton<T>>
         screenSize.height - safePadding.bottom;
     final fitsRight = position.dx + 220 <= screenSize.width - safePadding.right;
     final menuWidth = _calculateMenuWidth(context, size.width, entries);
+    final overlay = Overlay.of(context);
+    final themes = InheritedTheme.capture(from: context, to: overlay.context);
 
     _overlayEntry = OverlayEntry(
-      builder: (context) => _MenuOverlay<T>(
-        layerLink: _layerLink,
-        triggerSize: size,
-        menuWidth: menuWidth,
-        entries: entries,
-        alignRight: !fitsRight,
-        alignTop: !fitsBelow,
-        onSelected: (value) {
-          _close(onComplete: () => widget.onSelected?.call(value));
-        },
-        onDismiss: _close,
-        scaleAnimation: _scaleAnimation,
-        opacityAnimation: _opacityAnimation,
+      builder: (context) => themes.wrap(
+        _MenuOverlay<T>(
+          layerLink: _layerLink,
+          triggerSize: size,
+          menuWidth: menuWidth,
+          entries: entries,
+          alignRight: !fitsRight,
+          alignTop: !fitsBelow,
+          onSelected: (value) {
+            _close(onComplete: () => widget.onSelected?.call(value));
+          },
+          onDismiss: _close,
+          scaleAnimation: _scaleAnimation,
+          opacityAnimation: _opacityAnimation,
+        ),
       ),
     );
 
-    Overlay.of(context).insert(_overlayEntry!);
+    overlay.insert(_overlayEntry!);
     _controller.forward();
     setState(() => _isOpen = true);
   }
@@ -379,25 +385,29 @@ class _FluentDropdownState<T> extends State<FluentDropdown<T>>
         screenSize.height - safePadding.bottom;
     final fitsRight = position.dx + 220 <= screenSize.width - safePadding.right;
     final menuWidth = _calculateMenuWidth(context, size.width);
+    final overlay = Overlay.of(context);
+    final themes = InheritedTheme.capture(from: context, to: overlay.context);
 
     _overlayEntry = OverlayEntry(
-      builder: (context) => _MenuOverlay<T>(
-        layerLink: _layerLink,
-        triggerSize: size,
-        menuWidth: menuWidth,
-        entries: entries,
-        alignRight: !fitsRight,
-        alignTop: !fitsBelow,
-        onSelected: (value) {
-          _close(onComplete: () => widget.onChanged?.call(value));
-        },
-        onDismiss: _close,
-        scaleAnimation: _scaleAnimation,
-        opacityAnimation: _opacityAnimation,
+      builder: (context) => themes.wrap(
+        _MenuOverlay<T>(
+          layerLink: _layerLink,
+          triggerSize: size,
+          menuWidth: menuWidth,
+          entries: entries,
+          alignRight: !fitsRight,
+          alignTop: !fitsBelow,
+          onSelected: (value) {
+            _close(onComplete: () => widget.onChanged?.call(value));
+          },
+          onDismiss: _close,
+          scaleAnimation: _scaleAnimation,
+          opacityAnimation: _opacityAnimation,
+        ),
       ),
     );
 
-    Overlay.of(context).insert(_overlayEntry!);
+    overlay.insert(_overlayEntry!);
     _controller.forward();
     setState(() => _isOpen = true);
   }
@@ -626,102 +636,110 @@ class _MenuPanel<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-
-    return Material(
-      type: MaterialType.transparency,
-      borderRadius: BreezeOverlayTheme.menuRadius,
-      child: Container(
-        width: menuWidth,
-        constraints: const BoxConstraints(maxHeight: 320),
-        decoration: BoxDecoration(
-          color: BreezeOverlayTheme.menuSurface(colorScheme),
-          borderRadius: BreezeOverlayTheme.menuRadius,
-          border: Border.all(
-            color: colorScheme.outline.withValues(alpha: 0.25),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: colorScheme.shadow.withValues(alpha: 0.15),
-              blurRadius: 20,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BreezeOverlayTheme.menuRadius,
-          child: ListView.builder(
-            shrinkWrap: true,
-            padding: const EdgeInsets.all(8),
-            itemCount: entries.length,
-            itemBuilder: (context, index) {
-              final entry = entries[index];
-              final showCheckmark = entry.isSelected;
-              return _HoverableMenuItem(
-                isSelected: showCheckmark,
-                enabled: entry.enabled,
-                onTap: entry.enabled ? () => onSelected(entry.value) : null,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (entry.leading != null)
-                      IconTheme(
-                        data: IconTheme.of(context).copyWith(
-                          color: entry.enabled
-                              ? colorScheme.onSurface
-                              : colorScheme.onSurface.withValues(alpha: 0.38),
-                        ),
-                        child: entry.leading!,
-                      )
-                    else
-                      AnimatedSwitcher(
-                        duration: MediaQuery.disableAnimationsOf(context)
-                            ? Duration.zero
-                            : const Duration(milliseconds: 180),
-                        transitionBuilder: (child, animation) {
-                          return ScaleTransition(
-                            scale: animation,
-                            child: child,
-                          );
-                        },
-                        child: showCheckmark
-                            ? Icon(
-                                Icons.check,
-                                key: const ValueKey('check'),
-                                size: 18,
-                                color: colorScheme.primary,
-                              )
-                            : const SizedBox(width: 18, key: ValueKey('empty')),
-                      ),
-                    const SizedBox(width: 12),
-                    Flexible(
-                      child: DefaultTextStyle.merge(
-                        style: TextStyle(
-                          color: entry.enabled
-                              ? null
-                              : colorScheme.onSurface.withValues(alpha: 0.38),
-                        ),
-                        child: entry.title,
-                      ),
-                    ),
-                    if (entry.trailing != null) ...[
-                      const SizedBox(width: 12),
-                      IconTheme(
-                        data: IconTheme.of(context).copyWith(
-                          color: entry.enabled
-                              ? colorScheme.onSurface
-                              : colorScheme.onSurface.withValues(alpha: 0.38),
-                        ),
-                        child: entry.trailing!,
-                      ),
-                    ],
-                  ],
+    final glass = AndroidGlassPlate.enabledOf(context);
+    final content = Container(
+      width: menuWidth,
+      constraints: const BoxConstraints(maxHeight: 320),
+      decoration: glass
+          ? null
+          : BoxDecoration(
+              color: BreezeOverlayTheme.menuSurface(colorScheme),
+              borderRadius: BreezeOverlayTheme.menuRadius,
+              border: Border.all(
+                color: colorScheme.outline.withValues(alpha: 0.25),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: colorScheme.shadow.withValues(alpha: 0.15),
+                  blurRadius: 20,
+                  offset: const Offset(0, 6),
                 ),
-              );
-            },
-          ),
+              ],
+            ),
+      child: ClipRRect(
+        borderRadius: BreezeOverlayTheme.menuRadius,
+        child: ListView.builder(
+          shrinkWrap: true,
+          padding: const EdgeInsets.all(8),
+          itemCount: entries.length,
+          itemBuilder: (context, index) {
+            final entry = entries[index];
+            final showCheckmark = entry.isSelected;
+            return _HoverableMenuItem(
+              isSelected: showCheckmark,
+              enabled: entry.enabled,
+              onTap: entry.enabled ? () => onSelected(entry.value) : null,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (entry.leading != null)
+                    IconTheme(
+                      data: IconTheme.of(context).copyWith(
+                        color: entry.enabled
+                            ? colorScheme.onSurface
+                            : colorScheme.onSurface.withValues(alpha: 0.38),
+                      ),
+                      child: entry.leading!,
+                    )
+                  else
+                    AnimatedSwitcher(
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 180),
+                      transitionBuilder: (child, animation) {
+                        return ScaleTransition(scale: animation, child: child);
+                      },
+                      child: showCheckmark
+                          ? Icon(
+                              Icons.check,
+                              key: const ValueKey('check'),
+                              size: 18,
+                              color: colorScheme.primary,
+                            )
+                          : const SizedBox(width: 18, key: ValueKey('empty')),
+                    ),
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: DefaultTextStyle.merge(
+                      style: TextStyle(
+                        color: entry.enabled
+                            ? null
+                            : colorScheme.onSurface.withValues(alpha: 0.38),
+                      ),
+                      child: entry.title,
+                    ),
+                  ),
+                  if (entry.trailing != null) ...[
+                    const SizedBox(width: 12),
+                    IconTheme(
+                      data: IconTheme.of(context).copyWith(
+                        color: entry.enabled
+                            ? colorScheme.onSurface
+                            : colorScheme.onSurface.withValues(alpha: 0.38),
+                      ),
+                      child: entry.trailing!,
+                    ),
+                  ],
+                ],
+              ),
+            );
+          },
         ),
       ),
     );
+    return glass
+        ? NativeMaterialSurface(
+            radius: BreezeOverlayTheme.menuRadius.topLeft.x,
+            androidBackdrop: true,
+            floating: true,
+            readableContent: true,
+            child: content,
+          )
+        : Material(
+            type: MaterialType.transparency,
+            borderRadius: BreezeOverlayTheme.menuRadius,
+            child: content,
+          );
   }
 }
 
@@ -829,21 +847,27 @@ class FluentPopupMenu {
         )
         .toList();
 
+    final themes = InheritedTheme.capture(
+      from: context,
+      to: overlayState.context,
+    );
     late OverlayEntry entry;
     entry = OverlayEntry(
-      builder: (overlayContext) => _PositionedMenuOverlay<T>(
-        entries: entries,
-        anchor: anchor,
-        onSelected: (value) {
-          if (!completer.isCompleted) completer.complete(value);
-          onSelected?.call(value);
-        },
-        onDismiss: () {
-          if (!completer.isCompleted) completer.complete(null);
-        },
-        onClosed: () {
-          if (!closedCompleter.isCompleted) closedCompleter.complete();
-        },
+      builder: (overlayContext) => themes.wrap(
+        _PositionedMenuOverlay<T>(
+          entries: entries,
+          anchor: anchor,
+          onSelected: (value) {
+            if (!completer.isCompleted) completer.complete(value);
+            onSelected?.call(value);
+          },
+          onDismiss: () {
+            if (!completer.isCompleted) completer.complete(null);
+          },
+          onClosed: () {
+            if (!closedCompleter.isCompleted) closedCompleter.complete();
+          },
+        ),
       ),
     );
 

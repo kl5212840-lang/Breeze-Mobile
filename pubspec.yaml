@@ -1,7 +1,7 @@
 name: zephyr
 description: "使用Flutter开发的漫画阅读应用，使用插件提供漫画源支持。"
 publish_to: none
-version: 3.0.40+2583
+version: 3.0.40+2604
 
 environment:
   sdk: ^3.12.0
@@ -40,6 +40,7 @@ dependencies:
   material_color_utilities: ^0.13.0 # UI: 感知色阶与主题对比度
   cupertino_ui: ^1.1.3 # 转场边界沿用 material_ui 已使用的 Cupertino 实现
   cupertino_icons: ^1.0.8 # 主导航使用配对的 Cupertino 图标
+  liquid_glass_widgets: 1.22.0 # Android 系统样式底栏光学材质
 
   # 网络通信与内容解析
   flutter_inappwebview: ^6.1.5 # 网络: 内嵌 WebView
@@ -145,6 +146,9 @@ dependency_overrides:
 # Flutter 配置
 flutter:
   uses-material-design: true
+  shaders:
+    - path: asset/shader/android_navigation/glass.frag
+      platforms: [android]
   fonts:
     - family: Pacifico-Regular
       fonts:
@@ -171,6 +175,8 @@ flutter:
     - asset/image/bika_experience/icon_empty.png
     - asset/image/assets/default_cover.png
     - asset/image/source-page-divider-heart.png
+    - path: asset/image/glass-tint-preview.webp
+      platforms: [android]
     - asset/image/switch_style/
 objectbox:
   # Writes objectbox-model.json and objectbox.g.dart to lib/custom (and test/custom).

@@ -81,6 +81,123 @@ Future<void> _pumpPlayback(WidgetTester tester) async {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  for (final sitePlaylist in [false, true]) {
+    for (final landscape in [false, true]) {
+      testWidgets(
+        'player opens current entry, sitePlaylist=$sitePlaylist landscape=$landscape',
+        (tester) async {
+          tester.view.physicalSize = const Size(390, 844);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          await VideoPlaybackPreferences.save('controlsStyle', 'breeze');
+          await VideoPlaybackPreferences.save('recordHistory', false);
+          await VideoPlaybackPreferences.save('autoplayNext', false);
+          final oldPlatform = VideoPlayerPlatform.instance;
+          VideoPlayerPlatform.instance = _VideoPlatform();
+          addTearDown(() => VideoPlayerPlatform.instance = oldPlatform);
+          final messenger = tester.binding.defaultBinaryMessenger;
+          messenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            (_) async => null,
+          );
+          addTearDown(
+            () => messenger.setMockMethodCallHandler(
+              SystemChannels.platform,
+              null,
+            ),
+          );
+
+          final cards = [
+            for (var n = 1; n <= 160; n++)
+              NativeVideoCard(
+                title: '第$n集',
+                watchUrl: Uri.parse('https://fixture.test/watch?v=$n'),
+                coverUrl: null,
+              ),
+          ];
+          final current = cards[149];
+          var selections = 0;
+          await tester.pumpWidget(
+            MaterialApp(
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(2)),
+                child: child!,
+              ),
+              home: NativeVideoPage(
+                source: 'fixture',
+                session: NativePlaybackSession(
+                  title: current.title,
+                  watchUrl: current.watchUrl,
+                  sources: [
+                    NativePlaybackSource(
+                      url: Uri.parse('https://fixture.test/media.mp4'),
+                      label: 'Fixture',
+                      headers: const {},
+                    ),
+                  ],
+                  description: '',
+                  tags: const [],
+                  episodes: sitePlaylist ? const [] : cards,
+                  sitePlaylist: sitePlaylist ? cards : null,
+                ),
+                onOpenVideo: (_) => selections++,
+              ),
+            ),
+          );
+          await _pumpPlayback(tester);
+          if (landscape) {
+            await tester.tap(
+              find.byTooltip(t.videoPlayback.fullscreen).hitTestable().first,
+            );
+            await _pumpPlayback(tester);
+            tester.view.physicalSize = const Size(690, 320);
+            await _pumpPlayback(tester);
+          }
+          final entry = landscape
+              ? find
+                    .byTooltip(
+                      sitePlaylist
+                          ? t.videoPlayback.sitePlaylist
+                          : t.videoPlayback.episodes,
+                    )
+                    .hitTestable()
+                    .first
+              : find.byKey(const ValueKey('video-inline.episodes'));
+          await tester.ensureVisible(entry);
+          await tester.tap(entry);
+          await tester.pumpAndSettle();
+
+          final panel = find.byType(VideoPlaybackQuickPanel);
+          expect(tester.widget<VideoPlaybackQuickPanel>(panel).side, landscape);
+          final activeRow = find
+              .descendant(
+                of: panel,
+                matching: find.widgetWithText(ListTile, current.title),
+              )
+              .hitTestable();
+          expect(activeRow, findsOneWidget);
+          expect(tester.widget<ListTile>(activeRow).selected, isTrue);
+          final controller = tester
+              .widget<VideoPlayer>(find.byType(VideoPlayer))
+              .controller;
+          await tester.tap(find.byTooltip(t.common.close).hitTestable());
+          await tester.pumpAndSettle();
+          expect(panel, findsNothing);
+          expect(selections, 0);
+          expect(
+            tester.widget<VideoPlayer>(find.byType(VideoPlayer)).controller,
+            same(controller),
+          );
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
+    }
+  }
+
   for (final side in [false, true]) {
     testWidgets('quick controls omit duplicate selectors, side=$side', (
       tester,

@@ -27,25 +27,32 @@ class DebugSettingPage extends StatefulWidget {
 
 class _DebugSettingPageState extends State<DebugSettingPage> {
   bool _savingLogAddress = false;
+  bool? _useCompatibilityRenderer;
+  bool _savingRenderer = false;
   @override
   void initState() {
     super.initState();
-    _loadImpellerConfig();
+    if (defaultTargetPlatform == TargetPlatform.android) _loadRenderer();
   }
 
-  Future<void> _loadImpellerConfig() async {
-    final supported = await ImpellerConfig.isForceEnableSupported();
-    final forceEnableImpeller = supported
-        ? await ImpellerConfig.getForceEnableImpeller()
-        : false;
-
+  Future<void> _loadRenderer() async {
+    final enabled = await ImpellerConfig.getUseCompatibilityRenderer();
     if (!mounted) return;
+    setState(() => _useCompatibilityRenderer = enabled);
+  }
 
-    final cubit = context.read<GlobalSettingCubit>();
-    if (cubit.state.forceEnableImpeller != forceEnableImpeller) {
-      cubit.updateState(
-        (current) => current.copyWith(forceEnableImpeller: forceEnableImpeller),
-      );
+  Future<void> _setCompatibilityRenderer(bool enabled) async {
+    setState(() => _savingRenderer = true);
+    final saved = await ImpellerConfig.setUseCompatibilityRenderer(enabled);
+    if (!mounted) return;
+    setState(() {
+      _savingRenderer = false;
+      if (saved) _useCompatibilityRenderer = enabled;
+    });
+    if (saved) {
+      showSuccessToast(t.common.restartToTakeEffect);
+    } else {
+      showErrorToast(t.error.saveFailed);
     }
   }
 
@@ -68,7 +75,7 @@ class _DebugSettingPageState extends State<DebugSettingPage> {
           _enableMemoryDebug(state, cubit),
           _blockRustHttpRequests(state, cubit),
           if (defaultTargetPlatform == TargetPlatform.android)
-            _forceEnableImpeller(state, cubit),
+            _compatibilityRenderer(),
           if (kDebugMode) ...[
             TouchHoverIntent(
               identity: 'debug_setting_page:0',
@@ -239,27 +246,20 @@ class _DebugSettingPageState extends State<DebugSettingPage> {
     );
   }
 
-  Widget _forceEnableImpeller(
-    GlobalSettingState state,
-    GlobalSettingCubit cubit,
-  ) {
+  Widget _compatibilityRenderer() {
     return TouchHoverIntent(
       identity: 'debug_setting_page.switch:2',
       builder: (context, hover) => BreezeSwitchListTile(
         SwitchListTile.adaptive(
           hoverColor: hover.hoverColor(),
           secondary: const Icon(Icons.auto_awesome_outlined),
-          title: Text(t.settings.forceEnableImpeller),
-          subtitle: Text(t.settings.forceEnableImpellerSubtitle),
+          title: Text(t.settings.useCompatibilityRenderer),
+          subtitle: Text(t.settings.useCompatibilityRendererSubtitle),
           thumbIcon: settingSwitchThumbIcon(context),
-          value: state.forceEnableImpeller,
-          onChanged: (bool value) async {
-            cubit.updateState(
-              (current) => current.copyWith(forceEnableImpeller: value),
-            );
-            await ImpellerConfig.setForceEnableImpeller(value);
-            showSuccessToast(t.common.restartToTakeEffect);
-          },
+          value: _useCompatibilityRenderer ?? false,
+          onChanged: _useCompatibilityRenderer == null || _savingRenderer
+              ? null
+              : _setCompatibilityRenderer,
         ),
       ),
     );

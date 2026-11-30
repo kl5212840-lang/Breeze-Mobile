@@ -20,6 +20,7 @@ import 'package:zephyr/page/comic_read/method/image_header_size.dart';
 import 'package:zephyr/page/comic_read/method/image_size_cache_store.dart';
 import 'package:zephyr/page/comic_read/view/comic_read.dart';
 import 'package:zephyr/page/comic_read/widgets/image/image_display.dart';
+import 'package:zephyr/page/comic_read/widgets/modes/column_mode.dart';
 import 'package:zephyr/page/donwload_task/service/download_chapter_reader.dart';
 import 'package:zephyr/service/download/download_asset_store.dart';
 import 'package:zephyr/service/image_recovery.dart';
@@ -216,6 +217,75 @@ void main() {
         File(savedPath),
       ).obtainCacheStatus(configuration: ImageConfiguration.empty);
       expect(originalCache?.untracked, isTrue);
+
+      final column = find.byType(ColumnModeWidget);
+      final scroll = tester.widget<ColumnModeWidget>(column).scrollController;
+      final columnReader = tester.element(column).read<ReaderCubit>();
+      await tester.pump(const Duration(milliseconds: 300));
+      columnReader.updateMenuVisible(visible: true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 360));
+      final rail = find.byType(Slider);
+      final beforeScroll = tester.widget<Slider>(rail).value;
+      final oldOffset = scroll.offset;
+      final body = await tester.startGesture(const Offset(195, 480));
+      await body.moveBy(const Offset(0, -24));
+      await tester.pump(const Duration(milliseconds: 16));
+      await body.moveBy(const Offset(0, -72));
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(scroll.offset, greaterThan(oldOffset));
+      expect(columnReader.state.isMenuVisible, isTrue);
+      expect(tester.widget<Slider>(rail).value, greaterThan(beforeScroll));
+      await body.up();
+      await tester.pumpAndSettle();
+
+      final beforeScrub = scroll.offset;
+      final sliderBounds = tester.getRect(rail);
+      final scrub = await tester.startGesture(sliderBounds.center);
+      await scrub.moveBy(const Offset(70, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(scroll.offset, greaterThan(beforeScrub));
+      expect(columnReader.state.isMenuVisible, isTrue);
+      expect(columnReader.state.isSliderRolling, isTrue);
+      final draggedForward = scroll.offset;
+      await scrub.moveBy(const Offset(-40, -20));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(scroll.offset, lessThan(draggedForward));
+      await scrub.cancel();
+      await tester.pump();
+      expect(columnReader.state.isSliderRolling, isFalse);
+      final afterCancel = scroll.offset;
+      await tester.pump(const Duration(milliseconds: 725));
+      expect(scroll.offset, closeTo(afterCancel, 1));
+      expect(columnReader.state.isMenuVisible, isTrue);
+
+      await tester.tapAt(
+        sliderBounds.centerLeft + Offset(sliderBounds.width * .33, 0),
+      );
+      await tester.pump();
+      expect(columnReader.state.isSliderRolling, isFalse);
+      final handoffOffset = scroll.offset;
+      final handoff = await tester.startGesture(const Offset(195, 485));
+      await handoff.moveBy(const Offset(0, -28));
+      await tester.pump(const Duration(milliseconds: 16));
+      await handoff.moveBy(const Offset(0, -50));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(scroll.offset, greaterThan(handoffOffset));
+      expect(columnReader.state.isMenuVisible, isTrue);
+      await handoff.cancel();
+      await tester.pumpAndSettle();
+
+      final interrupted = await tester.startGesture(sliderBounds.center);
+      await interrupted.moveBy(const Offset(58, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(columnReader.state.isSliderRolling, isTrue);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      expect(columnReader.state.isSliderRolling, isFalse);
+      await interrupted.cancel();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      scroll.jumpTo(0);
+      await tester.pumpAndSettle();
 
       for (final dpr in [2, 3]) {
         tester.view.devicePixelRatio = dpr.toDouble();

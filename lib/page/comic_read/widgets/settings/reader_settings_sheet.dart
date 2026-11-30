@@ -137,7 +137,7 @@ class _ReaderSettingsCard extends StatelessWidget {
     return NativeMaterialSurface(
       readableContent: true,
       floating: true,
-      androidGlass: true,
+      androidBackdrop: true,
       child: DefaultTabController(
         length: tabLength,
         child: Column(

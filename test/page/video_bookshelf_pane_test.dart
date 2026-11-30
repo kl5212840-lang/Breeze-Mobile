@@ -170,6 +170,10 @@ bool _filterActive(WidgetTester tester) => tester
     .filterActive;
 
 Finder _action(String id) => find.byKey(ValueKey('video-shelf.$id'));
+Finder get _batchMore => find.descendant(
+  of: _action('floating-actions'),
+  matching: find.byType(NativeVideoMenu),
+);
 VoidCallback? _actionCallback(WidgetTester tester, String id) {
   final control = find.descendant(
     of: _action(id),
@@ -265,8 +269,12 @@ void main() {
   }
 
   setUp(() => SharedPreferences.setMockInitialValues({}));
-  Future<void> selectMore(WidgetTester tester, String value) async {
-    final trigger = _action('more');
+  Future<void> selectMore(
+    WidgetTester tester,
+    String value, {
+    bool batch = false,
+  }) async {
+    final trigger = batch ? _batchMore : _action('more');
     final menu = tester.widget<NativeVideoMenu>(trigger);
     expect(menu.options, contains(value));
     if (find
@@ -998,8 +1006,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(_action('select-all'));
       await tester.pumpAndSettle();
-      await tester.tap(_action('remove'));
-      await tester.pumpAndSettle();
+      await selectMore(tester, 'remove', batch: true);
       await tester.tap(
         find.descendant(
           of: find.byType(AlertDialog),
@@ -1093,8 +1100,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(_actionCallback(tester, 'move'), isNotNull);
       expect(selections, [true]);
-      await tester.tap(_action('remove'));
-      await tester.pumpAndSettle();
+      final menu = tester.widget<NativeVideoMenu>(_batchMore);
+      expect(menu.options.keys, orderedEquals(['copy', 'remove']));
+      await selectMore(tester, 'remove', batch: true);
       await tester.tap(
         find.descendant(
           of: find.byType(AlertDialog),
@@ -1624,22 +1632,25 @@ void main() {
         await tester.pumpAndSettle();
         _collection(tester).onLongPress!(_collection(tester).items.single);
         await tester.pumpAndSettle();
+        final floatingAction = mode == ShelfPageMode.favorite
+            ? _batchMore
+            : _action('remove');
         expect(
           find.descendant(
             of: find.byType(BookshelfSelectionToolbar),
-            matching: _action('remove'),
+            matching: floatingAction,
           ),
           findsNothing,
         );
         expect(
           find.descendant(
             of: find.byType(BookshelfFloatingSelectionActions),
-            matching: _action('remove'),
+            matching: floatingAction,
           ),
           findsOneWidget,
         );
         expect(
-          tester.getTopLeft(_action('remove')).dy,
+          tester.getTopLeft(floatingAction).dy,
           greaterThan(tester.getBottomLeft(_action('cancel')).dy),
         );
         expect(_collection(tester).contentBottomPadding, 88);
@@ -1732,9 +1743,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(_action('move'), findsOneWidget);
       expect(_actionCallback(tester, 'move'), isNull);
-      expect(_actionCallback(tester, 'copy'), isNull);
-      await tester.tap(_action('remove'));
-      await tester.pumpAndSettle();
+      expect(tester.widget<NativeVideoMenu>(_batchMore).options.keys, [
+        'remove',
+      ]);
+      await selectMore(tester, 'remove', batch: true);
       expect(find.text(t.videoLibrary.folderDeleteHint), findsOneWidget);
       await tester.tap(
         find.descendant(
@@ -1744,8 +1756,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect((await data.store.read()).folders[folder]!.deleted, isFalse);
-      await tester.tap(_action('remove'));
-      await tester.pumpAndSettle();
+      await selectMore(tester, 'remove', batch: true);
       await tester.tap(
         find.descendant(
           of: find.byType(AlertDialog),
@@ -1777,8 +1788,12 @@ void main() {
     for (final action in ['copy', 'move']) {
       _collection(tester).onLongPress!(_collection(tester).items.single);
       await tester.pumpAndSettle();
-      await tester.tap(_action(action));
-      await tester.pumpAndSettle();
+      if (action == 'copy') {
+        await selectMore(tester, action, batch: true);
+      } else {
+        await tester.tap(_action(action));
+        await tester.pumpAndSettle();
+      }
       final island = find.byKey(const ValueKey('bookshelf.island.surface'));
       await tester.tap(find.descendant(of: island, matching: find.text('新分类')));
       await tester.pumpAndSettle();

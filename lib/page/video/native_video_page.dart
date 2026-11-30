@@ -10,9 +10,11 @@ import 'package:zephyr/page/video/video_network_scope.dart';
 import 'dart:async';
 import 'package:zephyr/page/video/native_site_episode_downloads.dart';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:zephyr/page/video/video_page_route.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -53,6 +55,7 @@ import 'package:zephyr/page/video/video_playback_identity.dart';
 import 'package:zephyr/plugin/bridge/plugin_session_write_fence.dart';
 import 'package:zephyr/page/video/video_local_favorite_action.dart';
 import 'package:zephyr/util/debouncer.dart';
+import 'package:zephyr/widgets/breeze_control_motion.dart';
 
 typedef NativeEpisodeLoad = ({
   NativePlaybackSession session,
@@ -226,9 +229,12 @@ class NativeVideoPageState extends State<NativeVideoPage>
   final _offlineTrackBusy = Expando<bool>();
   bool _relatedPageOpen = false;
   bool _auxiliaryOverlayOpen = false;
+  final _episodePictureKey = GlobalKey();
+  ui.Image? _heldEpisodeFrame;
   Timer? _episodeWaitTimer;
   bool _showEpisodeWait = false;
-  String? _switchingEpisodeTitle;
+  NativeVideoCard? _switchingEpisode;
+  String? get _switchingEpisodeTitle => _switchingEpisode?.title.trim();
   bool _retryEpisodeFromStart = false;
   bool _autoResourceActive = false;
   String _autoResourceLabel = '';
@@ -349,6 +355,23 @@ class NativeVideoPageState extends State<NativeVideoPage>
       VideoPlaybackPreferences.interfaceStyle;
   bool get _usesSystemControls => _interfaceStyle.value != 'breeze';
 
+  static const _glassTransportBottom = VideoControlMetrics.touchExtent * 2 + 8;
+
+  bool get _usesOmoFunTransportGlass {
+    if (widget.source != omoNetworkSource ||
+        kIsWeb ||
+        defaultTargetPlatform != TargetPlatform.iOS ||
+        !_usesSystemControls ||
+        !_fullscreen ||
+        !_portraitFullscreen) {
+      return false;
+    }
+    final media = MediaQuery.of(context);
+    return media.orientation == Orientation.portrait &&
+        media.textScaler.scale(14) <= 18 &&
+        media.size.width - media.padding.horizontal >= 390;
+  }
+
   late final Future<OmoNetworkContext?>? _network =
       widget.networkContext == null
       ? null
@@ -366,6 +389,8 @@ class NativeVideoPageState extends State<NativeVideoPage>
   static const _bufferStallWindow = Duration(seconds: 20);
   int _seekCommandId = 0;
   VideoPlayerController? _seekingPlayer;
+  ({VideoPlayerController player, Duration position, int commandId})?
+  _pendingTimelineSeek;
   bool get _seekingOnlineMedia =>
       !widget.offlineOnly &&
       switch (_session.sources.elementAtOrNull(_sourceIndex)?.url.scheme) {
@@ -411,6 +436,9 @@ class NativeVideoPageState extends State<NativeVideoPage>
   bool _fullscreen = false;
   bool _portraitFullscreen = false;
   bool _changingFullscreen = false;
+  bool _rotatingPlayer = false;
+  ({double width, Offset origin})? _portraitInlineAnchor;
+  static const _orientationChannel = MethodChannel('breeze.video.orientation');
   bool _holdingFastForward = false;
   bool _swiping = false;
   bool _muted = false;
@@ -606,7 +634,7 @@ class NativeVideoPageState extends State<NativeVideoPage>
                             key: const ValueKey('video-playlist.material'),
                             radius: 16,
                             floating: true,
-                            androidGlass: true,
+                            androidBackdrop: true,
                             child: ConstrainedBox(
                               constraints: BoxConstraints(
                                 minWidth:
@@ -1230,7 +1258,11 @@ class NativeVideoPageState extends State<NativeVideoPage>
   }) {
     if (!playFromStart) {
       _pendingEndPlayer = null;
-      _closeQuickSettings();
+      if (_quickSection != VideoQuickSection.episodes ||
+          widget.loadEpisode == null ||
+          _operations?.writeInFlight == true) {
+        _closeQuickSettings();
+      }
     }
     if (card.isCurrent(_session.watchUrl) ||
         _blockDocumentChangeForSiteWrite()) {
@@ -1526,7 +1558,9 @@ class NativeVideoPageState extends State<NativeVideoPage>
           child: SizedBox(
             height: MediaQuery.sizeOf(sheetContext).height * .72,
             child: VideoCommunityPage(
-              key: ValueKey('feed-comments.${_session.watchUrl}'),
+              key: ValueKey(
+                'feed-comments.${engagement.operations.commentOwner}',
+              ),
               operations: engagement.operations,
               onLogin: () => _leaveSiteActions(login: true),
               onWebsite: _leaveSiteActions,
@@ -1659,6 +1693,86 @@ class NativeVideoPageState extends State<NativeVideoPage>
     ]);
   }
 
+  Future<ui.Image?> _captureEpisodePicture({double scale = 1}) async {
+    final picture = _episodePictureKey.currentContext?.findRenderObject();
+    if (picture is! RenderRepaintBoundary ||
+        !picture.attached ||
+        !picture.hasSize ||
+        picture.size.isEmpty) {
+      return null;
+    }
+    var expired = false;
+    try {
+      return await picture
+          .toImage(pixelRatio: scale)
+          .then<ui.Image?>((image) {
+            if (!expired) return image;
+            image.dispose();
+            return null;
+          })
+          .timeout(
+            const Duration(milliseconds: 140),
+            onTimeout: () {
+              expired = true;
+              return null;
+            },
+          );
+    } catch (_) {
+      // An unavailable raster must never block the switch.
+      return null;
+    }
+  }
+
+  Future<void> _releaseEpisodeFrameAfterPaint() async {
+    final frame = _heldEpisodeFrame;
+    if (frame == null) return;
+    final player = _controller;
+    try {
+      // Controller initialization does not guarantee that its texture has been
+      // sampled yet. Probe a small raster until actual pixels are available.
+      for (var attempt = 0; attempt < 3 && player != null; attempt++) {
+        if (attempt > 0) {
+          await Future<void>.delayed(const Duration(milliseconds: 70));
+        }
+        await WidgetsBinding.instance.endOfFrame.timeout(
+          const Duration(milliseconds: 160),
+        );
+        if (!mounted ||
+            _routeExited ||
+            _heldEpisodeFrame != frame ||
+            _episodeLoading ||
+            !identical(player, _controller)) {
+          return;
+        }
+        final sample = await _captureEpisodePicture(scale: .025);
+        if (sample == null) continue;
+        try {
+          final pixels = await sample.toByteData().timeout(
+            const Duration(milliseconds: 140),
+          );
+          final center =
+              (sample.height ~/ 2 * sample.width + sample.width ~/ 2) * 4;
+          if (pixels != null && pixels.getUint8(center + 3) > 0) {
+            break;
+          }
+        } finally {
+          sample.dispose();
+        }
+      }
+    } catch (_) {
+      // A missing texture probe never leaves an old frame over the player.
+    }
+    if (!mounted ||
+        _routeExited ||
+        _heldEpisodeFrame != frame ||
+        _episodeLoading ||
+        !identical(player, _controller)) {
+      return;
+    }
+    setState(() => _heldEpisodeFrame = null);
+    frame.dispose();
+  }
+
   // Every caller is an explicit selection. Mode, orientation and gesture
   // preferences cannot revoke a valid manual switch after its network read.
   Future<void> _switchEpisode(
@@ -1727,9 +1841,7 @@ class NativeVideoPageState extends State<NativeVideoPage>
     ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     setState(() {
       _episodeLoading = true;
-      _switchingEpisodeTitle = automatic || sameEpisode
-          ? null
-          : target.title.trim();
+      _switchingEpisode = automatic || sameEpisode ? null : target;
       _resetScrub();
     });
     _holdControls('episode-switch');
@@ -1813,6 +1925,25 @@ class NativeVideoPageState extends State<NativeVideoPage>
                 );
       if (!canContinue()) throw StateError('Episode switch cancelled');
       stage = 'release-current-media';
+      if (hadPlayablePrevious && _heldEpisodeFrame == null) {
+        final frame = await _captureEpisodePicture();
+        if (!canContinue()) {
+          frame?.dispose();
+          throw StateError('Episode switch cancelled');
+        }
+        if (frame != null) {
+          setState(() => _heldEpisodeFrame = frame);
+          // Paint the frozen picture before unregistering the old texture.
+          try {
+            await WidgetsBinding.instance.endOfFrame.timeout(
+              const Duration(milliseconds: 140),
+            );
+          } on TimeoutException {
+            // Keep the decoder handoff moving if the surface is suspended.
+          }
+          if (!canContinue()) throw StateError('Episode switch cancelled');
+        }
+      }
       previous?.removeListener(_onPlayerChanged);
       setState(() => _controller = null);
       previousReleased = previous != null;
@@ -1982,6 +2113,9 @@ class NativeVideoPageState extends State<NativeVideoPage>
       stage = 'commit-identity';
       widget.onEpisodeChanged?.call(loaded);
       committed = true;
+      if (!automatic && _quickSection == VideoQuickSection.episodes) {
+        _closeQuickSettings();
+      }
       unawaited(_engagement?.load() ?? Future<void>.value());
       _retainObservedCreator();
     } catch (error) {
@@ -2129,13 +2263,14 @@ class NativeVideoPageState extends State<NativeVideoPage>
         setState(() {
           _episodeLoading = false;
           _showEpisodeWait = false;
-          _switchingEpisodeTitle = null;
+          _switchingEpisode = null;
         });
         if (_controller case final player? when committed) {
           _watchPlaybackEnd(player, player.value);
         }
         _releaseControls('episode-switch');
         if (!automatic) _drainManualSelection();
+        if (!_episodeLoading) unawaited(_releaseEpisodeFrameAfterPaint());
       }
     }
   }
@@ -3250,8 +3385,20 @@ class NativeVideoPageState extends State<NativeVideoPage>
   Future<void> _seekTo(Duration position) async {
     final controller = _controller;
     if (controller == null || !controller.value.isInitialized) return;
+    final commandId = _seekCommandId + 1;
+    if (_usesOmoFunTransportGlass) {
+      // Keep displaying the released target until the native player responds.
+      _pendingTimelineSeek = (
+        player: controller,
+        position: position,
+        commandId: commandId,
+      );
+    }
     final completed = await _runSeekCommand(controller, position);
-    if (!completed || !mounted) return;
+    if (!mounted) return;
+    final releaseTarget = _pendingTimelineSeek?.commandId == commandId;
+    if (releaseTarget) _pendingTimelineSeek = null;
+    if (!completed && !releaseTarget) return;
     // A paused player may emit no later position tick after a throttled update.
     setState(() {});
   }
@@ -3385,7 +3532,104 @@ class NativeVideoPageState extends State<NativeVideoPage>
     return true;
   }
 
+  static List<DeviceOrientation> _playerOrientations({
+    required bool fullscreen,
+    required bool portrait,
+  }) {
+    if (!fullscreen) {
+      return const [
+        DeviceOrientation.portraitUp,
+        DeviceOrientation.portraitDown,
+      ];
+    }
+    return portrait
+        ? const [DeviceOrientation.portraitUp]
+        : const [
+            DeviceOrientation.landscapeLeft,
+            DeviceOrientation.landscapeRight,
+          ];
+  }
+
+  Future<bool> _holdPlayerFrame({required bool toInline}) async {
+    final controller = _controller;
+    if (controller == null || !controller.value.isInitialized) return false;
+    final picture = GlobalObjectKey(
+      controller,
+    ).currentContext?.findRenderObject();
+    if (picture is! RenderBox || !picture.attached || !picture.hasSize) {
+      return false;
+    }
+    final rect = MatrixUtils.transformRect(
+      picture.getTransformTo(null),
+      Offset.zero & picture.size,
+    );
+    List<double> edges(Rect bounds) => [
+      bounds.left,
+      bounds.top,
+      bounds.width,
+      bounds.height,
+    ];
+    final anchor = _portraitInlineAnchor;
+    Rect? inlinePicture;
+    if (toInline && anchor != null) {
+      final size = Size(anchor.width, _inlinePlayerHeight(anchor.width));
+      inlinePicture = VideoPictureFrame.visibleBounds(
+        size,
+        controller.value.size,
+        _pictureSizeForViewport(size, fullscreen: false),
+      ).shift(anchor.origin);
+    }
+    try {
+      return await _orientationChannel
+              .invokeMethod<bool>('holdPlayerFrame', {
+                'picture': edges(rect),
+                if (inlinePicture != null)
+                  'inlinePicture': edges(inlinePicture),
+              })
+              .timeout(const Duration(milliseconds: 250)) ==
+          true;
+    } catch (_) {
+      // The native frame is optional. UIKit still owns the rotation.
+      return false;
+    }
+  }
+
+  void _releasePlayerFrame({bool animate = false}) {
+    unawaited(
+      _orientationChannel
+          .invokeMethod<void>('releasePlayerFrame', animate)
+          .catchError((_) {}),
+    );
+  }
+
+  Future<void> _waitForPlayerOrientation({required bool landscape}) async {
+    final bool? settled;
+    try {
+      settled = await _orientationChannel
+          .invokeMethod<bool>('waitForOrientation', landscape)
+          .timeout(const Duration(seconds: 2));
+    } on MissingPluginException {
+      return;
+    }
+    if (!mounted || _routeExited) return;
+    if (settled != true) throw StateError('Player orientation did not settle');
+    // Layout needs to paint the new viewport before the detail can reappear.
+    for (var frame = 0; frame < 2 && mounted && !_routeExited; frame++) {
+      await WidgetsBinding.instance.endOfFrame.timeout(
+        const Duration(milliseconds: 400),
+      );
+      if (!mounted || _routeExited) return;
+      final size = View.of(context).physicalSize;
+      if (landscape ? size.width > size.height : size.height > size.width) {
+        return;
+      }
+    }
+    if (!mounted || _routeExited) return;
+    throw StateError('Player viewport did not settle');
+  }
+
   Future<void> _setFullscreen(bool enabled, {bool? portrait}) async {
+    if (!mounted || _routeExited) return;
     final nextPortrait =
         portrait ?? _preferences.fullscreenOrientation == 'portrait';
     if (_changingFullscreen) {
@@ -3399,93 +3643,147 @@ class NativeVideoPageState extends State<NativeVideoPage>
     final wasFullscreen = _fullscreen;
     final wasPortrait = _portraitFullscreen;
     final wasLocked = _locked;
+    final wasLandscape = wasFullscreen && !wasPortrait;
+    final nextLandscape = enabled && !nextPortrait;
+    final awaitRotation =
+        !kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.iOS &&
+        !isTablet(context) &&
+        (wasLandscape || nextLandscape);
+    final returningInline = awaitRotation && wasLandscape && !enabled;
     _changingFullscreen = true;
+    var heldFrame = false;
     _resetScrub();
     unawaited(_setFastForward(false));
     try {
-      if (enabled) {
-        if (mounted) {
-          setState(() {
-            _fullscreen = true;
-            _portraitFullscreen = nextPortrait;
-          });
+      if (awaitRotation && Platform.isIOS) {
+        setState(() => _rotatingPlayer = true);
+        if (!MediaQuery.disableAnimationsOf(context)) {
+          // Let the chrome leave the raster before cropping the video in its
+          // current geometry. The new layout can reach Dart a frame sooner.
+          for (var frame = 0; frame < 2; frame++) {
+            await WidgetsBinding.instance.endOfFrame.timeout(
+              const Duration(milliseconds: 400),
+            );
+            if (!mounted || _routeExited) return;
+          }
+          heldFrame = await _holdPlayerFrame(toInline: returningInline);
         }
+      }
+      if (!mounted || _routeExited) return;
+      if (enabled || awaitRotation) {
+        setState(() {
+          _rotatingPlayer = awaitRotation;
+          if (enabled) {
+            _fullscreen = true;
+            if (!awaitRotation || !wasFullscreen) {
+              _portraitFullscreen = nextPortrait;
+            }
+          }
+        });
+      }
+      if (awaitRotation && !wasFullscreen) {
+        // Cover the detail before rotating, even when no frame was captured.
+        await WidgetsBinding.instance.endOfFrame.timeout(
+          const Duration(milliseconds: 400),
+        );
+      }
+      if (!mounted || _routeExited) return;
+      if (enabled) {
         await SystemChrome.setEnabledSystemUIMode(
           SystemUiMode.immersiveSticky,
         ).timeout(const Duration(seconds: 5));
-        if (_isPhone) {
-          // Portrait fullscreen is an explicit orientation lock, independent
-          // of the device's physical tilt (for example while lying down).
-          await SystemChrome.setPreferredOrientations(
-            nextPortrait
-                ? const [DeviceOrientation.portraitUp]
-                : const [
-                    DeviceOrientation.landscapeLeft,
-                    DeviceOrientation.landscapeRight,
-                  ],
-          ).timeout(const Duration(seconds: 5));
-        }
-      } else {
-        _locked = false;
-        if (_isPhone) {
-          await SystemChrome.setPreferredOrientations(const [
-            DeviceOrientation.portraitUp,
-            DeviceOrientation.portraitDown,
-          ]).timeout(const Duration(seconds: 5));
-        }
+      }
+      if (!mounted || _routeExited) return;
+      if (_isPhone) {
+        await SystemChrome.setPreferredOrientations(
+          _playerOrientations(fullscreen: enabled, portrait: nextPortrait),
+        ).timeout(const Duration(seconds: 5));
+      }
+      if (!mounted || _routeExited) return;
+      if (!enabled) {
         await SystemChrome.setEnabledSystemUIMode(
           SystemUiMode.edgeToEdge,
         ).timeout(const Duration(seconds: 5));
-        if (mounted) setState(() => _fullscreen = false);
+      }
+      if (!mounted || _routeExited) return;
+      if (awaitRotation) {
+        await _waitForPlayerOrientation(landscape: nextLandscape);
+      }
+      if (!mounted || _routeExited) return;
+      setState(() {
+        _fullscreen = enabled;
+        if (enabled) {
+          _portraitFullscreen = nextPortrait;
+        } else {
+          _locked = false;
+        }
+      });
+      if (returningInline && heldFrame) {
+        // The cover already moved to the inline aperture with UIKit.
+        // Give the committed Flutter layout time to draw under it.
+        for (var frame = 0; frame < 2 && mounted && _foreground; frame++) {
+          try {
+            await WidgetsBinding.instance.endOfFrame.timeout(
+              const Duration(milliseconds: 180),
+            );
+          } on TimeoutException {
+            break;
+          }
+        }
       }
     } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _fullscreen = wasFullscreen;
-        _portraitFullscreen = wasPortrait;
-        _locked = wasLocked;
-      });
+      if (!mounted || _routeExited) return;
       // System UI and orientation are separate operations. Failure of one
       // must not prevent attempting to restore the other, or strand controls.
       final restore = <Future<void> Function()>[
+        if (_isPhone)
+          () => SystemChrome.setPreferredOrientations(
+            _playerOrientations(
+              fullscreen: wasFullscreen,
+              portrait: wasPortrait,
+            ),
+          ),
         () => SystemChrome.setEnabledSystemUIMode(
           wasFullscreen
               ? SystemUiMode.immersiveSticky
               : SystemUiMode.edgeToEdge,
         ),
-        if (_isPhone)
-          () => SystemChrome.setPreferredOrientations(
-            wasFullscreen
-                ? wasPortrait
-                      ? const [DeviceOrientation.portraitUp]
-                      : const [
-                          DeviceOrientation.landscapeLeft,
-                          DeviceOrientation.landscapeRight,
-                        ]
-                : const [
-                    DeviceOrientation.portraitUp,
-                    DeviceOrientation.portraitDown,
-                  ],
-          ),
       ];
       for (final operation in restore) {
-        if (!mounted) break;
+        if (!mounted || _routeExited) break;
         try {
           await operation().timeout(const Duration(seconds: 2));
         } catch (_) {
           // The platform may still be unavailable; keep an explicit retry.
         }
       }
-      if (mounted) {
+      if (awaitRotation && mounted && !_routeExited && _foreground) {
+        try {
+          await _waitForPlayerOrientation(landscape: wasLandscape);
+        } catch (_) {
+          // Restore the last usable controls even if UIKit cannot rotate.
+        }
+      }
+      if (mounted && !_routeExited) {
+        setState(() {
+          _fullscreen = wasFullscreen;
+          _portraitFullscreen = wasPortrait;
+          _locked = wasLocked;
+        });
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(SnackBar(content: Text(t.videoPlayback.actionFailed)));
       }
     } finally {
+      if (awaitRotation && Platform.isIOS) {
+        _releasePlayerFrame(animate: !returningInline);
+      }
       _changingFullscreen = false;
+      _rotatingPlayer = false;
       final pending = _pendingFullscreen;
       _pendingFullscreen = null;
-      if (mounted && pending != null) {
+      if (mounted && !_routeExited && pending != null) {
         unawaited(_setFullscreen(pending.$1, portrait: pending.$2));
       }
       _showControls();
@@ -3547,6 +3845,7 @@ class NativeVideoPageState extends State<NativeVideoPage>
     if (keepPreview) {
       _seekPreview.endScrub();
     } else {
+      _pendingTimelineSeek = null;
       _seekPreview.clear();
     }
   }
@@ -3659,8 +3958,11 @@ class NativeVideoPageState extends State<NativeVideoPage>
 
   @override
   void dispose() {
+    if (_rotatingPlayer && Platform.isIOS) _releasePlayerFrame();
     _downloadPlaybackOwner.release();
     _episodeWaitTimer?.cancel();
+    _heldEpisodeFrame?.dispose();
+    _heldEpisodeFrame = null;
     // The owning detail page invalidates its requests when it disposes. Do
     // not synchronously ask a parent to rebuild during child-tree teardown.
     _cancelEpisodeRead(notifyResolution: false);
@@ -3915,7 +4217,7 @@ class NativeVideoPageState extends State<NativeVideoPage>
     return width;
   }
 
-  Widget _adjacentEpisodeButton(int direction) {
+  Widget _adjacentEpisodeButton(int direction, {bool sharedGlass = false}) {
     final previous = direction < 0;
     final target = _episodeSequence.adjacent(_session.watchUrl, direction);
     return NativeVideoIconButton(
@@ -3929,6 +4231,8 @@ class NativeVideoPageState extends State<NativeVideoPage>
                 : t.videoPlayback.nextEpisode),
       symbol: previous ? 'backward.end' : 'forward.end',
       icon: previous ? Icons.skip_previous_rounded : Icons.skip_next_rounded,
+      bare: sharedGlass,
+      pressFeedback: sharedGlass,
       onPressed: _episodeLoading || target == null
           ? null
           : () => _selectEpisode(target),
@@ -3941,6 +4245,7 @@ class NativeVideoPageState extends State<NativeVideoPage>
     required bool playing,
     required Duration position,
     required Duration duration,
+    required double viewportHeight,
     required bool wide,
     required bool controlsShown,
   }) {
@@ -3953,13 +4258,12 @@ class NativeVideoPageState extends State<NativeVideoPage>
         ? _fullscreenActions(subtle: true)
         : const <Widget>[];
     final portrait =
-        _fullscreen &&
-        _portraitFullscreen &&
-        MediaQuery.sizeOf(context).height >= 500;
+        _fullscreen && _portraitFullscreen && viewportHeight >= 500;
     final adjacentEpisodes =
         _canSelectEpisode && _episodeSequence.items.length > 1;
     final holdTransport = _fullscreen && _episodeLoading;
     final showTransport = ready || holdTransport;
+    final glassTransport = showTransport && _usesOmoFunTransportGlass;
     final timeStyle = Theme.of(context).textTheme.labelMedium?.copyWith(
       color: Colors.white,
       fontFeatures: const [FontFeature.tabularFigures()],
@@ -3980,7 +4284,7 @@ class NativeVideoPageState extends State<NativeVideoPage>
     Widget timeline({bool centered = false}) {
       final slider = SliderTheme(
         data: SliderTheme.of(context).copyWith(
-          trackHeight: systemTimeline ? 3 : 2,
+          trackHeight: glassTransport ? 4 : (systemTimeline ? 3 : 2),
           trackShape: centered
               ? const RoundedRectSliderTrackShape()
               : const VideoTimelineTrackShape(),
@@ -4018,8 +4322,8 @@ class NativeVideoPageState extends State<NativeVideoPage>
           activeColor: systemTimeline
               ? Colors.white.withValues(alpha: .92)
               : Theme.of(context).colorScheme.primary,
-          inactiveColor: Colors.white24,
-          secondaryActiveColor: systemTimeline
+          inactiveColor: glassTransport ? Colors.white38 : Colors.white24,
+          secondaryActiveColor: systemTimeline && !glassTransport
               ? Colors.white38
               : Colors.white54,
           thumbColor: systemTimeline
@@ -4076,6 +4380,8 @@ class NativeVideoPageState extends State<NativeVideoPage>
           : playing
           ? Icons.pause_rounded
           : Icons.play_arrow_rounded,
+      bare: glassTransport,
+      pressFeedback: glassTransport,
       onPressed: holdTransport ? null : () => unawaited(_togglePlay()),
     );
     final speedLabel =
@@ -4088,11 +4394,13 @@ class NativeVideoPageState extends State<NativeVideoPage>
                   ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
                 ) +
                 24)
-            .clamp(64.0, double.infinity);
+            .clamp(64.0, glassTransport ? 80.0 : double.infinity);
     final speed = NativeVideoTextButton(
       maxWidth: speedWidth,
       label: speedLabel,
       tooltip: t.videoPlayback.speed,
+      bare: glassTransport,
+      pressFeedback: glassTransport,
       onPressed: holdTransport
           ? null
           : () => _openQuickSettings(VideoQuickSection.speed),
@@ -4106,17 +4414,21 @@ class NativeVideoPageState extends State<NativeVideoPage>
       onPressed: () => unawaited(_setFullscreen(true, portrait: true)),
     );
     final landscapeButton = NativeVideoIconButton(
-      tooltip: portrait
+      tooltip: _fullscreen && _portraitFullscreen
           ? t.videoPlayback.switchToLandscape
           : t.videoPlayback.fullscreen,
       symbol: 'arrow.up.left.and.arrow.down.right',
       icon: Icons.fullscreen_rounded,
+      bare: glassTransport,
+      pressFeedback: glassTransport,
       onPressed: () => unawaited(_setFullscreen(true, portrait: false)),
     );
     final collapse = NativeVideoIconButton(
       tooltip: t.videoPlayback.exitFullscreen,
       symbol: 'arrow.down.right.and.arrow.up.left',
       icon: Icons.fullscreen_exit_rounded,
+      bare: glassTransport,
+      pressFeedback: glassTransport,
       onPressed: () => unawaited(_setFullscreen(false)),
     );
     Widget episodePicker() => NativeVideoTextButton(
@@ -4124,6 +4436,54 @@ class NativeVideoPageState extends State<NativeVideoPage>
       label: _selectionButtonLabel,
       tooltip: _selectionTitle,
       onPressed: () => _openQuickSettings(VideoQuickSection.episodes),
+    );
+
+    Widget glassBar() => Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
+      child: NativeMediaGlassSurface(
+        dark: true,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: timeline(centered: true)),
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 10),
+                    child: time(),
+                  ),
+                ],
+              ),
+              Row(
+                key: const ValueKey('video-controls.portrait-bottom'),
+                children: [
+                  if (adjacentEpisodes)
+                    _adjacentEpisodeButton(-1, sharedGlass: true),
+                  play,
+                  if (adjacentEpisodes)
+                    _adjacentEpisodeButton(1, sharedGlass: true),
+                  const Spacer(),
+                  if (_canSelectEpisode)
+                    NativeVideoIconButton(
+                      tooltip: _selectionTitle,
+                      symbol: 'list.bullet',
+                      icon: Icons.view_list_outlined,
+                      bare: true,
+                      pressFeedback: true,
+                      onPressed: () =>
+                          _openQuickSettings(VideoQuickSection.episodes),
+                    ),
+                  speed,
+                  landscapeButton,
+                  collapse,
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
     );
 
     Widget labeledControl(Widget control, String label) => Column(
@@ -4290,7 +4650,9 @@ class NativeVideoPageState extends State<NativeVideoPage>
                 _fullscreenActions(subtle: true).last,
               ],
             ),
-          if (portrait && (showTransport || _canSelectEpisode))
+          if (portrait &&
+              !glassTransport &&
+              (showTransport || _canSelectEpisode))
             Row(
               children: [
                 Expanded(
@@ -4302,7 +4664,9 @@ class NativeVideoPageState extends State<NativeVideoPage>
                 if (_canSelectEpisode) episodePicker(),
               ],
             ),
-          if (showTransport) ...[
+          if (glassTransport)
+            glassBar()
+          else if (showTransport) ...[
             if (!_fullscreen)
               LayoutBuilder(
                 builder: (context, constraints) {
@@ -4423,7 +4787,7 @@ class NativeVideoPageState extends State<NativeVideoPage>
                         onPressed: () =>
                             _openQuickSettings(VideoQuickSection.sources),
                       ),
-                    portraitButton,
+                    _portraitFullscreen ? landscapeButton : portraitButton,
                     collapse,
                   ],
                 ),
@@ -4433,7 +4797,9 @@ class NativeVideoPageState extends State<NativeVideoPage>
             Row(
               children: [
                 const Spacer(),
-                portraitButton,
+                _fullscreen && _portraitFullscreen
+                    ? landscapeButton
+                    : portraitButton,
                 if (_fullscreen) collapse else landscapeButton,
               ],
             ),
@@ -4451,9 +4817,9 @@ class NativeVideoPageState extends State<NativeVideoPage>
     );
   }
 
-  VideoPictureSize _pictureSizeForViewport(Size viewport) {
+  VideoPictureSize _pictureSizeForViewport(Size viewport, {bool? fullscreen}) {
     if (_preferences.usesLegacyCover &&
-        (_fullscreen
+        ((fullscreen ?? _fullscreen)
             ? _portraitFullscreen
             : viewport.height > viewport.width * 9 / 16 + 1)) {
       return VideoPictureSize.fit;
@@ -4461,8 +4827,39 @@ class NativeVideoPageState extends State<NativeVideoPage>
     return _preferences.pictureSize;
   }
 
+  VideoEpisodeSwitchFeedback? get _episodePanelFeedback {
+    final pending = _switchingEpisode;
+    if (_episodeLoading && pending != null) {
+      return VideoEpisodeSwitchFeedback(
+        target: pending,
+        pending: true,
+        onAction: _cancelEpisodeRead,
+      );
+    }
+    final failed = _episodeRetryTarget;
+    if (!_episodeLoading && failed != null) {
+      return VideoEpisodeSwitchFeedback(
+        target: failed,
+        pending: false,
+        onAction: () =>
+            _selectEpisode(failed, playFromStart: _retryEpisodeFromStart),
+      );
+    }
+    return null;
+  }
+
+  bool _episodePanelShowsFeedback(NativeVideoCard? target) =>
+      _quickSection == VideoQuickSection.episodes &&
+      target != null &&
+      !target.isCurrent(_session.watchUrl) &&
+      (_session.isSitePlaylist
+              ? _session.playbackEntries
+              : _episodeSequence.items)
+          .any((card) => card.watchUrl == target.watchUrl);
+
   Widget _quickSettingsOverlay(BoxConstraints constraints) {
     final side = constraints.maxWidth > constraints.maxHeight;
+    final episodeFeedback = _episodePanelFeedback;
     final padding = MediaQuery.paddingOf(context);
     final safeViewport = Size(
       constraints.maxWidth - padding.horizontal,
@@ -4487,6 +4884,7 @@ class NativeVideoPageState extends State<NativeVideoPage>
         child: Theme(
           data: Theme.of(context),
           child: PageStorage(
+            key: ObjectKey(_quickStorage),
             bucket: _quickStorage,
             child: VideoPlaybackQuickPanel(
               offlineOnly: widget.offlineOnly,
@@ -4551,11 +4949,13 @@ class NativeVideoPageState extends State<NativeVideoPage>
                           ),
                       ],
                     ),
+              episodeSwitchFeedback: episodeFeedback,
               episodePicker: _session.isSitePlaylist
                   ? null
                   : VideoEpisodePicker(
                       sequence: _episodeSequence,
                       current: _session.watchUrl,
+                      switchFeedback: episodeFeedback,
                       onChanged: (next) {
                         setState(() => _episodeSequence = next);
                       },
@@ -4637,14 +5037,21 @@ class NativeVideoPageState extends State<NativeVideoPage>
       _session.sources.elementAtOrNull(_sourceIndex)?.localResourceId != null ||
       widget.allowSeekThumbnails?.call(_session) != false;
 
-  Widget _scrubPreview(Duration position, Duration duration) => IgnorePointer(
+  Widget _scrubPreview(
+    Duration position,
+    Duration duration, {
+    bool aboveTransport = false,
+  }) => IgnorePointer(
     key: const ValueKey('video-scrub-preview'),
     child: LayoutBuilder(
       builder: (context, constraints) {
         final wide = _wideScrubPreview;
+        final frameHeight = aboveTransport
+            ? (constraints.maxHeight - 30).clamp(0.0, double.infinity)
+            : constraints.maxHeight * .42;
         final width = (constraints.maxWidth * (wide ? .28 : .42))
             .clamp(0.0, wide ? 272.0 : 202.0)
-            .clamp(0.0, constraints.maxHeight * .42 * 16 / 9);
+            .clamp(0.0, frameHeight * 16 / 9);
         final showThumbnail =
             _allowsSeekThumbnails &&
             VideoSeekPreviewController.supports(_scrubPlayer);
@@ -4742,19 +5149,35 @@ class NativeVideoPageState extends State<NativeVideoPage>
     final value = controller?.value;
     final ready = value?.isInitialized == true;
     final duration = ready ? value!.duration : Duration.zero;
-    final position = _dragPosition ?? (ready ? value!.position : Duration.zero);
+    final seek = _pendingTimelineSeek;
+    final releasedPosition =
+        seek != null &&
+            identical(seek.player, controller) &&
+            seek.commandId == _seekCommandId
+        ? seek.position
+        : null;
+    final position =
+        _dragPosition ??
+        releasedPosition ??
+        (ready ? value!.position : Duration.zero);
     final ended =
         ready &&
         duration > Duration.zero &&
         (value!.isCompleted || value.position >= duration) &&
         !value.isPlaying;
     final controlsShown =
+        !_rotatingPlayer &&
         !_locked &&
         _quickSection == null &&
         (_controlsVisible ||
             MediaQuery.accessibleNavigationOf(context) ||
             _failed ||
             ended);
+    final transportGlass = _usesOmoFunTransportGlass && ready && !_loading;
+    final previewAboveTransport = transportGlass && controlsShown;
+    final fullscreenPadding = _fullscreen
+        ? MediaQuery.paddingOf(context)
+        : EdgeInsets.zero;
     final adjustmentSession =
         !kIsWeb &&
         (defaultTargetPlatform == TargetPlatform.iOS ||
@@ -4833,37 +5256,62 @@ class NativeVideoPageState extends State<NativeVideoPage>
                       ? null
                       : (_) => unawaited(_setFastForward(false)),
                   onLongPressCancel: () => unawaited(_setFastForward(false)),
-                  child: AnimatedSwitcher(
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : const Duration(milliseconds: 180),
-                    transitionBuilder: (child, animation) =>
-                        FadeTransition(opacity: animation, child: child),
-                    child: KeyedSubtree(
-                      key: ObjectKey(controller),
-                      child: ready
-                          ? VideoPictureFrame(
-                              size: _pictureSizeForViewport(
-                                constraints.biggest,
-                              ),
-                              mediaSize: value!.size,
-                              child: Transform.flip(
-                                key: const ValueKey('video-picture-mirror'),
-                                flipX: _mirrored,
-                                transformHitTests: false,
-                                child: VideoPlayer(controller!),
-                              ),
-                            )
-                          : _episodeLoading && _session.coverUrl != null
-                          ? Center(
-                              child: VideoThumbnail(
-                                url: _session.coverUrl.toString(),
-                                placeholderIcon: Icons.play_arrow_rounded,
-                                referrer: _session.watchUrl,
-                              ),
-                            )
-                          : const SizedBox.expand(),
-                    ),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      RepaintBoundary(
+                        key: _episodePictureKey,
+                        child: AnimatedSwitcher(
+                          duration:
+                              _heldEpisodeFrame != null ||
+                                  MediaQuery.disableAnimationsOf(context)
+                              ? Duration.zero
+                              : const Duration(milliseconds: 180),
+                          transitionBuilder: (child, animation) =>
+                              FadeTransition(opacity: animation, child: child),
+                          child: KeyedSubtree(
+                            key: ObjectKey(controller),
+                            child: ready
+                                ? VideoPictureFrame(
+                                    size: _pictureSizeForViewport(
+                                      constraints.biggest,
+                                    ),
+                                    mediaSize: value!.size,
+                                    child: Transform.flip(
+                                      key: const ValueKey(
+                                        'video-picture-mirror',
+                                      ),
+                                      flipX: _mirrored,
+                                      transformHitTests: false,
+                                      child: VideoPlayer(
+                                        controller!,
+                                        key: GlobalObjectKey(controller),
+                                      ),
+                                    ),
+                                  )
+                                : _heldEpisodeFrame == null &&
+                                      _episodeLoading &&
+                                      _session.coverUrl != null
+                                ? Center(
+                                    child: VideoThumbnail(
+                                      url: _session.coverUrl.toString(),
+                                      placeholderIcon: Icons.play_arrow_rounded,
+                                      referrer: _session.watchUrl,
+                                    ),
+                                  )
+                                : const SizedBox.expand(),
+                          ),
+                        ),
+                      ),
+                      if (_heldEpisodeFrame case final picture?)
+                        IgnorePointer(
+                          child: RawImage(
+                            key: const ValueKey('video-episode.held-frame'),
+                            image: picture,
+                            fit: BoxFit.contain,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ),
@@ -4881,7 +5329,8 @@ class NativeVideoPageState extends State<NativeVideoPage>
                   !_loading &&
                   !_episodeLoading &&
                   _actionNotice == null &&
-                  _episodeRetryTarget != null)
+                  _episodeRetryTarget != null &&
+                  !_episodePanelShowsFeedback(_episodeRetryTarget))
                 Positioned(
                   left: 12,
                   right: 12,
@@ -4933,9 +5382,10 @@ class NativeVideoPageState extends State<NativeVideoPage>
                     ),
                   ),
                 ),
-              if (_showEpisodeWait ||
-                  _rawRecoveryPending ||
-                  _switchingEpisodeTitle?.isNotEmpty == true)
+              if ((_showEpisodeWait ||
+                      _rawRecoveryPending ||
+                      _switchingEpisodeTitle?.isNotEmpty == true) &&
+                  !_episodePanelShowsFeedback(_switchingEpisode))
                 Positioned(
                   left: 20,
                   right: 20,
@@ -4995,7 +5445,8 @@ class NativeVideoPageState extends State<NativeVideoPage>
                                     ),
                                     child: Text(t.videoPlayback.source),
                                   ),
-                                if (_canAutoResourceFallback)
+                                if (_canAutoResourceFallback ||
+                                    _switchingEpisode != null)
                                   TextButton(
                                     key: const ValueKey('video-switch.cancel'),
                                     onPressed: _cancelEpisodeRead,
@@ -5203,14 +5654,14 @@ class NativeVideoPageState extends State<NativeVideoPage>
                     ),
                   ),
                 ),
-              if (!_failed)
+              if (!_failed && !_rotatingPlayer)
                 IgnorePointer(
                   child: AnimatedOpacity(
                     opacity: controlsShown ? 1 : 0,
                     duration: MediaQuery.disableAnimationsOf(context)
                         ? Duration.zero
                         : const Duration(milliseconds: 180),
-                    child: const DecoratedBox(
+                    child: DecoratedBox(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
                           begin: Alignment.topCenter,
@@ -5218,7 +5669,9 @@ class NativeVideoPageState extends State<NativeVideoPage>
                           colors: [
                             Colors.black54,
                             Colors.transparent,
-                            Colors.black87,
+                            transportGlass
+                                ? Colors.transparent
+                                : Colors.black87,
                           ],
                           stops: [0, 0.4, 1],
                         ),
@@ -5227,17 +5680,30 @@ class NativeVideoPageState extends State<NativeVideoPage>
                   ),
                 ),
               if (_dragPosition != null && !_failed)
-                _scrubPreview(position, duration),
+                Positioned.fill(
+                  top: previewAboveTransport ? 46 + fullscreenPadding.top : 0,
+                  bottom: previewAboveTransport
+                      ? _glassTransportBottom + fullscreenPadding.bottom
+                      : 0,
+                  child: _scrubPreview(
+                    position,
+                    duration,
+                    aboveTransport: previewAboveTransport,
+                  ),
+                ),
               if (ready &&
                   !_failed &&
                   controller != null &&
+                  (!previewAboveTransport || _dragPosition == null) &&
                   _offlineCaption[controller] != null)
                 Positioned(
                   left: 12,
                   right: 12,
                   bottom:
-                      (controlsShown ? 58 : 0) +
-                      (_fullscreen ? MediaQuery.paddingOf(context).bottom : 0),
+                      fullscreenPadding.bottom +
+                      (controlsShown
+                          ? (transportGlass ? _glassTransportBottom + 4 : 58)
+                          : 0),
                   child: IgnorePointer(
                     child: ValueListenableBuilder<VideoPlayerValue>(
                       valueListenable: controller,
@@ -5251,7 +5717,7 @@ class NativeVideoPageState extends State<NativeVideoPage>
                     ),
                   ),
                 ),
-              if (!_failed)
+              if (!_failed && !_rotatingPlayer)
                 AnimatedOpacity(
                   opacity: controlsShown ? 1 : 0,
                   duration: MediaQuery.disableAnimationsOf(context)
@@ -5276,6 +5742,7 @@ class NativeVideoPageState extends State<NativeVideoPage>
                         duration: _fullscreen && _episodeLoading
                             ? _lastPlayableValue?.duration ?? duration
                             : duration,
+                        viewportHeight: constraints.maxHeight,
                         wide:
                             _fullscreen &&
                             !_portraitFullscreen &&
@@ -5285,6 +5752,7 @@ class NativeVideoPageState extends State<NativeVideoPage>
                   ),
                 ),
               if (_fullscreen &&
+                  !_rotatingPlayer &&
                   (_locked ||
                       (!_portraitFullscreen &&
                           controlsShown &&
@@ -5310,7 +5778,7 @@ class NativeVideoPageState extends State<NativeVideoPage>
                     ),
                   ),
                 ),
-              if (ready && !controlsShown && !_failed)
+              if (ready && !controlsShown && !_failed && !_rotatingPlayer)
                 Positioned(
                   left: 0,
                   right: 0,
@@ -6154,7 +6622,9 @@ class NativeVideoPageState extends State<NativeVideoPage>
                     ),
                     if (_commentsOpened && _operations != null)
                       VideoCommunityPage(
-                        key: ValueKey('video-comments.${_session.watchUrl}'),
+                        key: ValueKey(
+                          'video-comments.${_operations!.commentOwner}',
+                        ),
                         operations: _operations!,
                         embedded: true,
                         editing: _editingComments,
@@ -6213,59 +6683,58 @@ class NativeVideoPageState extends State<NativeVideoPage>
           _editingComments ? 0 : _inlinePlayerHeight(viewport.width),
         );
 
-  Widget _inlineLayout() {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        // Rotation is asynchronous: after exiting fullscreen the window can
-        // remain landscape briefly. Fit that viewport instead of overflowing
-        // a full-width 16:9 player while waiting for portrait orientation.
-        final viewport = constraints.biggest;
-        final playerSize = _inlinePlayerSize(viewport);
-        if (_usesInlineSideLayout(viewport)) {
-          return Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Row(
+  Widget _playbackLayout(BuildContext context, BoxConstraints constraints) {
+    final media = MediaQuery.of(context);
+    final viewport = constraints.biggest;
+    final padding = media.padding;
+    final inlineViewport = Size(
+      viewport.width - padding.horizontal,
+      viewport.height - padding.vertical,
+    );
+    final inlinePlayer = _inlinePlayerSize(inlineViewport);
+    if (!_fullscreen &&
+        viewport.height > viewport.width &&
+        !inlinePlayer.isEmpty) {
+      _portraitInlineAnchor = (
+        width: inlinePlayer.width,
+        origin: Offset(padding.left, padding.top),
+      );
+    }
+    final presentation = !_fullscreen
+        ? _PlayerPresentation.inline
+        : _portraitFullscreen
+        ? _PlayerPresentation.portrait
+        : _PlayerPresentation.landscape;
+    final playerRect = Rect.fromLTWH(
+      padding.left,
+      _fullscreen ? 0 : padding.top,
+      _fullscreen ? inlineViewport.width : inlinePlayer.width,
+      _fullscreen ? viewport.height : inlinePlayer.height,
+    );
+    return _PlayerPresentationLayout(
+      viewport: viewport,
+      presentation: presentation,
+      playerRect: playerRect,
+      animate:
+          _foreground &&
+          viewport.height > viewport.width &&
+          !media.disableAnimations,
+      details: VideoPageSafeArea(
+        child: _usesInlineSideLayout(inlineViewport)
+            ? Row(
                 children: [
                   const Expanded(flex: 3, child: SizedBox.expand()),
                   Expanded(flex: 2, child: _detailContent()),
                 ],
+              )
+            : Column(
+                children: [
+                  SizedBox(height: inlinePlayer.height),
+                  Expanded(child: _detailContent()),
+                ],
               ),
-              Positioned(
-                left: 0,
-                top: 0,
-                bottom: 0,
-                width: playerSize.width,
-                child: _playerSurface(),
-              ),
-            ],
-          );
-        }
-        final height = playerSize.height;
-        // Keep one player/control subtree, in its original rectangle. Painting
-        // the details first prevents native controls splitting later body paint
-        // into another platform-view overlay during page transitions.
-        return Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Column(
-              children: [
-                SizedBox(height: height),
-                Expanded(child: _detailContent()),
-              ],
-            ),
-            Positioned(
-              left: 0,
-              top: 0,
-              right: 0,
-              height: height,
-              child: _editingComments
-                  ? const SizedBox.shrink()
-                  : _playerSurface(),
-            ),
-          ],
-        );
-      },
+      ),
+      player: _playerSurface(),
     );
   }
 
@@ -6314,10 +6783,7 @@ class NativeVideoPageState extends State<NativeVideoPage>
               builder: (context, constraints) => Stack(
                 fit: StackFit.expand,
                 children: [
-                  VideoPageSafeArea(
-                    fullscreen: _fullscreen,
-                    child: _fullscreen ? _playerSurface() : _inlineLayout(),
-                  ),
+                  _playbackLayout(context, constraints),
                   VideoPanelTransition(
                     open: _quickSection != null,
                     side: constraints.maxWidth > constraints.maxHeight,
@@ -6332,6 +6798,135 @@ class NativeVideoPageState extends State<NativeVideoPage>
           ),
         ),
       ),
+    );
+  }
+}
+
+enum _PlayerPresentation { inline, portrait, landscape }
+
+/// Moves the existing player surface. The video texture and controller remain
+/// mounted while the inline and fullscreen viewports exchange space.
+class _PlayerPresentationLayout extends StatefulWidget {
+  const _PlayerPresentationLayout({
+    required this.viewport,
+    required this.presentation,
+    required this.playerRect,
+    required this.animate,
+    required this.details,
+    required this.player,
+  });
+
+  final Size viewport;
+  final _PlayerPresentation presentation;
+  final Rect playerRect;
+  final bool animate;
+  final Widget details;
+  final Widget player;
+
+  @override
+  State<_PlayerPresentationLayout> createState() =>
+      _PlayerPresentationLayoutState();
+}
+
+class _PlayerPresentationLayoutState extends State<_PlayerPresentationLayout>
+    with SingleTickerProviderStateMixin {
+  late final _animation = AnimationController(vsync: this, value: 1);
+  Rect _start = Rect.zero;
+
+  Rect _rectFor(Rect target) => _animation.isCompleted
+      ? target
+      : Rect.lerp(
+          _start,
+          target,
+          BreezeControlMotion.selectionCurve.transform(_animation.value),
+        )!;
+
+  @override
+  void didUpdateWidget(_PlayerPresentationLayout oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.animate ||
+        !oldWidget.animate ||
+        widget.presentation == _PlayerPresentation.landscape ||
+        oldWidget.presentation == _PlayerPresentation.landscape ||
+        widget.playerRect.isEmpty ||
+        oldWidget.playerRect.isEmpty) {
+      if (!_animation.isCompleted) _animation.value = 1;
+      return;
+    }
+    if (widget.playerRect == oldWidget.playerRect ||
+        (widget.presentation == oldWidget.presentation &&
+            !_animation.isAnimating)) {
+      return;
+    }
+    _start = _rectFor(oldWidget.playerRect);
+    final duration = VideoMotion.sheet(context);
+    _animation.duration = widget.presentation == _PlayerPresentation.portrait
+        ? duration.duration
+        : duration.reverseDuration;
+    _animation.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _animation.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fullscreen = widget.presentation != _PlayerPresentation.inline;
+    final media = MediaQuery.of(context);
+    final safeMedia = media.removePadding(
+      removeLeft: true,
+      removeRight: true,
+      removeTop: !fullscreen,
+      removeBottom: !fullscreen,
+    );
+    return AnimatedBuilder(
+      animation: _animation,
+      builder: (context, _) {
+        final rect = _rectFor(widget.playerRect);
+        final uncoveredBottom = widget.viewport.height - rect.bottom;
+        EdgeInsets playerInsets(EdgeInsets insets) => EdgeInsets.only(
+          top: (insets.top - rect.top).clamp(0.0, double.infinity),
+          bottom: (insets.bottom - uncoveredBottom).clamp(0.0, double.infinity),
+        );
+        // Details stay mounted and paint first, so entering or leaving the
+        // same surface also preserves their scroll position and native controls.
+        return Stack(
+          fit: StackFit.expand,
+          clipBehavior: Clip.none,
+          children: [
+            Offstage(
+              offstage: fullscreen && _animation.isCompleted,
+              child: IgnorePointer(
+                ignoring: fullscreen,
+                child: ExcludeFocus(
+                  excluding: fullscreen,
+                  child: ExcludeSemantics(
+                    excluding: fullscreen,
+                    child: TickerMode(
+                      enabled: !fullscreen,
+                      child: widget.details,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (!rect.isEmpty)
+              Positioned.fromRect(
+                rect: rect,
+                child: MediaQuery(
+                  data: safeMedia.copyWith(
+                    padding: playerInsets(safeMedia.padding),
+                    viewPadding: playerInsets(safeMedia.viewPadding),
+                  ),
+                  child: widget.player,
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }

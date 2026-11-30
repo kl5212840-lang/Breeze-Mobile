@@ -39,11 +39,6 @@ class ReaderCubit extends Cubit<ReaderState> {
 
   void updateSliderRolling(bool rolling) {
     if (state.isSliderRolling == rolling) return;
-    emit(state.copyWith(isSliderRolling: rolling));
-  }
-
-  void updateIsComicRolling(bool rolling) {
-    if (state.isComicRolling == rolling) return;
-    emit(state.copyWith(isComicRolling: rolling));
+    emit(state.copyWith(isSliderRolling: rolling, isComicRolling: rolling));
   }
 }

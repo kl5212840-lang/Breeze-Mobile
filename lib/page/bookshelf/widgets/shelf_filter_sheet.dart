@@ -765,7 +765,7 @@ class _ShelfFilterSheetState extends State<_ShelfFilterSheet>
           padding: EdgeInsets.only(bottom: inset),
           child: NativeMaterialSurface(
             radius: 20,
-            androidGlass: true,
+            androidBackdrop: true,
             topOnly: true,
             readableContent: true,
             child: SafeArea(

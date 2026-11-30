@@ -110,7 +110,9 @@ class _SettingChoiceTileState<T> extends State<SettingChoiceTile<T>> {
     builder: (context, constraints) {
       final theme = Theme.of(context);
       final tileTheme = ListTileTheme.of(context);
-      final gap = tileTheme.horizontalTitleGap ?? 16.0;
+      final density = tileTheme.visualDensity ?? theme.visualDensity;
+      final gap =
+          (tileTheme.horizontalTitleGap ?? 16.0) + density.horizontal * 2;
       final leadingWidth = widget.leading == null
           ? 0.0
           : (tileTheme.minLeadingWidth ?? (theme.useMaterial3 ? 24.0 : 40.0)) +
@@ -206,9 +208,16 @@ class _SettingChoiceTileState<T> extends State<SettingChoiceTile<T>> {
                 ),
               ),
             if (hasDescription && (inline || widget.error == null))
-              SettingRowDescription(widget.description!),
+              SettingRowDescription(
+                widget.description!,
+                leadingInset: leadingWidth,
+              ),
             if (widget.error != null)
-              SettingRowDescription(widget.error!, isError: true),
+              SettingRowDescription(
+                widget.error!,
+                isError: true,
+                leadingInset: leadingWidth,
+              ),
           ],
         ),
       );
@@ -217,12 +226,18 @@ class _SettingChoiceTileState<T> extends State<SettingChoiceTile<T>> {
 }
 
 class SettingRowDescription extends StatelessWidget {
-  const SettingRowDescription(this.text, {super.key, this.isError = false});
+  const SettingRowDescription(
+    this.text, {
+    super.key,
+    this.isError = false,
+    this.leadingInset = 0,
+  });
   final String text;
   final bool isError;
+  final double leadingInset;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+    padding: EdgeInsetsDirectional.fromSTEB(16 + leadingInset, 0, 16, 12),
     child: Text(
       text,
       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
@@ -273,6 +288,7 @@ class SettingPageShell extends StatelessWidget {
     this.leading,
     this.actions,
     this.grouped = false,
+    this.clipNativeBody = false,
   });
 
   final String title;
@@ -280,6 +296,7 @@ class SettingPageShell extends StatelessWidget {
   final Widget? leading;
   final List<Widget>? actions;
   final bool grouped;
+  final bool clipNativeBody;
 
   @override
   Widget build(BuildContext context) {
@@ -304,7 +321,16 @@ class SettingPageShell extends StatelessWidget {
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 768),
-            child: child,
+            child: clipNativeBody && usesCupertinoSettings(context)
+                // Flutter 3.47's iOS compositor needs the viewport in the
+                // mutator stack to preserve Flutter paint beyond native rows.
+                // A zero-radius superellipse keeps the viewport rectangular.
+                ? ClipRSuperellipse(
+                    borderRadius: BorderRadius.zero,
+                    clipBehavior: Clip.hardEdge,
+                    child: child,
+                  )
+                : child,
           ),
         ),
       );

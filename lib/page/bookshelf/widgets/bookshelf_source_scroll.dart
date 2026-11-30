@@ -16,6 +16,9 @@ class BookshelfSourceScroll extends ScrollController {
 
   final _offsets = <Object, double>{};
 
+  /// Set the initial offset for a different layout before its first paint.
+  void prepareOffset(Object scope, double offset) => _offsets[scope] = offset;
+
   @override
   ScrollPosition createScrollPosition(
     ScrollPhysics physics,

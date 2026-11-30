@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:zephyr/config/global/global_setting.dart';
 import 'package:zephyr/i18n/strings.g.dart';
 import 'package:zephyr/page/search/method/keyword_search_scope.dart';
 import 'package:zephyr/page/search/method/search_scope_preferences.dart';
@@ -9,6 +11,7 @@ import 'package:zephyr/page/video/video_page_route.dart';
 import 'package:zephyr/page/video/video_source_action.dart';
 import 'package:zephyr/plugin/plugin_registry_service.dart';
 import 'package:zephyr/util/json/json_value.dart';
+import 'package:zephyr/widgets/breeze_switch.dart';
 
 const searchScopeSettingsRouteName = 'breeze.settings.search';
 
@@ -104,6 +107,7 @@ class SearchScopeSettingsPage extends StatelessWidget {
             sections.add(
               SettingSection(
                 key: ValueKey(('search-settings.plugin', plugin.uuid)),
+                hasLeading: false,
                 title: title is String && title.trim().isNotEmpty
                     ? title
                     : plugin.uuid,
@@ -128,6 +132,7 @@ class SearchScopeSettingsPage extends StatelessWidget {
               if (source == null)
                 SettingSection(
                   title: t.search.aggregateHistory,
+                  hasLeading: false,
                   children: [
                     _ScopeSetting(
                       surface: SearchScopePreferences.aggregate,
@@ -136,12 +141,55 @@ class SearchScopeSettingsPage extends StatelessWidget {
                     ),
                   ],
                 ),
+              if (source == null) const _SearchBookmarkSettings(),
               ...sections,
               if (sections.isEmpty) SettingNote(t.search.noScopeSources),
             ],
           );
         },
       ),
+    );
+  }
+}
+
+class _SearchBookmarkSettings extends StatelessWidget {
+  const _SearchBookmarkSettings();
+
+  @override
+  Widget build(BuildContext context) {
+    final (enabled, probeCount) = context.select(
+      (GlobalSettingCubit cubit) => (
+        cubit.state.showSearchBookmarks,
+        cubit.state.searchBookmarkProbeCount,
+      ),
+    );
+    final cubit = context.read<GlobalSettingCubit>();
+    return SettingSection(
+      title: t.searchBookmark.title,
+      hasLeading: false,
+      children: [
+        BreezeSwitchListTile(
+          SwitchListTile.adaptive(
+            key: const ValueKey('settings.search-bookmarks.enabled'),
+            title: Text(t.searchBookmark.show),
+            value: enabled,
+            thumbIcon: settingSwitchThumbIcon(context),
+            onChanged: (value) => cubit.updateState(
+              (current) => current.copyWith(showSearchBookmarks: value),
+            ),
+          ),
+        ),
+        if (enabled)
+          SettingChoiceTile<int>(
+            key: const ValueKey('settings.search-bookmarks.probe-pages'),
+            title: t.searchBookmark.probePages,
+            value: probeCount,
+            items: const {0: '0', 1: '1', 3: '3', 5: '5', 10: '10'},
+            onChanged: (value) => cubit.updateState(
+              (current) => current.copyWith(searchBookmarkProbeCount: value),
+            ),
+          ),
+      ],
     );
   }
 }

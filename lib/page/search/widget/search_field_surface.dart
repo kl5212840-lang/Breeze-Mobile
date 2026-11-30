@@ -93,12 +93,20 @@ class _SearchExpansionClip extends CustomClipper<RRect> {
       rtl != oldClipper.rtl;
 }
 
+/// Shared bounds for the native material frame and Flutter editor paint.
+abstract class SearchFieldReveal extends CustomClipper<RRect> {
+  SearchFieldReveal(this.progress) : super(reclip: progress);
+
+  final Animation<double> progress;
+}
+
 /// UIKit owns the material and capsule clipping. Flutter retains one editor.
 /// Rounded Flutter clips must wrap only Flutter-painted content: applying one
 /// to the platform view can slice later text out of iOS route/modal overlays.
 class SearchFieldSurface extends StatelessWidget {
-  const SearchFieldSurface({super.key, required this.child});
+  const SearchFieldSurface({super.key, required this.child, this.reveal});
   final Widget child;
+  final SearchFieldReveal? reveal;
 
   @override
   Widget build(BuildContext context) {
@@ -107,59 +115,73 @@ class SearchFieldSurface extends StatelessWidget {
     final highContrast = MediaQuery.highContrastOf(context);
     final colors = Theme.of(context).colorScheme;
     final breeze = !AppInterfaceStyleScope.usesSystem(context);
+    final reveal = this.reveal;
+    final material = IgnorePointer(
+      child: ExcludeSemantics(
+        child: usesSystemSearchSurface(context)
+            ? NativeViewOcclusion(
+                child: UiKitView(
+                  key: ValueKey((Theme.of(context).brightness, highContrast)),
+                  viewType: 'breeze.search.surface',
+                  creationParams: {
+                    'dark': Theme.of(context).brightness == Brightness.dark,
+                    'highContrast': highContrast,
+                  },
+                  creationParamsCodec: const StandardMessageCodec(),
+                ),
+              )
+            : AndroidGlassPlate.enabledOf(context)
+            ? AndroidGlassPlate(role: AndroidGlassRole.search, corners: radius)
+            : DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerHigh,
+                  borderRadius: radius,
+                  gradient: breeze
+                      ? LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Color.alphaBlend(
+                              colors.shadow.withValues(alpha: .045),
+                              colors.surfaceContainerHigh,
+                            ),
+                            colors.surfaceContainerHigh,
+                          ],
+                        )
+                      : null,
+                  border: (breeze || android) && highContrast
+                      ? Border.all(color: colors.outline)
+                      : null,
+                ),
+              ),
+      ),
+    );
     final surface = Stack(
       fit: StackFit.passthrough,
+      clipBehavior: reveal == null ? Clip.hardEdge : Clip.none,
       children: [
         Positioned.fill(
-          child: IgnorePointer(
-            child: ExcludeSemantics(
-              child: usesSystemSearchSurface(context)
-                  ? NativeViewOcclusion(
-                      child: UiKitView(
-                        key: ValueKey((
-                          Theme.of(context).brightness,
-                          highContrast,
-                        )),
-                        viewType: 'breeze.search.surface',
-                        creationParams: {
-                          'dark':
-                              Theme.of(context).brightness == Brightness.dark,
-                          'highContrast': highContrast,
-                        },
-                        creationParamsCodec: const StandardMessageCodec(),
-                      ),
-                    )
-                  : android && !highContrast
-                  ? AndroidGlassPlate(
-                      role: AndroidGlassRole.search,
-                      corners: radius,
-                    )
-                  : DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: colors.surfaceContainerHigh,
-                        borderRadius: radius,
-                        gradient: breeze
-                            ? LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  Color.alphaBlend(
-                                    colors.shadow.withValues(alpha: .045),
-                                    colors.surfaceContainerHigh,
-                                  ),
-                                  colors.surfaceContainerHigh,
-                                ],
-                              )
-                            : null,
-                        border: (breeze || android) && highContrast
-                            ? Border.all(color: colors.outline)
-                            : null,
-                      ),
+          child: reveal == null
+              ? material
+              : LayoutBuilder(
+                  builder: (context, constraints) => AnimatedBuilder(
+                    animation: reveal.progress,
+                    child: material,
+                    builder: (context, material) => Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        // UIKit lays out its own glass. Nothing in Flutter
+                        // clips or scales this platform view during the motion.
+                        Positioned.fromRect(
+                          rect: reveal.getClip(constraints.biggest).outerRect,
+                          child: material!,
+                        ),
+                      ],
                     ),
-            ),
-          ),
+                  ),
+                ),
         ),
-        ClipRRect(borderRadius: radius, child: child),
+        ClipRRect(borderRadius: radius, clipper: reveal, child: child),
       ],
     );
     final height = SearchToolbarScope.of(context);

@@ -46,10 +46,7 @@ class _ContentNetworkSettingPageState extends State<ContentNetworkSettingPage> {
             icon: Icons.filter_alt_outlined,
           ),
           editMaskedKeywords(context),
-          _chineseConvertMode(state, cubit),
 
-          const SizedBox(height: 8),
-          const Divider(height: 1, thickness: 0.3),
           settingSectionTitle(
             context,
             t.settings.network,
@@ -124,8 +121,11 @@ class _ContentNetworkSettingPageState extends State<ContentNetworkSettingPage> {
     };
     return [
       SettingChoiceTile<String>(
+        leading: const InterfaceSymbol(
+          symbol: 'server.rack',
+          fallback: Icons.dns_outlined,
+        ),
         title: t.settings.dohEndpoint,
-        description: current,
         value: current,
         items: endpoints,
         enabled: !_applying,
@@ -250,34 +250,6 @@ class _ContentNetworkSettingPageState extends State<ContentNetworkSettingPage> {
     } finally {
       if (mounted) setState(() => _applying = false);
     }
-  }
-
-  Widget _chineseConvertMode(
-    GlobalSettingState state,
-    GlobalSettingCubit cubit,
-  ) {
-    final chineseConvertItems = <ChineseConvertMode, String>{
-      ChineseConvertMode.off: t.settings.chineseConvertOff,
-      ChineseConvertMode.simplified: t.settings.chineseConvertSimplified,
-      ChineseConvertMode.traditional: t.settings.chineseConvertTraditional,
-    };
-
-    return SettingChoiceTile<ChineseConvertMode>(
-      leading: const InterfaceSymbol(
-        symbol: 'character.bubble',
-        fallback: Icons.translate_outlined,
-      ),
-      title: t.settings.chineseConvert,
-      description: t.settings.chineseConvertSubtitle,
-      value: state.chineseConvertMode,
-      items: chineseConvertItems,
-      onChanged: (ChineseConvertMode value) {
-        if (value == state.chineseConvertMode) return;
-        cubit.updateState(
-          (current) => current.copyWith(chineseConvertMode: value),
-        );
-      },
-    );
   }
 
   // Widget _updateAccelerate(GlobalSettingState state, GlobalSettingCubit cubit) {

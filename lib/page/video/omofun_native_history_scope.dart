@@ -1,3 +1,4 @@
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:zephyr/page/video/api_video_collection.dart';
 import 'package:zephyr/page/video/omofun_site_client.dart';
@@ -10,16 +11,23 @@ class OmoNativeHistoryScope extends InheritedWidget {
     required this.source,
     required this.mode,
     required this.openEntry,
+    this.openEntryWithCover,
     required super.child,
   });
   final String source;
   final ApiVideoView mode;
   final Future<void> Function(OmoHistoryEntry entry) openEntry;
+  final Future<void> Function(OmoHistoryEntry, ShelfCoverTransition?)?
+  openEntryWithCover;
+
+  Future<void> open(OmoHistoryEntry entry, [ShelfCoverTransition? cover]) =>
+      openEntryWithCover?.call(entry, cover) ?? openEntry(entry);
   static OmoNativeHistoryScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<OmoNativeHistoryScope>();
   @override
   bool updateShouldNotify(OmoNativeHistoryScope oldWidget) =>
       oldWidget.source != source ||
       oldWidget.mode != mode ||
-      oldWidget.openEntry != openEntry;
+      oldWidget.openEntry != openEntry ||
+      oldWidget.openEntryWithCover != openEntryWithCover;
 }

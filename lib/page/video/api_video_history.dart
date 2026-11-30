@@ -1,3 +1,5 @@
+import 'package:zephyr/page/video/video_cover_transition.dart';
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 import 'package:zephyr/page/video/hanime_catalog_scope.dart';
 import 'package:zephyr/page/video/hanime_work_facts.dart';
 import 'package:zephyr/page/video/video_public_metadata.dart';
@@ -109,6 +111,7 @@ class ApiVideoContinueEntry extends StatefulWidget {
     required this.source,
     required this.home,
     required this.onOpen,
+    this.onOpenWithCover,
     this.itemNamespace = '',
     this.posterAspectRatio = 2 / 3,
   });
@@ -117,6 +120,8 @@ class ApiVideoContinueEntry extends StatefulWidget {
   final double posterAspectRatio;
   final Uri home;
   final Future<void> Function(ApiVideoItem, Uri) onOpen;
+  final Future<void> Function(ApiVideoItem, Uri, ShelfCoverTransition?)?
+  onOpenWithCover;
   @override
   State<ApiVideoContinueEntry> createState() => _ApiVideoContinueEntryState();
 }
@@ -166,7 +171,12 @@ class _ApiVideoContinueEntryState extends State<ApiVideoContinueEntry> {
   Widget build(BuildContext context) {
     final row = _record;
     if (row == null) return const SizedBox.shrink();
-    return ListTile(
+    final item = apiVideoHistoryItem(
+      row,
+      itemNamespace: widget.itemNamespace,
+      containCover: widget.posterAspectRatio > 1,
+    );
+    Widget tile(VideoCoverOrigin? origin) => ListTile(
       key: const ValueKey('api-continue'),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16),
       leading: SizedBox(
@@ -174,13 +184,7 @@ class _ApiVideoContinueEntryState extends State<ApiVideoContinueEntry> {
         height: 42,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(6),
-          child: ApiVideoPoster(
-            item: apiVideoHistoryItem(
-              row,
-              itemNamespace: widget.itemNamespace,
-              containCover: widget.posterAspectRatio > 1,
-            ),
-          ),
+          child: ApiVideoPoster(item: item, origin: origin),
         ),
       ),
       title: Text(
@@ -194,15 +198,15 @@ class _ApiVideoContinueEntryState extends State<ApiVideoContinueEntry> {
         maxLines: 2,
       ),
       trailing: const Icon(Icons.play_circle_outline_rounded),
-      onTap: () => widget.onOpen(
-        apiVideoHistoryItem(
-          row,
-          itemNamespace: widget.itemNamespace,
-          containCover: widget.posterAspectRatio > 1,
-        ),
-        row.watchUrl,
-      ),
+      onTap: origin == null
+          ? () => widget.onOpen(item, row.watchUrl)
+          : () => origin.open(
+              (cover) => widget.onOpenWithCover!(item, row.watchUrl, cover),
+            ),
     );
+    return widget.onOpenWithCover == null
+        ? tile(null)
+        : VideoCoverSource(key: ValueKey(item.id), radius: 6, builder: tile);
   }
 }
 
@@ -213,6 +217,7 @@ class ApiVideoHistory extends StatefulWidget {
     required this.home,
     required this.mode,
     required this.onOpen,
+    this.onOpenWithCover,
     this.itemNamespace = '',
     this.allowStandaloneWatch = false,
     this.posterAspectRatio = 2 / 3,
@@ -234,6 +239,8 @@ class ApiVideoHistory extends StatefulWidget {
   final Uri home;
   final ApiVideoView mode;
   final Future<void> Function(ApiVideoItem, Uri) onOpen;
+  final Future<void> Function(ApiVideoItem, Uri, ShelfCoverTransition?)?
+  onOpenWithCover;
   final Future<ApiVideoItem> Function(ApiVideoItem)? loadDetail;
   final ValueChanged<ApiVideoItem>? onDetailLoaded;
   final bool active;
@@ -1086,6 +1093,22 @@ class _ApiVideoHistoryState extends State<ApiVideoHistory> {
                             '$_conditionsKey.$_query.$_facets.$_sort',
                           ),
                           storageKey: '$_conditionsKey.$_query.$_facets.$_sort',
+                          onOpenWithCover: widget.onOpenWithCover == null
+                              ? null
+                              : (item, cover) async {
+                                  _searchFocus.unfocus();
+                                  if (_working || _selecting) return;
+                                  final index = items.indexWhere(
+                                    (value) => value.id == item.id,
+                                  );
+                                  if (index >= 0) {
+                                    await widget.onOpenWithCover!(
+                                      item,
+                                      rows[index].watchUrl,
+                                      cover,
+                                    );
+                                  }
+                                },
                           onOpen: (item) {
                             _searchFocus.unfocus();
                             if (_working) return;

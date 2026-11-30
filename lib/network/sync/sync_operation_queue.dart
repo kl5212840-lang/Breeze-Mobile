@@ -7,8 +7,22 @@ final syncStorageOperations = SyncOperationQueue();
 class SyncOperationQueue {
   Future<void>? _pending;
   int _jobs = 0;
+  int _automaticSyncPauses = 0;
   final _busy = ValueNotifier(false);
   ValueListenable<bool> get busy => _busy;
+  bool get automaticSyncPaused => _automaticSyncPauses != 0;
+
+  /// A replacement preview stays valid while the user reviews it without
+  /// holding the serial queue across a dialogue.
+  VoidCallback pauseAutomaticSync() {
+    _automaticSyncPauses++;
+    var active = true;
+    return () {
+      if (!active) return;
+      active = false;
+      _automaticSyncPauses--;
+    };
+  }
 
   Future<void> run(Future<void> Function() action) {
     _jobs++;

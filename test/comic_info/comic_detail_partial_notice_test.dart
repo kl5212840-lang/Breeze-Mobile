@@ -60,6 +60,8 @@ Future<void> mountChapterDetail(
   TextDirection direction = TextDirection.ltr,
   bool grouped = false,
   TargetPlatform platform = TargetPlatform.android,
+  String interfaceStyle = 'breeze',
+  double textScale = 1,
 }) async {
   tester.view.physicalSize = Size(width, 932);
   tester.view.devicePixelRatio = 1;
@@ -87,7 +89,7 @@ Future<void> mountChapterDetail(
       ),
   );
   addTearDown(TestObjectBoxHelper.cleanComicFolderBoxes);
-  final style = ValueNotifier('breeze');
+  final style = ValueNotifier(interfaceStyle);
   addTearDown(style.dispose);
   await tester.pumpWidget(
     MultiBlocProvider(
@@ -99,8 +101,12 @@ Future<void> mountChapterDetail(
         style: style,
         child: MaterialApp(
           theme: ThemeData(platform: platform),
-          builder: (_, child) =>
-              Directionality(textDirection: direction, child: child!),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(textScale)),
+            child: Directionality(textDirection: direction, child: child!),
+          ),
           home: const ComicInfoPage(
             comicId: comicId,
             from: source,
@@ -140,6 +146,75 @@ void main() {
     messenger.setMockMethodCallHandler(connectivity, null);
     messenger.setMockMethodCallHandler(changes, null);
   });
+  for (final style in ['system', 'breeze']) {
+    testWidgets(
+      'comic detail $style More hands export to its own dialog after dismissal',
+      (tester) async {
+        messenger.setMockMethodCallHandler(
+          SystemChannels.platform_views,
+          (_) async => null,
+        );
+        addTearDown(
+          () => messenger.setMockMethodCallHandler(
+            SystemChannels.platform_views,
+            null,
+          ),
+        );
+        await mountChapterDetail(
+          tester,
+          count: 1,
+          width: 320,
+          platform: TargetPlatform.iOS,
+          interfaceStyle: style,
+          textScale: 1.8,
+        );
+        final toolbar = find.byType(AppBar);
+        final more = find.descendant(
+          of: toolbar,
+          matching: style == 'system'
+              ? find.byWidgetPredicate(
+                  (widget) =>
+                      widget is UiKitView &&
+                      (widget.creationParams as Map)['compactPopup'] == true,
+                )
+              : find.byTooltip(t.common.more),
+        );
+        expect(tester.getSize(more), const Size.square(44));
+        if (style == 'system') {
+          final params = tester.widget<UiKitView>(more).creationParams as Map;
+          expect(params['selectAfterDismissal'], contains('export'));
+          expect(params['menuFontSize'], closeTo(17 * 1.8, .01));
+          return;
+        }
+        final panel = find.byKey(const ValueKey('video-host-menu'));
+        final exportDialog = find.widgetWithText(
+          AlertDialog,
+          t.comicInfo.exportTitle,
+        );
+        await tester.tap(more);
+        await tester.pumpAndSettle();
+        expect(tester.getTopRight(panel).dx, tester.getTopRight(more).dx);
+        expect(
+          tester.getTopRight(panel).dy,
+          tester.getBottomRight(more).dy + 6,
+        );
+        final export = find.text(t.comicInfo.exportComic);
+        final row = find.ancestor(of: export, matching: find.byType(InkWell));
+        expect(tester.getSize(row).height, greaterThanOrEqualTo(44));
+        await tester.tap(export);
+        await tester.pump();
+        expect(panel, findsOneWidget);
+        expect(exportDialog, findsNothing);
+        await tester.pumpAndSettle();
+        expect(panel, findsNothing);
+        expect(exportDialog, findsOneWidget);
+        await tester.tap(find.text(t.common.cancel));
+        await tester.pumpAndSettle();
+        expect(exportDialog, findsNothing);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+  }
   testWidgets(
     'long pressing local favorite saves directly to the chosen folder',
     (tester) async {
@@ -162,7 +237,7 @@ void main() {
       );
       final more = find.descendant(
         of: toolbar,
-        matching: find.byTooltip(t.sourceShell.navigationActions),
+        matching: find.byTooltip(t.common.more),
       );
       final extent = defaultTargetPlatform == TargetPlatform.android
           ? 48.0
@@ -209,7 +284,7 @@ void main() {
 
   for (final hasHistory in [false, true]) {
     testWidgets(
-      'first comic detail frame includes the read action ($hasHistory)',
+      'read action keeps its footer while local detail becomes ready ($hasHistory)',
       (tester) async {
         const source = 'fixture', comicId = '51', key = '$source:$comicId';
         final download = createTestDownload(key)
@@ -252,14 +327,28 @@ void main() {
         );
         final start = readAction(t.comicInfo.startRead);
         final resume = readAction(t.comicInfo.continueRead);
-        for (var frame = 0; frame < 10 && details.evaluate().isEmpty; frame++) {
-          expect(start, findsNothing);
-          expect(resume, findsNothing);
+        final footer = find.byKey(const ValueKey('comic-detail.read-footer'));
+        final footerElement = tester.element(footer);
+        final action = hasHistory ? resume : start;
+        final otherAction = hasHistory ? start : resume;
+        expect(action, findsOneWidget);
+        expect(otherAction, findsNothing);
+        expect(tester.widget<FilledButton>(action).onPressed, isNull);
+        final pendingButton = tester.element(action);
+        final pendingRect = tester.getRect(footer);
+        for (var frame = 0; frame < 10; frame++) {
+          if (action.evaluate().isNotEmpty &&
+              tester.widget<FilledButton>(action).onPressed != null) {
+            break;
+          }
           await tester.pump(const Duration(milliseconds: 16));
         }
         expect(details, findsOneWidget);
-        expect(hasHistory ? resume : start, findsOneWidget);
-        expect(hasHistory ? start : resume, findsNothing);
+        expect(tester.element(footer), same(footerElement));
+        expect(tester.element(action), same(pendingButton));
+        expect(tester.getRect(footer), pendingRect);
+        expect(tester.widget<FilledButton>(action).onPressed, isNotNull);
+        expect(otherAction, findsNothing);
         await tester.pumpWidget(const SizedBox.shrink());
         expect(tester.takeException(), isNull);
       },

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:zephyr/i18n/strings.g.dart';
 import 'package:zephyr/page/bookshelf/widgets/bookshelf_content_layout.dart';
+import 'package:zephyr/page/comic_info/method/comic_work_metadata.dart';
 import 'package:zephyr/widgets/collection_record_time.dart';
 import 'package:zephyr/widgets/detailed_metadata.dart';
 
@@ -76,10 +77,14 @@ class BookshelfDetailedCaption extends StatelessWidget {
     this.statistics = '',
     this.details = const [],
     this.showMetadata = true,
+    this.loadDetails,
+    this.prefillDetails,
   });
   final String title, source, progress, time, metadata, description, statistics;
   final List<({String label, String value})> details;
   final bool showMetadata;
+  final DetailedMetadataLoader? loadDetails;
+  final DetailedMetadataPrefill? prefillDetails;
 
   static final _closingMarks = RegExp(r'[ \t]*[+＋)）\]］】」』》〉]+$');
 
@@ -124,7 +129,8 @@ class BookshelfDetailedCaption extends StatelessWidget {
             if (time.isNotEmpty) (label: '', value: time),
           ]
         : const <({String label, String value})>[];
-    final actionExtent = fields.isEmpty
+    final detailLoader = showMetadata ? loadDetails : null;
+    final actionExtent = fields.isEmpty && detailLoader == null
         ? 0.0
         : DetailedMetadata.actionExtentOf(context);
     return LayoutBuilder(
@@ -193,7 +199,15 @@ class BookshelfDetailedCaption extends StatelessWidget {
             children: [
               DetailedMetadata(
                 title: title,
-                fields: fields,
+                fields: prefillDetails == null
+                    ? fields
+                    : orderComicWorkFields(
+                        fields,
+                        keepSourceFirst: source.isNotEmpty,
+                        compactMetadata: metadata,
+                      ),
+                loadDetails: detailLoader,
+                prefillDetails: showMetadata ? prefillDetails : null,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [

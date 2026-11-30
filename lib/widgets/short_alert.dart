@@ -120,9 +120,7 @@ class ShortAlert extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    backgroundColor: BreezeOverlayTheme.alertSurface(
-      Theme.of(context).colorScheme,
-    ),
+    backgroundColor: BreezeOverlayTheme.alertSurfaceOf(context),
     surfaceTintColor: Colors.transparent,
     insetPadding: const EdgeInsets.all(24),
     constraints: BoxConstraints(

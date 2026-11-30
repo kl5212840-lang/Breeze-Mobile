@@ -396,13 +396,43 @@ void main() {
             of: frame,
             matching: find.byType(UiKitView),
           );
-          expect(tester.getSize(frame), const Size.square(64));
-          expect(tester.getCenter(avatar), tester.getCenter(frame));
+          final frost = find.descendant(
+            of: frame,
+            matching: find.byType(BackdropFilter),
+          );
+          expect(tester.getSize(frame), const Size.square(60 / .88));
+          expect(
+            (tester.getCenter(avatar) - tester.getCenter(frame)).distance,
+            lessThan(.001),
+          );
+          final outerDiameter = tester.getSize(frame).width;
+          final photo = find.descendant(
+            of: frame,
+            matching: find.byKey(const ValueKey('account-avatar.photo')),
+          );
+          final photoMatte = tester.widget<ClipOval>(photo).child as ColoredBox;
+          expect(photoMatte.color.a, 1);
+          expect(tester.getSize(avatar).width, closeTo(60, .001));
           if (style == 'system') {
-            expect(tester.getSize(avatar), const Size.square(58));
+            expect(frost, findsNothing);
             final view = tester.widget<UiKitView>(glass);
             expect(view.viewType, 'breeze.search.surface');
-            expect((view.creationParams as Map)['panelRadius'], 32);
+            final params = view.creationParams as Map;
+            expect(params['panelRadius'], closeTo(outerDiameter / 2, .001));
+            expect(params['readableContent'], isFalse);
+            expect(
+              find.descendant(
+                of: frame,
+                matching: find.byWidgetPredicate((widget) {
+                  if (widget is! DecoratedBox) return false;
+                  final decoration = widget.decoration;
+                  return decoration is BoxDecoration &&
+                      decoration.shape == BoxShape.circle &&
+                      decoration.border != null;
+                }),
+              ),
+              findsNothing,
+            );
             var ancestor = tester.renderObject(glass).parent;
             while (ancestor != null) {
               if (ancestor is RenderClipOval) {
@@ -414,8 +444,18 @@ void main() {
               ancestor = ancestor.parent;
             }
           } else {
-            expect(tester.getSize(avatar), const Size.square(64));
             expect(glass, findsNothing);
+            expect(frost, findsOneWidget);
+            final base = find.ancestor(
+              of: frost,
+              matching: find.byType(ClipOval),
+            );
+            expect(base, findsOneWidget);
+            expect(tester.getSize(base), tester.getSize(frame));
+            final stack = find
+                .ancestor(of: photo, matching: find.byType(Stack))
+                .first;
+            expect(tester.widget<Stack>(stack).children.last, isA<Center>());
           }
           expect(find.text(t.plugin.switchAccount), findsOneWidget);
           expect(tester.takeException(), isNull);
@@ -756,6 +796,38 @@ void main() {
     },
   );
   testWidgets(
+    'Bika settings shows the verified bio separately from the nickname',
+    (tester) async {
+      const name = 'Nickname (Reader)';
+      const bio = '个人简介\n第二行';
+      api.canShowUserInfo = true;
+      api.summary = {
+        'avatar': {'id': 'bika-fixture-account'},
+        'lines': ['$name ($bio)', 'Lv.4'],
+        'extern': {'name': name, 'slogan': '  $bio  '},
+      };
+      await mount(
+        tester,
+        style: 'system',
+        source: PluginAccountAuthenticationService.bika.single,
+        scope: PluginSettingsScope.all,
+        textScale: 1.7,
+      );
+
+      final nameText = find.text(name);
+      final bioText = find.text(bio);
+      expect(nameText, findsOneWidget);
+      expect(bioText, findsOneWidget);
+      expect(find.text('$name ($bio)'), findsNothing);
+      expect(
+        tester.getTopLeft(bioText).dy,
+        greaterThan(tester.getBottomLeft(nameText).dy),
+      );
+      expect(find.text('Lv.4'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
     'generic summary hides a proven duplicate ID without parsing hexadecimal',
     (tester) async {
       api.summary['lines'] = [
@@ -764,7 +836,10 @@ void main() {
         '会员编号：123',
         'Lv.4',
       ];
-      api.summary['extern'] = {'userId': 'abcdef0123456789'};
+      api.summary['extern'] = {
+        'userId': 'abcdef0123456789',
+        'slogan': 'Undeclared account field',
+      };
       await mount(tester, style: 'breeze');
       final card = tester.widget<PluginUserInfoCard>(
         find.byType(PluginUserInfoCard),
@@ -778,6 +853,7 @@ void main() {
         findsNothing,
       );
       expect(find.text('会员编号：123'), findsOneWidget);
+      expect(find.text('Undeclared account field'), findsNothing);
     },
   );
   test(

@@ -17,6 +17,7 @@ import 'package:zephyr/page/setting/global/app_behavior_setting_page.dart';
 import 'package:zephyr/page/setting/global/notification_setting_page.dart';
 import 'package:zephyr/page/setting/global/eink_setting_page.dart';
 import 'package:zephyr/page/setting/global/storage_setting_page.dart';
+import 'package:zephyr/page/setting/global/sync_backup_setting_page.dart';
 import 'package:zephyr/page/setting/global/debug_setting_page.dart';
 import 'package:zephyr/page/setting/real_sr/real_sr_setting_page.dart';
 import 'package:zephyr/page/setting/real_sr/service/real_sr_super_resolution.dart';
@@ -97,7 +98,7 @@ class _GlobalSettingPageState extends State<GlobalSettingPage> {
         icon: Icons.search_rounded,
         symbol: 'magnifyingglass',
         title: t.search.title,
-        subtitle: t.search.defaultScope,
+        subtitle: '${t.search.defaultScope} · ${t.searchBookmark.title}',
         onTap: () => openSearchScopeSettings(context),
       ),
       const Divider(height: 1, thickness: 0.3),
@@ -172,10 +173,18 @@ class _GlobalSettingPageState extends State<GlobalSettingPage> {
       ),
       const Divider(height: 1, thickness: 0.3),
       settingCategoryTile(
+        icon: Icons.cloud_sync_outlined,
+        symbol: 'icloud',
+        title: t.settings.syncAndBackup,
+        subtitle: '${t.settings.sync} · ${t.settings.dataBackup}',
+        onTap: () => openSyncBackupSettings(context),
+      ),
+      const Divider(height: 1, thickness: 0.3),
+      settingCategoryTile(
         icon: Icons.storage_outlined,
         symbol: 'internaldrive',
         title: t.settings.storage,
-        subtitle: '${t.settings.cache} · ${t.settings.dataBackup}',
+        subtitle: t.settings.cache,
         onTap: () => _openSubPage(
           const StorageSettingRoute(),
           (_) => const StorageSettingPage(),

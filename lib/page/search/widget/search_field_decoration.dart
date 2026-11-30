@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:zephyr/i18n/strings.g.dart';
+import 'package:zephyr/widgets/android_glass_plate.dart';
 import 'package:zephyr/widgets/collection_toolbar_metrics.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:zephyr/page/search/widget/search_field_surface.dart';
@@ -8,8 +9,7 @@ import 'package:zephyr/page/search/widget/search_toolbar_scope.dart';
 
 export 'package:zephyr/page/search/widget/search_field_surface.dart';
 
-/// An explicit outline on every state prevents inherited underline themes
-/// from drawing a second dark bar beneath the rounded search surface.
+/// Reserve the outline for accessible focus, errors and the Breeze editor.
 InputDecoration searchFieldDecoration(
   BuildContext context, {
   required String hintText,
@@ -19,7 +19,7 @@ InputDecoration searchFieldDecoration(
 }) {
   final colors = Theme.of(context).colorScheme;
   final native = usesSystemSearchSurface(context);
-  final android = usesAndroidSearchSurface(context);
+  final androidGlass = AndroidGlassPlate.enabledOf(context);
   final highContrast = MediaQuery.highContrastOf(context);
   final touch = CollectionToolbarMetrics.actionExtentOf(context);
   final inSearchToolbar = SearchToolbarScope.of(context) != null;
@@ -30,15 +30,22 @@ InputDecoration searchFieldDecoration(
   return InputDecoration(
     hintText: hintText,
     hintMaxLines: 1,
-    filled: false,
+    filled: androidGlass,
+    fillColor: androidGlass
+        ? WidgetStateColor.resolveWith(
+            (states) => states.contains(WidgetState.focused)
+                ? colors.onSurface.withValues(
+                    alpha: colors.brightness == Brightness.dark ? .09 : .05,
+                  )
+                : Colors.transparent,
+          )
+        : null,
     border: shape,
     enabledBorder: shape,
     disabledBorder: shape,
     focusedBorder: shape.copyWith(
-      borderSide: highContrast || (!native && !android)
+      borderSide: highContrast || (!native && !androidGlass)
           ? BorderSide(color: colors.primary)
-          : android
-          ? BorderSide(color: colors.primary.withValues(alpha: .74))
           : BorderSide.none,
     ),
     errorBorder: shape.copyWith(borderSide: BorderSide(color: colors.error)),

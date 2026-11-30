@@ -23,6 +23,7 @@ class FolderShelfItem extends StatelessWidget {
     this.view = BookshelfContentView.grid,
     this.canEditCover,
     this.menu,
+    this.wrapTitle,
   });
   final ComicFolder folder;
   final ComicShelfFolderCount? count;
@@ -34,6 +35,7 @@ class FolderShelfItem extends StatelessWidget {
   final BookshelfContentView view;
   final bool Function()? canEditCover;
   final Widget? menu;
+  final Widget Function(Text)? wrapTitle;
 
   @override
   Widget build(BuildContext context) => BookshelfFolderCard(
@@ -55,5 +57,6 @@ class FolderShelfItem extends StatelessWidget {
     onSecondaryTapDown: onSecondaryTapDown,
     selectionMode: selectionMode,
     isSelected: isSelected,
+    wrapTitle: wrapTitle,
   );
 }

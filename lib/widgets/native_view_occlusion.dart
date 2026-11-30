@@ -9,17 +9,19 @@ const _preserveDownloadComposition = bool.fromEnvironment(
   defaultValue: true,
 );
 
-bool _preserveDownloadUnderlay(
+bool _preserveIosPlatformUnderlay(
   Route<dynamic>? source,
   Route<dynamic>? destination,
 ) {
-  if (!_preserveDownloadComposition ||
-      defaultTargetPlatform != TargetPlatform.iOS) {
-    return false;
-  }
+  if (defaultTargetPlatform != TargetPlatform.iOS) return false;
   final sourceName = source?.settings.name;
   final destinationName = destination?.settings.name;
-  return sourceName == 'NavigationBar' &&
+  if (destinationName == 'ComicInfoRoute' &&
+      (sourceName == 'NavigationBar' || sourceName == 'SourceShellRoute')) {
+    return true;
+  }
+  return _preserveDownloadComposition &&
+      sourceName == 'NavigationBar' &&
       (destinationName == 'breeze.download.settings' ||
           destinationName == 'breeze.download.video-work' ||
           destinationName == 'breeze.download.comic-chapters');
@@ -282,6 +284,7 @@ class NativeCompositionObserver extends NavigatorObserver {
     if (name == '/') return 'root';
     return const {
           'NavigationBar',
+          'ComicInfoRoute',
           'DiscoverRoute',
           'PluginSettingsRoute',
           'SearchRoute',
@@ -828,7 +831,7 @@ class _NativeViewPaintBox extends RenderProxyBox {
         candidateRect: partialCandidate,
       );
       final clip = MatrixUtils.inverseTransformRect(transform, visible);
-      if (_preserveDownloadUnderlay(partialSource, partialCover)) {
+      if (_preserveIosPlatformUnderlay(partialSource, partialCover)) {
         // iOS builds its overlay rectangles from raw platform view bounds.
         // Keep the same hard-edged visible strip, but preserve the background
         // outside it so that later Flutter slices can still draw there.

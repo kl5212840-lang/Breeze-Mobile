@@ -1051,6 +1051,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "6.1.0"
+  liquid_glass_widgets:
+    dependency: "direct main"
+    description:
+      name: liquid_glass_widgets
+      sha256: "59456545d6b079280643c54309e33f0e6c0eb27199ba49c3dbdb2da0592eb0ae"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.22.0"
   loading_animation_widget:
     dependency: "direct main"
     description:

@@ -35,6 +35,7 @@ import 'package:zephyr/util/text/chinese_convert.dart';
 import 'package:zephyr/widgets/comic_entry/models/models.dart';
 import 'package:zephyr/widgets/comic_simplify_entry/comic_simplify_entry.dart';
 import 'package:zephyr/widgets/comic_simplify_entry/cover.dart';
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 import 'package:zephyr/widgets/collection_cover_privacy.dart';
 import 'package:zephyr/widgets/touch_hover_intent.dart';
 import 'package:zephyr/page/search_result/view/source_loaded_result_filter.dart';
@@ -387,12 +388,28 @@ class _PreviewCover extends StatelessWidget {
   final VoidCallback onReturned;
 
   @override
-  Widget build(BuildContext context) => InkWell(
+  Widget build(BuildContext context) => CoverTransitionSource(
+    key: ValueKey((entry.from, entry.id)),
+    builder: _buildCover,
+  );
+
+  Widget _buildCover(BuildContext context, ShelfCoverAnchor anchor) => InkWell(
     key: ValueKey('profile-cover-${entry.source}:${entry.id}'),
     borderRadius: BorderRadius.circular(9),
     onTap: () async {
+      if (ModalRoute.isCurrentOf(context) == false) return;
+      final preview = await CoverWidget.captureComicPreview(
+        entry.toSimplifyEntryInfo(),
+        anchor,
+      );
+      if (!context.mounted || ModalRoute.isCurrentOf(context) == false) return;
       await context.pushRoute(
-        ComicInfoRoute(comicId: entry.id, type: type, from: entry.from),
+        ComicInfoRoute(
+          comicId: entry.id,
+          type: type,
+          from: entry.from,
+          shelfPreview: preview,
+        ),
       );
       if (context.mounted) onReturned();
     },
@@ -406,6 +423,7 @@ class _PreviewCover extends StatelessWidget {
               borderRadius: BorderRadius.circular(9),
               child: CollectionCoverFitBuilder(
                 builder: (_, fit) => CoverWidget(
+                  key: anchor.coverKey,
                   fileServer: entry.cover.url,
                   path: entry.cover.cachePath,
                   id: entry.id,
@@ -415,6 +433,9 @@ class _PreviewCover extends StatelessWidget {
                   height: constraints.maxHeight,
                   fit: fit,
                   containBackground: true,
+                  shelfAnchor: anchor,
+                  shelfHeroEnabled: true,
+                  transitionRadius: 9,
                 ),
               ),
             ),
@@ -1049,13 +1070,15 @@ class _SourceProfileRecordsViewState extends State<SourceProfileRecordsView> {
               title: convertChineseForDisplay(info.title),
               subtitle: widget.sourceName,
             ),
-      onTapOverride: (info) async {
+      onOpenWithPreview: (preview) async {
+        final info = preview.info;
         final mode = widget.mode, source = widget.source;
         await context.pushRoute(
           ComicInfoRoute(
             comicId: info.id,
             type: _entryType(mode),
             from: info.source.trim().isEmpty ? info.from : info.source,
+            shelfPreview: preview,
           ),
         );
         if (mounted && widget.mode == mode && widget.source == source)

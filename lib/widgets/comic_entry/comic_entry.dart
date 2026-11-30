@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:zephyr/widgets/comic_entry/models/models.dart';
 import 'package:zephyr/widgets/comic_entry/comic_record_time.dart';
 import 'package:zephyr/widgets/comic_simplify_entry/cover.dart';
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 import 'package:zephyr/widgets/toast.dart';
 import 'package:zephyr/widgets/plugin_installation_guard.dart';
 
@@ -31,7 +32,12 @@ class ComicEntryWidget extends StatelessWidget {
   final PictureType? pictureType;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => CoverTransitionSource(
+    key: ValueKey((comic.from, comic.id)),
+    builder: _buildCard,
+  );
+
+  Widget _buildCard(BuildContext context, ShelfCoverAnchor anchor) {
     final theme = Theme.of(context);
     const coverWidth = 100.0;
     const coverHeight = 133.0;
@@ -39,13 +45,30 @@ class ComicEntryWidget extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () async {
+        if (ModalRoute.isCurrentOf(context) == false) return;
         if (type != ComicEntryType.download &&
             !await ensurePluginInstalled(context, comic.from)) {
           return;
         }
-        if (!context.mounted) return;
-        context.pushRoute(
-          ComicInfoRoute(comicId: comic.id, type: type, from: comic.from),
+        if (!context.mounted || ModalRoute.isCurrentOf(context) == false) {
+          return;
+        }
+        final preview = await CoverWidget.captureComicPreview(
+          comic.toSimplifyEntryInfo(
+            pictureType: pictureType ?? PictureType.cover,
+          ),
+          anchor,
+        );
+        if (!context.mounted || ModalRoute.isCurrentOf(context) == false) {
+          return;
+        }
+        await context.pushRoute(
+          ComicInfoRoute(
+            comicId: comic.id,
+            type: type,
+            from: comic.from,
+            shelfPreview: preview,
+          ),
         );
       },
       onLongPress: type == ComicEntryType.normal
@@ -67,12 +90,15 @@ class ComicEntryWidget extends StatelessWidget {
                 bottomLeft: Radius.circular(12),
               ),
               child: CoverWidget(
+                key: anchor.coverKey,
                 fileServer: comic.cover.url,
                 path: comic.cover.cachePath,
                 id: comic.id,
                 pictureType: pictureType ?? PictureType.cover,
                 from: comic.from,
                 roundedCorner: false,
+                shelfAnchor: anchor,
+                shelfHeroEnabled: true,
                 width: coverWidth,
                 height: coverHeight,
               ),

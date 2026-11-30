@@ -636,6 +636,7 @@ class _PluginSettingsPageViewState extends State<_PluginSettingsPageView> {
           ? t.plugin.management
           : t.plugin.pluginSettingsTitle(name: widget.pluginDisplayName),
       grouped: true,
+      clipNativeBody: true,
       actions: [
         if (widget.insideSource && !unavailable)
           SourceMoreButton(source: widget.from, showSettings: false),

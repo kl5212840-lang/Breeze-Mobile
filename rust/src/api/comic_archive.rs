@@ -2,17 +2,90 @@ use std::{
     cell::Cell,
     collections::HashSet,
     fs::{self, File, OpenOptions},
-    io::{self, BufReader, Write},
+    io::{self, BufReader, Read, Write},
     path::{Component, Path, PathBuf},
     rc::Rc,
 };
 
 use anyhow::{Context, Result, anyhow, bail};
 use flutter_rust_bridge::frb;
+use serde_json::Value;
 
 const MAX_ENTRIES: usize = 22_000;
 const MAX_MEMBER_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_TOTAL_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+const MAX_MANIFEST_BYTES: u64 = 8 * 1024 * 1024;
+
+pub struct ComicArchiveDownloadIdentity {
+    pub source: String,
+    pub comic_id: String,
+}
+
+#[frb]
+pub async fn probe_comic_archive_download(
+    archive_path: String,
+) -> Result<Option<ComicArchiveDownloadIdentity>> {
+    rquickjs_playground::global_handle()
+        .spawn_blocking(move || read_download_identity(Path::new(&archive_path)))
+        .await
+        .context("comic archive worker failed")?
+}
+
+fn read_download_identity(source: &Path) -> Result<Option<ComicArchiveDownloadIdentity>> {
+    let metadata = fs::symlink_metadata(source)?;
+    if !metadata.is_file() || metadata.len() > MAX_TOTAL_BYTES {
+        return Ok(None);
+    }
+    let mut archive = zip::ZipArchive::new(BufReader::new(File::open(source)?))?;
+    if archive.len() > MAX_ENTRIES
+        || archive
+            .index_for_name("processed_comic_info.json")
+            .is_none()
+    {
+        return Ok(None);
+    }
+    let Some(index) = archive
+        .index_for_name("original_comic_info.json")
+        .or_else(|| archive.index_for_name("comic_info.json"))
+    else {
+        return Ok(None);
+    };
+    let entry = archive.by_index(index)?;
+    if !entry.is_file() || entry.is_symlink() || entry.size() > MAX_MANIFEST_BYTES {
+        return Ok(None);
+    }
+    let mut bytes = Vec::new();
+    entry.take(MAX_MANIFEST_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_MANIFEST_BYTES {
+        return Ok(None);
+    }
+    let manifest: Value = serde_json::from_slice(&bytes)?;
+    Ok(download_identity(&manifest))
+}
+
+fn download_identity(manifest: &Value) -> Option<ComicArchiveDownloadIdentity> {
+    let (source, id) = if manifest["scope"] == "downloaded-files-only" {
+        manifest["chapters"].as_array()?.first()?;
+        (&manifest["source"], &manifest["comicId"])
+    } else if manifest["extern"]["version"] == "v2" {
+        (&manifest["extern"]["source"], &manifest["comicInfo"]["id"])
+    } else {
+        return None;
+    };
+    let source = source.as_str()?.trim();
+    let comic_id = match id {
+        Value::String(id) => id.trim().to_owned(),
+        Value::Number(id) if id.is_i64() || id.is_u64() => id.to_string(),
+        _ => return None,
+    };
+    if source.is_empty() || comic_id.is_empty() {
+        return None;
+    }
+    Some(ComicArchiveDownloadIdentity {
+        source: source.to_owned(),
+        comic_id,
+    })
+}
 
 #[frb]
 pub async fn extract_comic_archive(archive_path: String, extract_dir: String) -> Result<()> {
@@ -297,6 +370,58 @@ mod tests {
         writer.finish().unwrap();
         assert!(unpack(&archive, &out).is_err());
         assert!(!dir.join("escaped.txt").exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn reads_breeze_identity_from_zip_metadata_without_extracting_pages() {
+        let (dir, archive, out) = fixture("cbz-identity");
+        let options = zip::write::SimpleFileOptions::default();
+        for (name, manifest) in [
+            (
+                "comic_info.json",
+                r#"{"scope":"downloaded-files-only","source":"source-a","comicId":"17","chapters":[{}]}"#,
+            ),
+            (
+                "original_comic_info.json",
+                r#"{"extern":{"version":"v2","source":"source-a"},"comicInfo":{"id":17}}"#,
+            ),
+        ] {
+            let mut writer = zip::ZipWriter::new(File::create(&archive).unwrap());
+            writer.start_file(name, options).unwrap();
+            writer.write_all(manifest.as_bytes()).unwrap();
+            writer
+                .start_file("processed_comic_info.json", options)
+                .unwrap();
+            writer.write_all(b"{}").unwrap();
+            writer.start_file("chapter/001.png", options).unwrap();
+            writer.write_all(b"page payload").unwrap();
+            writer.finish().unwrap();
+            let identity = read_download_identity(&archive).unwrap().unwrap();
+            assert_eq!((&*identity.source, &*identity.comic_id), ("source-a", "17"));
+            assert!(fs::read_dir(&out).unwrap().next().is_none());
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn unrelated_or_oversized_zip_metadata_does_not_match_a_download() {
+        let (dir, archive, _) = fixture("zip-manifest");
+        let options = zip::write::SimpleFileOptions::default();
+        for manifest in [
+            br#"{"source":"source-a","comicId":"17"}"#.to_vec(),
+            vec![b' '; MAX_MANIFEST_BYTES as usize + 1],
+        ] {
+            let mut writer = zip::ZipWriter::new(File::create(&archive).unwrap());
+            writer.start_file("comic_info.json", options).unwrap();
+            writer.write_all(&manifest).unwrap();
+            writer
+                .start_file("processed_comic_info.json", options)
+                .unwrap();
+            writer.write_all(b"{}").unwrap();
+            writer.finish().unwrap();
+            assert!(read_download_identity(&archive).unwrap().is_none());
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 

@@ -15,6 +15,7 @@ import 'package:zephyr/type/enum.dart';
 import 'package:zephyr/util/text/chinese_convert.dart';
 import 'package:zephyr/widgets/comic_entry/models/models.dart';
 import 'package:zephyr/widgets/comic_simplify_entry/cover.dart';
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 import 'package:zephyr/widgets/work_list_divider.dart';
 import 'package:zephyr/widgets/collection_toolbar_metrics.dart';
 
@@ -222,7 +223,16 @@ class _RankingTile extends StatelessWidget {
   final double rankWidth;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => CoverTransitionSource(
+    key: ValueKey((
+      entry.from,
+      entry.id,
+      entry.extern['rankingCreator'] == true,
+    )),
+    builder: _buildTile,
+  );
+
+  Widget _buildTile(BuildContext context, ShelfCoverAnchor anchor) {
     final count =
         entry.raw['leaderboardCount'] ?? entry.raw['leaderboard_count'];
     final creator = entry.extern['rankingCreator'] == true;
@@ -241,13 +251,7 @@ class _RankingTile extends StatelessWidget {
                 ),
               ),
             )
-          : context.pushRoute(
-              ComicInfoRoute(
-                comicId: entry.id,
-                type: ComicEntryType.normal,
-                from: entry.from,
-              ),
-            ),
+          : _openComic(context, anchor),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         child: Row(
@@ -272,6 +276,7 @@ class _RankingTile extends StatelessWidget {
             ClipRRect(
               borderRadius: BorderRadius.circular(6),
               child: CoverWidget(
+                key: creator ? null : anchor.coverKey,
                 fileServer: entry.cover.url,
                 path: entry.cover.cachePath,
                 id: entry.id,
@@ -279,6 +284,9 @@ class _RankingTile extends StatelessWidget {
                 from: entry.from,
                 width: 80,
                 height: 110,
+                shelfAnchor: creator ? null : anchor,
+                shelfHeroEnabled: !creator,
+                transitionRadius: 6,
               ),
             ),
             const SizedBox(width: 10),
@@ -337,6 +345,23 @@ class _RankingTile extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Future<void> _openComic(BuildContext context, ShelfCoverAnchor anchor) async {
+    if (ModalRoute.isCurrentOf(context) == false) return;
+    final preview = await CoverWidget.captureComicPreview(
+      entry.toSimplifyEntryInfo(),
+      anchor,
+    );
+    if (!context.mounted || ModalRoute.isCurrentOf(context) == false) return;
+    await context.pushRoute(
+      ComicInfoRoute(
+        comicId: entry.id,
+        type: ComicEntryType.normal,
+        from: entry.from,
+        shelfPreview: preview,
       ),
     );
   }

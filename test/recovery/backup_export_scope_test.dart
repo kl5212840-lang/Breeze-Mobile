@@ -86,6 +86,7 @@ void main() {
       localeFollowsSystem: false,
       retryDownloadUntilSuccess: false,
       comicDownloadConcurrency: 4,
+      coverTransitionEnabled: false,
       readSetting: ReadSettingState(showSystemStatusBar: true),
       videoDownloadConcurrency: 3,
       downloadWifiOnly: true,
@@ -285,6 +286,10 @@ void main() {
           4,
         );
         expect(
+          settings['blocks']['library']['data']['coverTransitionEnabled'],
+          isFalse,
+        );
+        expect(
           settings['blocks']['reader']['data']['showSystemStatusBar'],
           isTrue,
         );
@@ -331,6 +336,7 @@ void main() {
           expect(global['localeFollowsSystem'], isFalse);
           expect(global['retryDownloadUntilSuccess'], isFalse);
           expect(global['comicDownloadConcurrency'], 4);
+          expect(global['coverTransitionEnabled'], isFalse);
           expect(global['videoDownloadConcurrency'], 3);
           expect(global['downloadWifiOnly'], isTrue);
           expect(global['downloadCompletionNotice'], 'episode');
@@ -355,6 +361,7 @@ void main() {
             locale: const Locale('zh', 'CN'),
             localeFollowsSystem: true,
             comicDownloadConcurrency: 2,
+            coverTransitionEnabled: true,
             readSetting: const ReadSettingState(),
             eInkSetting: const EInkSettingState(
               detectionHandled: false,
@@ -409,6 +416,7 @@ void main() {
           expect(restored.localeFollowsSystem, isFalse);
           expect(restored.retryDownloadUntilSuccess, isFalse);
           expect(restored.comicDownloadConcurrency, 4);
+          expect(restored.coverTransitionEnabled, isFalse);
           expect(restored.readSetting.showSystemStatusBar, isTrue);
           expect(restored.videoDownloadConcurrency, 3);
           expect(restored.downloadWifiOnly, isTrue);

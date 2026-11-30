@@ -362,6 +362,7 @@ const _portableBackupGlobalKeys = {
   'autoFollowOnCollect',
   'leftHandModeEnabled',
   'clickCoverToStartReading',
+  'coverTransitionEnabled',
   'searchHistory',
   'readSetting',
   'chineseConvertMode',
@@ -425,7 +426,7 @@ Map<String, dynamic> _portableBackupDatabase(Map<String, dynamic> database) {
   for (final row in (database['pluginConfig'] as List).whereType<Map>()) {
     if (row['name'] case final String name) {
       if (row['config'] case final String config) {
-        row['config'] = stripCopyDeviceRouteSettings(name, config);
+        row['config'] = stripDeviceRouteSettings(name, config);
       }
     }
   }
@@ -1213,7 +1214,7 @@ Future<bool> _importExtractedBreezeData(
             in (raw['pluginConfig'] as List? ?? const []).whereType<Map>()) {
           if (row['name'] case final String name) {
             if (row['config'] case final String config) {
-              row['config'] = preserveCopyDeviceRouteSettings(
+              row['config'] = preserveDeviceRouteSettings(
                 name,
                 current[name.trim()],
                 config,
@@ -1673,13 +1674,16 @@ void _restoreUserSetting(List<dynamic>? list) {
 
   final row = _withDefaultId(Map<String, dynamic>.from(list.first as Map));
   final backup = UserSetting.fromJson(row);
+  var hasCoverTransition = false;
   try {
     SyncPayloadCompatibility.keys(row, backup.toJson().keys);
     if (backup.globalSettingData?.isNotEmpty == true) {
+      final raw = _decodeBackupJson(backup.globalSettingData!);
       SyncPayloadCompatibility.tree(
-        _decodeBackupJson(backup.globalSettingData!),
+        raw,
         jsonDecode(jsonEncode(const GlobalSettingState().toJson())),
       );
+      hasCoverTransition = raw is Map && raw['coverTransitionEnabled'] is bool;
     }
   } on SyncCompatibilityException {
     throw const BackupCompatibilityException();
@@ -1693,6 +1697,7 @@ void _restoreUserSetting(List<dynamic>? list) {
       current.globalSetting = _mergeGlobalSettingForImport(
         backup.globalSetting,
         current.globalSetting,
+        hasCoverTransition: hasCoverTransition,
       );
     }
     if (backup.bikaSettingData != null && backup.bikaSettingData!.isNotEmpty) {
@@ -1711,6 +1716,7 @@ void _restoreUserSetting(List<dynamic>? list) {
       backup.globalSetting = _mergeGlobalSettingForImport(
         backup.globalSetting,
         const GlobalSettingState(),
+        hasCoverTransition: hasCoverTransition,
       );
     }
     objectbox.userSettingBox.put(backup);
@@ -1732,8 +1738,9 @@ void _restoreUserSetting(List<dynamic>? list) {
 /// - Android 后台保活（[androidKeepAliveEnabled]）
 GlobalSettingState _mergeGlobalSettingForImport(
   GlobalSettingState backup,
-  GlobalSettingState current,
-) {
+  GlobalSettingState current, {
+  required bool hasCoverTransition,
+}) {
   final local =
       jsonDecode(jsonEncode(current.toJson())) as Map<String, dynamic>;
   final incoming =
@@ -1743,6 +1750,9 @@ GlobalSettingState _mergeGlobalSettingForImport(
     ..._portableBackupGlobal(incoming),
   });
   return restored.copyWith(
+    coverTransitionEnabled: hasCoverTransition
+        ? restored.coverTransitionEnabled
+        : current.coverTransitionEnabled,
     eInkSetting: restored.eInkSetting.copyWith(
       detectionHandled: current.eInkSetting.detectionHandled,
     ),

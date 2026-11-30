@@ -22,7 +22,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:zephyr/i18n/strings.g.dart';
 import 'package:zephyr/page/source_shell/source_diagnostic_tools_tile.dart';
 import 'package:zephyr/page/plugin_settings/cubit/plugin_settings_cubit.dart';
-import 'package:zephyr/page/plugin_settings/widgets/bika_block_rules_dialog.dart';
+import 'package:zephyr/util/text/public_search_text.dart';
+import 'package:zephyr/widgets/block_keyword_dialog.dart';
 import 'package:zephyr/page/plugin_settings/widgets/plugin_settings_sections.dart';
 import 'package:zephyr/page/setting/common/plugin_user_info_card.dart';
 import 'package:zephyr/page/setting/common/setting_ui.dart';
@@ -229,7 +230,6 @@ class PluginSettingsContent extends StatelessWidget {
           icon: Icons.search_rounded,
           symbol: 'magnifyingglass',
           title: t.search.title,
-          subtitle: t.search.defaultScope,
           onTap: () =>
               openSearchScopeSettings(context, source: pluginUuid ?? from),
         ),
@@ -622,6 +622,17 @@ class PluginSettingsContent extends StatelessWidget {
       asJsonList(state.userInfo['lines']).whereType<String>(),
       account,
     );
+    final bika = isBikaExperienceSource(from);
+    final slogan = account['slogan'];
+    final name = account['name'];
+    final bio = bika && slogan is String ? slogan.trim() : '';
+    if (bika && lines.isNotEmpty && name is String && slogan is String) {
+      // Published Bika bundles include the bio in the first summary line.
+      final first = lines.first;
+      if (first == '$name ($slogan)'.trim() || first == '$name ($bio)'.trim()) {
+        lines[0] = name.trim();
+      }
+    }
     final identity = pluginAccountDisplayIdentity(account, lines);
     final avatar = asJsonMap(state.userInfo['avatar']);
     final currentIdentity = PluginAccountIdentities.current(from);
@@ -644,6 +655,7 @@ class PluginSettingsContent extends StatelessWidget {
           : avatar['url']?.toString() ?? '',
       avatarPath: avatar['path']?.toString() ?? '',
       lines: lines,
+      bio: bio,
     );
     final receipt = _checkinReceiptText();
     if (receipt == null &&
@@ -840,10 +852,14 @@ class PluginSettingsContent extends StatelessWidget {
           ? null
           : () async {
               final currentOwner = _currentBikaBlockOwner();
-              final next = await showBikaBlockRulesDialog(
+              final next = await showBlockKeywordDialog(
                 context,
                 title: label,
+                scope: t.searchResult.bikaBlockRuleScope,
+                inputHint: t.searchResult.bikaBlockRuleInput,
+                duplicateMessage: t.searchResult.bikaBlockRuleDuplicate,
                 initial: current,
+                matchKey: normalizePublicSearchText,
               );
               if (next == null || !context.mounted || !currentOwner()) {
                 return;
@@ -896,13 +912,14 @@ class PluginSettingsContent extends StatelessWidget {
         footer?.contains('旧结果') == true;
     if (stableNetworkChoices) {
       footer = RegExp(
-        r'上次测速\s+(?:\d{1,2}-\d{1,2}\s+)?\d{2}:\d{2}',
+        r'上次测速\s+(?:\d{1,2}-\d{1,2}\s+)?\d{2}:\d{2}'
+        r'(?: · (?:旧结果|暂未找到可用线路))?',
       ).stringMatch(footer ?? '');
     }
     return PluginSettingsSectionCard(
       title: title,
       headerTrailing: action == null ? null : _sectionHeaderButton(action),
-      footer: staleRouteResults ? null : footer,
+      footer: footer,
       colorScheme: colorScheme,
       details: hasSpeedTest || stableNetworkChoices
           ? const {}
@@ -1107,14 +1124,12 @@ class PluginSettingsContent extends StatelessWidget {
         : [parenthesized.group(1)!, parenthesized.group(2)!];
     final suffix = pieces.skip(1).join(' · ');
     final legacyStatus = _legacyRouteStatus(suffix);
-    final status = stale
-        ? _PluginRouteStatus.unknown
-        : switch (metadata['status']) {
-            'unknown' => _PluginRouteStatus.unknown,
-            'available' => _PluginRouteStatus.available,
-            'unavailable' => _PluginRouteStatus.unavailable,
-            _ => legacyStatus,
-          };
+    final status = switch (metadata['status']) {
+      'unknown' => _PluginRouteStatus.unknown,
+      'available' => _PluginRouteStatus.available,
+      'unavailable' => _PluginRouteStatus.unavailable,
+      _ => legacyStatus,
+    };
     final latency = metadata['latencyMs'] is num
         ? metadata['latencyMs'] as num
         : int.tryParse(
@@ -1134,11 +1149,14 @@ class PluginSettingsContent extends StatelessWidget {
           ? pieces.first
           : title,
       detail: [
-        if (detail.isNotEmpty) detail,
+        if (detail.isNotEmpty)
+          stale && status != _PluginRouteStatus.unknown
+              ? t.plugin.routeHistoricalDetail(result: detail)
+              : detail,
         if (readOnly) t.plugin.routeReadOnly,
       ].join(' · '),
-      available: status == _PluginRouteStatus.available,
-      unavailable: status == _PluginRouteStatus.unavailable,
+      available: !stale && status == _PluginRouteStatus.available,
+      unavailable: !stale && status == _PluginRouteStatus.unavailable,
     );
   }
 

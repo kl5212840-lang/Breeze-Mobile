@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,7 +12,9 @@ import 'package:zephyr/config/global/global_setting.dart';
 import 'package:zephyr/i18n/strings.g.dart';
 import 'package:zephyr/main.dart' show objectbox;
 import 'package:zephyr/page/setting/common/setting_ui.dart';
+import 'package:zephyr/page/setting/data_backup/data_backup_page.dart';
 import 'package:zephyr/page/setting/global/global_setting.dart';
+import 'package:zephyr/page/setting/global/sync_setting_page.dart';
 import 'package:zephyr/widgets/app_interface_style.dart';
 import 'package:zephyr/widgets/gesture_lock.dart';
 import 'package:zephyr/platform/desktop/window_logic.dart';
@@ -80,10 +83,22 @@ void main() {
     return settings;
   }
 
+  Future<void> revealSetting(WidgetTester tester, Finder entry) async {
+    if (entry.evaluate().isEmpty) {
+      final scrollable = find.byType(Scrollable).first;
+      final position = tester.state<ScrollableState>(scrollable).position;
+      position.jumpTo(position.minScrollExtent);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(entry, 210, scrollable: scrollable);
+    } else {
+      await tester.ensureVisible(entry);
+    }
+    await tester.pumpAndSettle();
+  }
+
   Future<void> open(WidgetTester tester, String title) async {
     final entry = find.text(title);
-    await tester.ensureVisible(entry);
-    await tester.pumpAndSettle();
+    await revealSetting(tester, entry);
     await tester.tap(entry);
     await tester.pumpAndSettle();
   }
@@ -93,13 +108,163 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets(
+    'moved preferences read the old values at their new settings destinations',
+    (tester) async {
+      final user = objectbox.userSettingBox.get(1)!;
+      user.globalSetting = const GlobalSettingState(
+        navigationHidesOnScroll: true,
+        showComicDetailComments: false,
+        showSourceHome: false,
+        showSearchBookmarks: false,
+        searchBookmarkProbeCount: 5,
+        chineseConvertMode: ChineseConvertMode.traditional,
+      );
+      objectbox.userSettingBox.put(user);
+      final settings = await mount(tester, 'breeze');
+      await settings.initBox();
+      await tester.pumpAndSettle();
+
+      await open(tester, t.settings.appBehavior);
+      final navigation = find.byKey(
+        const ValueKey('settings.navigation-visibility'),
+      );
+      final visibility = tester.widget<SettingChoiceTile<bool>>(navigation);
+      expect(visibility.value, isTrue);
+      visibility.onChanged(false);
+      await tester.pumpAndSettle();
+      expect(settings.state.navigationHidesOnScroll, isFalse);
+      for (final title in [
+        t.settings.showComicDetailComments,
+        t.settings.showSourceHome,
+      ]) {
+        final tile = find.widgetWithText(SwitchListTile, title);
+        await tester.scrollUntilVisible(tile, 210);
+        expect(tester.widget<SwitchListTile>(tile).value, isFalse);
+      }
+      await back(tester);
+
+      await open(tester, t.settings.appearance);
+      expect(navigation, findsNothing);
+      final conversion = find.byWidgetPredicate(
+        (widget) =>
+            widget is SettingChoiceTile<ChineseConvertMode> &&
+            widget.title == t.settings.chineseConvert,
+      );
+      expect(
+        tester.widget<SettingChoiceTile<ChineseConvertMode>>(conversion).value,
+        ChineseConvertMode.traditional,
+      );
+      await back(tester);
+
+      await open(tester, t.search.title);
+      final switchTile = find.widgetWithText(
+        SwitchListTile,
+        t.searchBookmark.show,
+      );
+      final probe = find.byKey(
+        const ValueKey('settings.search-bookmarks.probe-pages'),
+      );
+      expect(tester.widget<SwitchListTile>(switchTile).value, isFalse);
+      expect(probe, findsNothing);
+      tester.widget<SwitchListTile>(switchTile).onChanged!(true);
+      await tester.pumpAndSettle();
+      expect(tester.widget<SettingChoiceTile<int>>(probe).value, 5);
+      expect(
+        objectbox.userSettingBox.get(1)!.globalSetting.showSearchBookmarks,
+        isTrue,
+      );
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.iOS}),
+  );
+
+  testWidgets(
+    'sync and backup offers both original destinations from settings',
+    (tester) async {
+      await mount(tester, 'breeze');
+      await open(tester, t.settings.syncAndBackup);
+      expect(find.byType(SettingSection), findsOneWidget);
+      await open(tester, t.settings.sync);
+      expect(find.byType(SyncSettingPage), findsOneWidget);
+      await back(tester);
+      await open(tester, t.settings.dataBackup);
+      expect(find.byType(DataBackupPage), findsOneWidget);
+      await back(tester);
+      await back(tester);
+      await open(tester, t.settings.storage);
+      expect(find.text(t.settings.dataBackup), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'related behavior rows share one title gutter and concise scope',
+    (tester) async {
+      await mount(tester, 'system');
+      await open(tester, t.settings.appBehavior);
+      expect(find.text(t.settings.bookshelfScope), findsNothing);
+      expect(find.text(t.settings.appLockSubtitle), findsNothing);
+
+      final titles = [
+        t.settings.clickCoverToStartReading,
+        t.settings.showComicDetailLike,
+        t.settings.showComicDetailComments,
+        t.settings.showComicDetailLocalFavorite,
+        t.settings.showComicDetailSiteFavorite,
+        t.settings.showSourceHome,
+        t.settings.showSourceSiteFavorites,
+      ];
+      final offsets = <double>[];
+      for (final title in titles) {
+        final label = find.text(title);
+        await revealSetting(tester, label);
+        final row = tester.widget<SwitchListTile>(
+          find.widgetWithText(SwitchListTile, title),
+        );
+        expect(row.secondary, isNotNull);
+        expect(row.subtitle, isNull);
+        offsets.add(tester.getTopLeft(label).dx);
+      }
+      expect(offsets, everyElement(closeTo(offsets.first, .5)));
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.iOS}),
+  );
+
   for (final style in ['system', 'breeze']) {
+    testWidgets('cover transition switch persists its choice in $style style', (
+      tester,
+    ) async {
+      final settings = await mount(tester, style);
+      await open(tester, t.settings.appBehavior);
+      final title = find.text(t.settings.coverTransition);
+      final tile = find.widgetWithText(
+        SwitchListTile,
+        t.settings.coverTransition,
+      );
+      expect(tester.widget<SwitchListTile>(tile).value, isTrue);
+
+      await tester.tap(title);
+      await tester.pumpAndSettle();
+      expect(settings.state.coverTransitionEnabled, isFalse);
+      expect(tester.widget<SwitchListTile>(tile).value, isFalse);
+
+      final reopened = GlobalSettingCubit();
+      addTearDown(reopened.close);
+      await reopened.initBox();
+      expect(reopened.state.coverTransitionEnabled, isFalse);
+
+      await tester.tap(title);
+      await tester.pumpAndSettle();
+      await reopened.initBox();
+      expect(reopened.state.coverTransitionEnabled, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets(
       'original app and bookshelf settings survive returning and a fresh cubit $style',
       (tester) async {
         final settings = await mount(tester, style);
         await open(tester, t.settings.appBehavior);
-        expect(find.text(t.settings.appBehavior),findsOneWidget);
+        expect(find.text(t.settings.appBehavior), findsOneWidget);
         expect(find.text(t.settings.oldPageRollback), findsNothing);
         final startup = tester.widget<SettingChoiceTile<String>>(
           find.byWidgetPredicate(
@@ -125,8 +290,7 @@ void main() {
           t.settings.clickCoverToStartReading,
         ]) {
           final field = find.widgetWithText(SwitchListTile, title);
-          await tester.ensureVisible(field);
-          await tester.pumpAndSettle();
+          await revealSetting(tester, field);
           tester.widget<SwitchListTile>(field).onChanged!(true);
           await tester.pumpAndSettle();
         }
@@ -149,8 +313,14 @@ void main() {
         );
         await tester.ensureVisible(home);
         tester.widget<SettingChoiceTile<int>>(home).onChanged(1);
-        expect(find.text(t.settings.bookshelfRememberFavoriteSort), findsNothing);
-        expect(find.text(t.settings.bookshelfRememberHistorySort), findsNothing);
+        expect(
+          find.text(t.settings.bookshelfRememberFavoriteSort),
+          findsNothing,
+        );
+        expect(
+          find.text(t.settings.bookshelfRememberHistorySort),
+          findsNothing,
+        );
         await tester.pumpAndSettle();
         await back(tester);
         final cold = GlobalSettingCubit();
@@ -167,12 +337,22 @@ void main() {
     );
   }
 
+  test('older global settings enable cover transitions by default', () {
+    final legacyJson = const GlobalSettingState().toJson()
+      ..remove('coverTransitionEnabled');
+    expect(
+      GlobalSettingState.fromJson(legacyJson).coverTransitionEnabled,
+      isTrue,
+    );
+  });
+
   testWidgets(
     'original app-lock setup cancellation, gesture validation and PIN recovery keep durable credentials',
     (tester) async {
       final settings = await mount(tester, 'breeze');
       await open(tester, t.settings.appBehavior);
       final lock = find.widgetWithText(SwitchListTile, t.settings.appLock);
+      await revealSetting(tester, lock);
       tester.widget<SwitchListTile>(lock).onChanged!(true);
       await tester.pumpAndSettle();
       await tester.tap(find.text(t.common.cancel));
@@ -257,7 +437,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(settings.state.appLockSetting.enabled, isFalse);
       expect(settings.state.appLockSetting.isReady, isTrue);
-      final remove = find.widgetWithText(ListTile, t.common.delete);
+      final remove = find.widgetWithText(ListTile, t.settings.removeAppLock);
       await tester.ensureVisible(remove);
       await tester.tap(remove);
       await tester.pumpAndSettle();
@@ -286,6 +466,7 @@ void main() {
       final field = find.byWidgetPredicate(
         (widget) => widget is SettingChoiceTile<DesktopCloseBehavior>,
       );
+      await revealSetting(tester, field);
       SettingChoiceTile<DesktopCloseBehavior> choice() => tester.widget(field);
       expect(choice().value, DesktopCloseBehavior.hide);
       choice().onChanged(DesktopCloseBehavior.close);

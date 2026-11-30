@@ -910,15 +910,15 @@ void main() {
       final collapsedPosition = tester.getTopLeft(toggle);
       await tester.tap(toggle);
       await tester.pumpAndSettle();
-      expect(find.text(t.videoCommunity.replies), findsOneWidget);
       expect(find.text('A reply'), findsOneWidget);
       expect(find.text(t.comments.collapseReplies), findsOneWidget);
       final replyBounds = tester.getRect(
         find.byKey(const ValueKey('video-inline-replies.12')),
       );
       final collapseBounds = tester.getRect(toggle);
-      expect(collapseBounds.top, greaterThanOrEqualTo(replyBounds.bottom));
-      expect(collapseBounds.right, closeTo(replyBounds.right, 1));
+      expect(collapseBounds.topLeft, collapsedPosition);
+      expect(collapseBounds.bottom, lessThanOrEqualTo(replyBounds.top));
+      expect(collapseBounds.left, lessThan(replyBounds.left));
       final input = find.byType(TextField);
       expect(input, findsOneWidget);
       await tester.enterText(input, 'Native reply draft');
@@ -941,6 +941,74 @@ void main() {
       expect(find.text('A reply'), findsNothing);
       expect(find.text('A comment'), findsOneWidget);
       expect(tester.getTopLeft(toggle), collapsedPosition);
+    },
+  );
+
+  testWidgets(
+    'same comment owner retains scroll, replies and draft when playback replaces the service',
+    (tester) async {
+      final drafts = VideoCommentDraftStore();
+      Future<Map<String, dynamic>> read(
+        String operation,
+        Map<String, dynamic> _,
+      ) async => {
+        'status': 'ok',
+        'canPost': operation == 'replies',
+        'items': operation == 'replies'
+            ? [
+                {'author': 'Fixture', 'text': 'Loaded reply'},
+              ]
+            : [
+                for (var i = 1; i <= 30; i++)
+                  {'id': '$i', 'author': 'Fixture', 'text': 'Comment $i'},
+              ],
+      };
+      final first = _Operations(read, drafts: drafts);
+      final replacement = _Operations(read, drafts: drafts);
+      final other = _Operations(
+        (_, _) async => {
+          'status': 'ok',
+          'items': [
+            {'id': '15', 'author': 'Other', 'text': 'Different work'},
+          ],
+        },
+        drafts: drafts,
+        work: 43,
+      );
+      Widget comments(VideoSiteOperations operations) => MaterialApp(
+        home: VideoCommunityPage(operations: operations, onLogin: () {}),
+      );
+      await tester.pumpWidget(comments(first));
+      await tester.pumpAndSettle();
+      final toggle = find.byKey(const ValueKey('video-comment-replies.15'));
+      final rootList = find
+          .descendant(
+            of: find.byType(ListView).first,
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(toggle, 250, scrollable: rootList);
+      await tester.pumpAndSettle();
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byType(TextField));
+      await tester.enterText(find.byType(TextField), 'Held reply draft');
+      await tester.pumpAndSettle();
+      final scroll = tester.state<ScrollableState>(rootList).position.pixels;
+
+      await tester.pumpWidget(comments(replacement));
+      await tester.pumpAndSettle();
+      expect(replacement.calls, isEmpty);
+      expect(find.text('Loaded reply'), findsOneWidget);
+      expect(find.text('Held reply draft'), findsOneWidget);
+      expect(tester.state<ScrollableState>(rootList).position.pixels, scroll);
+
+      await tester.pumpWidget(comments(other));
+      await tester.pumpAndSettle();
+      expect(other.calls, ['comments']);
+      expect(find.text('Different work'), findsOneWidget);
+      expect(find.text('Loaded reply'), findsNothing);
+      expect(find.text('Held reply draft'), findsNothing);
     },
   );
 

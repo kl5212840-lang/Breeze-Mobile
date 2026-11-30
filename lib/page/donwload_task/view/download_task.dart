@@ -2,6 +2,8 @@ import 'package:zephyr/page/comic_edit/downloaded_comic_edit.dart';
 import 'package:zephyr/page/comic_edit/downloaded_comic_edit_page.dart';
 import 'package:zephyr/page/bookshelf/method/local_comic_import.dart';
 import 'package:zephyr/page/bookshelf/widgets/local_comic_import_action.dart';
+import 'package:zephyr/page/bookshelf/widgets/bookshelf_search_header.dart';
+import 'package:zephyr/page/search/widget/search_field_surface.dart';
 import 'package:zephyr/widgets/tab_reselect_scope.dart';
 import 'package:zephyr/page/search/widget/search_toolbar_scope.dart';
 import 'package:zephyr/widgets/collection_toolbar_metrics.dart';
@@ -92,6 +94,7 @@ import 'package:zephyr/service/download/download_admission.dart';
 import 'package:zephyr/service/download/models/download_task_json.dart'
     show buildDownloadTaskKey, DownloadTaskJson, downloadTaskDeletionPhase;
 import 'package:zephyr/type/enum.dart';
+import 'package:zephyr/type/pipe.dart';
 import 'package:zephyr/widgets/collection_cover_privacy.dart';
 import 'package:zephyr/widgets/collection_cover_settings.dart';
 import 'package:zephyr/widgets/collection_press_feedback.dart';
@@ -103,6 +106,10 @@ import 'package:zephyr/widgets/touch_hover_intent.dart';
 import 'package:zephyr/widgets/list_position_scrollbar.dart';
 import 'package:zephyr/widgets/toast.dart';
 import 'package:zephyr/widgets/short_alert.dart';
+import 'package:zephyr/widgets/comic_simplify_entry/comic_simplify_entry_info.dart';
+import 'package:zephyr/widgets/comic_simplify_entry/cover.dart';
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
+import 'package:zephyr/page/video/video_cover_transition.dart';
 
 String _label(BuildContext context, String zh, String en) =>
     Localizations.localeOf(context).languageCode == 'zh' ? zh : en;
@@ -141,6 +148,8 @@ class DownloadTaskPage extends StatelessWidget {
     required String source,
     required String comicId,
     required StringSelectCubit stringSelectCubit,
+    ShelfCoverTransition? coverTransition,
+    bool fromComicDetail = true,
   }) async {
     final record = _repository.findDownloadRecord(source, comicId);
     if (record == null || record.deleted) {
@@ -159,6 +168,17 @@ class DownloadTaskPage extends StatelessWidget {
 
     final router = context.router.root;
     final navigator = Navigator.of(context, rootNavigator: true);
+    if (!fromComicDetail && item.chapterKeys.length == 1) {
+      await _pushDownloadedComicChapter(
+        item,
+        item.chapterKeys.single,
+        router: router,
+        stringSelectCubit: stringSelectCubit,
+        isCurrent: () =>
+            context.mounted && ModalRoute.isCurrentOf(context) == true,
+      );
+      return;
+    }
     var openingChapter = false;
     await navigator.push<void>(
       _comicDownloadsRoute(
@@ -179,7 +199,10 @@ class DownloadTaskPage extends StatelessWidget {
             openingChapter = false;
           }
         },
-        openDetails: source == localComicSource ? null : (_) => navigator.pop(),
+        coverTransition: coverTransition,
+        openDetails: !fromComicDetail || source == localComicSource
+            ? null
+            : (_, _) => navigator.pop(),
       ),
     );
   }
@@ -252,8 +275,9 @@ Future<void> _pushDownloadedComicChapter(
 Route<void> _comicDownloadsRoute(
   DownloadCenterItem item, {
   required void Function(BuildContext, String) openChapter,
-  required ValueChanged<BuildContext>? openDetails,
+  required void Function(BuildContext, ShelfCoverAnchor)? openDetails,
   DowloadTaskBloc? bloc,
+  ShelfCoverTransition? coverTransition,
 }) => videoPageRoute<void>(
   settings: const RouteSettings(name: 'breeze.download.comic-chapters'),
   matchAutoRouteTransition: true,
@@ -262,6 +286,7 @@ Route<void> _comicDownloadsRoute(
       initial: item,
       openChapter: openChapter,
       openDetails: openDetails,
+      coverTransition: coverTransition,
     );
     return bloc == null
         ? BlocProvider(
@@ -273,8 +298,6 @@ Route<void> _comicDownloadsRoute(
   },
 );
 
-/// Header transitions change layout only. Native surfaces are never faded,
-/// clipped or transformed, and departed actions are removed immediately.
 const _downloadContentInset = 16.0;
 
 class _DownloadHeader extends StatelessWidget {
@@ -291,23 +314,28 @@ class _DownloadHeader extends StatelessWidget {
     required this.canSelectAll,
     required this.allSelected,
     required this.query,
+    required this.searchRevision,
     required this.keywordScope,
     required this.onKeywordScope,
     required this.focusNode,
     required this.onSearch,
+    required this.onSearchOpened,
     required this.onQuery,
     required this.onManage,
     required this.onSelectAll,
+    required this.onImportComic,
   });
   final bool embedded, searching, managing, working, inventoryReady;
   final ValueNotifier<String?> openSwipe;
   final bool canSelectAll, allSelected;
   final int rowCount, totalCount, selectedCount;
   final String query;
+  final int searchRevision;
   final KeywordSearchScope keywordScope;
   final ValueChanged<KeywordSearchScope> onKeywordScope;
   final FocusNode focusNode;
-  final VoidCallback onSearch, onManage, onSelectAll;
+  final VoidCallback onSearch, onSearchOpened, onManage, onSelectAll;
+  final VoidCallback onImportComic;
   final ValueChanged<String> onQuery;
 
   @override
@@ -340,10 +368,10 @@ class _DownloadHeader extends StatelessWidget {
         }
 
         final title = measure(t.common.download, titleStyle, titleWidth);
-        final searchExtent = searching
-            ? SearchToolbarScope.fieldExtent(context)
-            : null;
-        var headerHeight = SearchToolbarScope.fieldExtent(context) + 8;
+        final usesUIKit = usesSystemSearchSurface(context);
+        final continuousSearch = usesUIKit || usesAndroidSearchSurface(context);
+        final fieldExtent = SearchToolbarScope.fieldExtent(context);
+        var headerHeight = fieldExtent + 8;
         // Keep one frame for normal browsing, search and selection.
         final count = measure(
           t.common.itemsCount(count: totalCount),
@@ -369,140 +397,153 @@ class _DownloadHeader extends StatelessWidget {
             ),
           );
         }
-        final header = SizedBox(
-          key: const ValueKey('download-header'),
-          height: headerHeight,
-          child: Row(
-            children: [
-              if (!searching && !embedded)
-                TapRegion(groupId: openSwipe, child: const SourceBackButton()),
-              Expanded(
-                child: searching
-                    ? SearchQueryField(
-                        key: const ValueKey('download-search-field'),
-                        onClose: onSearch,
-                        closeKey: const ValueKey('download-search-close'),
-                        leadingControlWidth: KeywordScopeMenu.leadingWidth(
-                          context,
-                        ),
-                        leadingControl: KeywordScopeMenu(
-                          compact: true,
-                          scope: keywordScope,
-                          onChanged: onKeywordScope,
-                        ),
-                        query: query,
-                        focusNode: focusNode,
-                        inline: true,
-                        animateExpansion: true,
-                        closeOnSubmit: false,
-                        hintText: _label(context, '查找下载', 'Search downloads'),
-                        onChanged: onQuery,
-                      )
-                    : Wrap(
-                        spacing: 8,
-                        runSpacing: 2,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(t.common.download, style: titleStyle),
-                          if (inventoryReady)
-                            Text(
-                              t.common.itemsCount(count: rowCount),
-                              key: const ValueKey('download-count'),
-                              style: countStyle,
-                            ),
-                        ],
-                      ),
+        final back = embedded
+            ? null
+            : TapRegion(groupId: openSwipe, child: const SourceBackButton());
+        final heading = Wrap(
+          spacing: 8,
+          runSpacing: 2,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(t.common.download, style: titleStyle),
+            if (inventoryReady)
+              Text(
+                t.common.itemsCount(count: rowCount),
+                key: const ValueKey('download-count'),
+                style: countStyle,
               ),
-              if (!searching) ...[
-                SourceChromeIconButton(
-                  key: const ValueKey('download-search-action'),
-                  tooltip: t.common.search,
-                  icon: Icons.search,
-                  symbol: 'magnifyingglass',
-                  onPressed: working ? null : onSearch,
+          ],
+        );
+        final trigger = SourceChromeIconButton(
+          key: const ValueKey('download-search-action'),
+          tooltip: t.common.search,
+          icon: Icons.search,
+          symbol: 'magnifyingglass',
+          onPressed: working ? null : onSearch,
+        );
+        final privacy = SizedBox.square(
+          dimension: extent,
+          child: const CollectionCoverPrivacyButton(),
+        );
+        final more = SizedBox(
+          width: extent,
+          height: extent,
+          child: VideoControlAppearance(
+            systemControls: usesNativeSourceChrome(context),
+            child: NativeVideoMenu(
+              key: const ValueKey('download-more'),
+              width: extent,
+              label: '',
+              tooltip: t.common.more,
+              selected: '',
+              icon: Icons.more_horiz,
+              symbol: 'ellipsis',
+              hostPresentation: true,
+              selectAfterDismissal: const {
+                'manage',
+                'import-local-comic',
+                'download-settings',
+                collectionCoverSettingsAction,
+                'help',
+              },
+              options: {
+                if (inventoryReady && !working) 'manage': t.bookshelf.manage,
+                if (!working) 'import-local-comic': t.bookshelf.importComic,
+                'download-settings': t.download.settings,
+                collectionCoverSettingsAction: collectionCoverSettingsLabel(
+                  context,
                 ),
-                SizedBox.square(
-                  dimension: extent,
-                  child: const CollectionCoverPrivacyButton(),
+                'help': t.common.help,
+              },
+              optionIcons: {
+                'manage': (icon: Icons.checklist, symbol: 'checklist'),
+                'import-local-comic': (
+                  icon: Icons.file_open_outlined,
+                  symbol: 'folder.badge.plus',
                 ),
+                'download-settings': (
+                  icon: Icons.settings_outlined,
+                  symbol: 'gearshape',
+                ),
+                collectionCoverSettingsAction: (
+                  icon: Icons.visibility_off_outlined,
+                  symbol: 'eye.slash',
+                ),
+                'help': (
+                  icon: Icons.help_outline_rounded,
+                  symbol: 'questionmark.circle',
+                ),
+              },
+              groups: const [
+                ['manage', 'import-local-comic', 'download-settings'],
+                [collectionCoverSettingsAction],
+                ['help'],
               ],
-              if (!searching)
-                SizedBox(
-                  width: extent,
-                  height: extent,
-                  child: VideoControlAppearance(
-                    systemControls: usesNativeSourceChrome(context),
-                    child: NativeVideoMenu(
-                      key: const ValueKey('download-more'),
-                      width: extent,
-                      label: '',
-                      tooltip: t.common.more,
-                      selected: '',
-                      icon: Icons.more_horiz,
-                      symbol: 'ellipsis',
-                      hostPresentation: true,
-                      selectAfterDismissal: const {
-                        'manage',
-                        'import-local-comic',
-                        'download-settings',
-                        collectionCoverSettingsAction,
-                        'help',
-                      },
-                      options: {
-                        if (inventoryReady && !working)
-                          'manage': t.bookshelf.manage,
-                        if (!working)
-                          'import-local-comic': t.bookshelf.importComic,
-                        'download-settings': t.download.settings,
-                        collectionCoverSettingsAction:
-                            collectionCoverSettingsLabel(context),
-                        'help': t.common.help,
-                      },
-                      optionIcons: {
-                        'manage': (icon: Icons.checklist, symbol: 'checklist'),
-                        'import-local-comic': (
-                          icon: Icons.file_open_outlined,
-                          symbol: 'folder.badge.plus',
-                        ),
-                        'download-settings': (
-                          icon: Icons.settings_outlined,
-                          symbol: 'gearshape',
-                        ),
-                        collectionCoverSettingsAction: (
-                          icon: Icons.visibility_off_outlined,
-                          symbol: 'eye.slash',
-                        ),
-                        'help': (
-                          icon: Icons.help_outline_rounded,
-                          symbol: 'questionmark.circle',
-                        ),
-                      },
-                      groups: const [
-                        ['manage', 'import-local-comic', 'download-settings'],
-                        [collectionCoverSettingsAction],
-                        ['help'],
-                      ],
-                      onSelected: (value) {
-                        if (working || !context.mounted) return;
-                        if (value == 'manage') {
-                          onManage();
-                        } else if (value == 'import-local-comic') {
-                          unawaited(showLocalComicImport(context));
-                        } else if (value == 'download-settings') {
-                          unawaited(openDownloadSettings(context));
-                        } else if (value == 'help') {
-                          unawaited(openDownloadHelp(context));
-                        } else if (value == collectionCoverSettingsAction) {
-                          unawaited(openCollectionCoverSettings(context));
-                        }
-                      },
-                    ),
-                  ),
-                ),
-            ],
+              onSelected: (value) {
+                if (working || !context.mounted) return;
+                if (value == 'manage') {
+                  onManage();
+                } else if (value == 'import-local-comic') {
+                  onImportComic();
+                } else if (value == 'download-settings') {
+                  unawaited(openDownloadSettings(context));
+                } else if (value == 'help') {
+                  unawaited(openDownloadHelp(context));
+                } else if (value == collectionCoverSettingsAction) {
+                  unawaited(openCollectionCoverSettings(context));
+                }
+              },
+            ),
           ),
         );
-        return SearchToolbarScope(extent: searchExtent, child: header);
+        Widget editor(Animation<double>? opacity, SearchFieldReveal? reveal) =>
+            SearchQueryField(
+              key: const ValueKey('download-search-field'),
+              onClose: onSearch,
+              closeKey: const ValueKey('download-search-close'),
+              leadingControlWidth: KeywordScopeMenu.leadingWidth(context),
+              leadingControl: KeywordScopeMenu(
+                compact: true,
+                scope: keywordScope,
+                onChanged: onKeywordScope,
+              ),
+              query: query,
+              queryRevision: searchRevision,
+              focusNode: focusNode,
+              inline: true,
+              animateExpansion: opacity == null,
+              inlineContentOpacity: opacity,
+              inlineReveal: reveal,
+              closeOnSubmit: false,
+              hintText: _label(context, '查找下载', 'Search downloads'),
+              onChanged: onQuery,
+            );
+        final header = continuousSearch
+            ? BookshelfSearchHeader(
+                expanded: searching,
+                height: headerHeight,
+                leadingAction: back,
+                actionGap: 0,
+                heading: heading,
+                trigger: trigger,
+                onReopen: onSearch,
+                onOpened: usesUIKit ? onSearchOpened : null,
+                trailingActions: [privacy, more],
+                editor: editor,
+              )
+            : Row(
+                children: searching
+                    ? [Expanded(child: editor(null, null))]
+                    : [?back, Expanded(child: heading), trigger, privacy, more],
+              );
+        return SearchToolbarScope(
+          extent: searching || continuousSearch ? fieldExtent : null,
+          child: SizedBox(
+            key: const ValueKey('download-header'),
+            height: headerHeight,
+            child: header,
+          ),
+        );
       },
     ),
   );
@@ -715,6 +756,7 @@ class _DownloadCenterState extends State<_DownloadCenter> {
   bool _orderBySize = false;
   final _scroll = ScrollController();
   double? _searchReturnOffset;
+  int _searchSession = 0;
   final _scrollEdges = ValueNotifier((up: false, footer: false));
   int _sizeOrderEpoch = 0;
   bool _sizeOrderVisible = false, _readingSizes = false;
@@ -746,41 +788,49 @@ class _DownloadCenterState extends State<_DownloadCenter> {
     }
   }
 
-  void _toggleSearch() {
+  void _toggleSearch({bool focusImmediately = true}) {
     _closeSwipe();
     if (!_searching) {
-      _searchReturnOffset = _scroll.hasClients ? _scroll.offset : null;
+      if (_managing || _working) return;
+      final session = ++_searchSession;
+      _searchReturnOffset ??= _scroll.hasClients ? _scroll.offset : null;
+      setState(() => _searching = true);
+      if (focusImmediately) _focusSearch(session);
+      return;
     }
+
+    _searchFocus.unfocus();
     setState(() {
-      _searching = !_searching;
-      if (!_searching && _query.isNotEmpty) {
+      _searching = false;
+      if (_query.isNotEmpty) {
         _query = '';
         _selected.clear();
       }
     });
-    if (!_searching) {
-      _searchFocus.unfocus();
-      final offset = _searchReturnOffset;
+    final offset = _searchReturnOffset;
+    final session = _searchSession;
+    if (offset == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _searching || session != _searchSession) return;
       _searchReturnOffset = null;
-      if (offset != null) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || _searching || !_scroll.hasClients) return;
-          final position = _scroll.position;
-          _scroll.jumpTo(
-            offset.clamp(position.minScrollExtent, position.maxScrollExtent),
-          );
-        });
-      }
-    } else {
-      requestSearchKeyboard(
-        _searchFocus,
-        isCurrent: () =>
-            mounted &&
-            _searching &&
-            !_managing &&
-            ModalRoute.of(context)?.isCurrent != false,
+      if (!_scroll.hasClients) return;
+      final position = _scroll.position;
+      _scroll.jumpTo(
+        offset.clamp(position.minScrollExtent, position.maxScrollExtent),
       );
-    }
+    });
+  }
+
+  void _focusSearch(int session) {
+    requestSearchKeyboard(
+      _searchFocus,
+      isCurrent: () =>
+          mounted &&
+          _searching &&
+          session == _searchSession &&
+          !_managing &&
+          ModalRoute.of(context)?.isCurrent != false,
+    );
   }
 
   @override
@@ -1605,6 +1655,12 @@ class _DownloadCenterState extends State<_DownloadCenter> {
         }
         _open(item, playbackContext: context, fromMainList: widget.embedded);
       },
+      onOpenComic: (anchor) => _open(
+        item,
+        playbackContext: context,
+        fromMainList: widget.embedded,
+        coverAnchor: anchor,
+      ),
       onManage: inWork
           ? episode?.onManage
           : allowManage
@@ -1630,16 +1686,16 @@ class _DownloadCenterState extends State<_DownloadCenter> {
           _videoAction('export', row, playbackContext: context),
       onRetryVideo: (row) =>
           _videoAction('retry-exact', row, playbackContext: context),
-      onOpenDetails: (row) => row == null
-          ? _openComicDetails(item, context)
-          : _navigateFrom(
-              context,
-              () => openVideoDownloadWork(
-                context,
-                row,
-                forDownloadRecovery: false,
-              ),
-            ),
+      onOpenComicDetails: (anchor) => _openComicDetails(item, context, anchor),
+      onOpenDetails: (row, [cover]) => _navigateFrom(
+        context,
+        () => openVideoDownloadWork(
+          context,
+          row,
+          forDownloadRecovery: false,
+          coverTransition: cover,
+        ),
+      ),
       onExportComic: () => _exportComic(item),
       onEditComic: item.resource == null
           ? null
@@ -1781,7 +1837,10 @@ class _DownloadCenterState extends State<_DownloadCenter> {
     }
   }
 
-  Future<void> _openVideoWork(DownloadVideoWork work) async {
+  Future<void> _openVideoWork(
+    DownloadVideoWork work, {
+    ShelfCoverTransition? coverTransition,
+  }) async {
     if (_working) return;
     if (_managing) {
       if (!work.episodes.every(_canRemove)) return;
@@ -1804,6 +1863,7 @@ class _DownloadCenterState extends State<_DownloadCenter> {
           matchAutoRouteTransition: true,
           builder: (workContext) => DownloadVideoWorkPage(
             initial: work,
+            coverTransition: coverTransition,
             initialHistory: initialHistory,
             readyHistory: readyHistory,
             readItems: () async => projectDownloadCenter(
@@ -1819,13 +1879,14 @@ class _DownloadCenterState extends State<_DownloadCenter> {
             matches: _matchesDownloadItem,
             canRemoveEpisode: _canRemove,
             onRemoveEpisodes: (origin, items) => _remove(items, origin: origin),
-            onOpenDetails: (origin, row) => _navigateFrom(
+            onOpenDetailsWithCover: (origin, row, cover) => _navigateFrom(
               origin,
               () => openVideoDownloadWork(
                 origin,
                 row,
                 includeEpisode: false,
                 forDownloadRecovery: false,
+                coverTransition: cover,
               ),
             ),
             onRetryFailed: (items) =>
@@ -1857,6 +1918,7 @@ class _DownloadCenterState extends State<_DownloadCenter> {
   Future<void> _openComicDetails(
     DownloadCenterItem item,
     BuildContext origin,
+    ShelfCoverAnchor anchor,
   ) => _navigateFrom(origin, () async {
     if (!_hasComicDetails(item)) return;
     final source = item.source.trim();
@@ -1865,14 +1927,28 @@ class _DownloadCenterState extends State<_DownloadCenter> {
         ModalRoute.of(origin)?.isCurrent != true) {
       return;
     }
+    final comicId = item.comicId!.trim();
+    final preview = await CoverWidget.captureComicPreview(
+      ComicSimplifyEntryInfo(
+        title: item.title,
+        id: comicId,
+        fileServer: '',
+        path: '',
+        pictureType: PictureType.cover,
+        from: source,
+      ),
+      anchor,
+    );
+    if (!origin.mounted || ModalRoute.isCurrentOf(origin) != true) return;
     await Navigator.of(origin, rootNavigator: true).push<void>(
       videoPageRoute<void>(
         settings: const RouteSettings(name: ComicInfoRoute.name),
         matchAutoRouteTransition: true,
         builder: (_) => ComicInfoPage(
-          comicId: item.comicId!.trim(),
+          comicId: comicId,
           from: source,
           type: ComicEntryType.normal,
+          shelfPreview: preview,
         ),
       ),
     );
@@ -1897,6 +1973,7 @@ class _DownloadCenterState extends State<_DownloadCenter> {
     DownloadCenterItem item, {
     required BuildContext playbackContext,
     required bool fromMainList,
+    ShelfCoverAnchor? coverAnchor,
   }) {
     if (_working) return;
     _closeSwipe();
@@ -1922,13 +1999,22 @@ class _DownloadCenterState extends State<_DownloadCenter> {
       final bloc = context.read<DowloadTaskBloc>();
       unawaited(
         _navigateFrom(playbackContext, () async {
-          await Navigator.of(context, rootNavigator: true).push<void>(
+          final transition = coverAnchor == null || !coverAnchor.canCapture
+              ? null
+              : await CoverWidget.captureShelfCover(coverAnchor);
+          if (!mounted ||
+              !playbackContext.mounted ||
+              ModalRoute.isCurrentOf(playbackContext) != true) {
+            return;
+          }
+          await Navigator.of(playbackContext, rootNavigator: true).push<void>(
             _comicDownloadsRoute(
               item,
               bloc: bloc,
+              coverTransition: transition,
               openChapter: (origin, key) => _openChapter(item, key, origin),
               openDetails: _hasComicDetails(item)
-                  ? (origin) => _openComicDetails(item, origin)
+                  ? (origin, anchor) => _openComicDetails(item, origin, anchor)
                   : null,
             ),
           );
@@ -2530,6 +2616,8 @@ class _DownloadCenterState extends State<_DownloadCenter> {
         final sources = _sourcePreferences.arrange({
           for (final source in sourceIds) source: _sourceTitle(source),
         });
+        final searchSession = _searchSession;
+        final nativeSearch = usesSystemSearchSurface(context);
         return Column(
           children: [
             _DownloadHeader(
@@ -2546,6 +2634,7 @@ class _DownloadCenterState extends State<_DownloadCenter> {
               allSelected:
                   selectable.isNotEmpty && chosen.length == selectable.length,
               query: _query,
+              searchRevision: searchSession,
               keywordScope: _keywordScope,
               onKeywordScope: (scope) => setState(() {
                 _closeSwipe();
@@ -2553,7 +2642,8 @@ class _DownloadCenterState extends State<_DownloadCenter> {
                 _keywordScope = scope;
               }),
               focusNode: _searchFocus,
-              onSearch: _toggleSearch,
+              onSearch: () => _toggleSearch(focusImmediately: !nativeSearch),
+              onSearchOpened: () => _focusSearch(searchSession),
               onQuery: (value) => setState(() {
                 if (_query != value) {
                   _closeSwipe();
@@ -2562,6 +2652,21 @@ class _DownloadCenterState extends State<_DownloadCenter> {
                 _query = value;
               }),
               onManage: () => setState(() => _setManaging(!_managing)),
+              onImportComic: () => unawaited(
+                showLocalComicImport(
+                  context,
+                  openExisting: (source, comicId) => _navigateFrom(
+                    context,
+                    () => DownloadTaskPage.openComicDownloads(
+                      context,
+                      source: source,
+                      comicId: comicId,
+                      stringSelectCubit: _readerSelection,
+                      fromComicDetail: false,
+                    ),
+                  ),
+                ),
+              ),
               onSelectAll: () => setState(() {
                 final keys = selectable.map((item) => item.key).toSet();
                 if (_selected.containsAll(keys)) {
@@ -2801,15 +2906,22 @@ class _DownloadCenterState extends State<_DownloadCenter> {
                                         ),
                                         onOpen: () =>
                                             unawaited(_openVideoWork(work)),
-                                        onOpenDetails: (row) => _navigateFrom(
-                                          context,
-                                          () => openVideoDownloadWork(
-                                            context,
-                                            row,
-                                            includeEpisode: false,
-                                            forDownloadRecovery: false,
-                                          ),
-                                        ),
+                                        onOpenWithCover: (cover) =>
+                                            _openVideoWork(
+                                              work,
+                                              coverTransition: cover,
+                                            ),
+                                        onOpenDetailsWithCover: (row, cover) =>
+                                            _navigateFrom(
+                                              context,
+                                              () => openVideoDownloadWork(
+                                                context,
+                                                row,
+                                                includeEpisode: false,
+                                                forDownloadRecovery: false,
+                                                coverTransition: cover,
+                                              ),
+                                            ),
                                         onRetryFailed: (live) => unawaited(
                                           _retryVideoEpisodes(
                                             live.failedEpisodes,
@@ -2973,6 +3085,8 @@ class _DownloadRow extends StatefulWidget {
     required this.selected,
     required this.enabled,
     required this.onOpen,
+    required this.onOpenComic,
+    required this.onOpenComicDetails,
     required this.onManage,
     required this.onRemove,
     required this.onExportVideo,
@@ -3004,16 +3118,19 @@ class _DownloadRow extends StatefulWidget {
   final bool pinned;
   final VoidCallback? onTogglePin;
   final VoidCallback onOpen, onExportComic;
+  final ValueChanged<ShelfCoverAnchor> onOpenComic, onOpenComicDetails;
   final VoidCallback? onManage, onEditComic;
   final ValueChanged<Map<String, dynamic>?> onRemove;
   final ValueChanged<Map<String, dynamic>> onExportVideo, onRetryVideo;
-  final ValueChanged<Map<String, dynamic>?> onOpenDetails;
+  final Future<void> Function(Map<String, dynamic>, [ShelfCoverTransition?])
+  onOpenDetails;
   final ValueNotifier<Map<String, dynamic>>? videoProgress;
   @override
   State<_DownloadRow> createState() => _DownloadRowState();
 }
 
 class _DownloadRowState extends State<_DownloadRow> {
+  final _comicCoverAnchor = ShelfCoverAnchor();
   List<DownloadTask> _selectedComicTasks = const [];
   String? _cancellingVideoTaskKey;
   int? _cancellingVideoAttempt;
@@ -3315,8 +3432,25 @@ class _DownloadRowState extends State<_DownloadRow> {
       (video['resourceId'] as String).isNotEmpty;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      widget.item.isVideo && !widget.compactVideoEpisode && !widget.managing
+      ? VideoCoverSource(
+          radius: 6,
+          builder: (origin) => _build(context, origin),
+        )
+      : _build(context, null);
+
+  Widget _build(BuildContext context, VideoCoverOrigin? coverOrigin) {
     final item = widget.item;
+    void openVideoDetails(Map<String, dynamic> row) {
+      final origin = coverOrigin;
+      if (origin == null) {
+        unawaited(widget.onOpenDetails(row));
+      } else {
+        origin.open((cover) => widget.onOpenDetails(row, cover));
+      }
+    }
+
     final coverImage = SizedBox(
       key: ValueKey('download-cover.${item.key}'),
       width: DownloadCardMetrics.coverWidth,
@@ -3324,6 +3458,7 @@ class _DownloadRowState extends State<_DownloadRow> {
       child: item.isVideo
           ? DownloadVideoTaskCover(
               row: item.video!,
+              origin: coverOrigin,
               width: DownloadCardMetrics.coverWidth,
               height: DownloadCardMetrics.coverHeight,
               fallback: Icon(
@@ -3333,6 +3468,7 @@ class _DownloadRowState extends State<_DownloadRow> {
               ),
             )
           : DownloadComicTaskCover(
+              coverAnchor: _comicCoverAnchor,
               source: item.source,
               comicId: item.comicId ?? '',
               width: DownloadCardMetrics.coverWidth,
@@ -3485,7 +3621,7 @@ class _DownloadRowState extends State<_DownloadRow> {
               row: video,
               enabled: widget.enabled,
               sourceLabel: t.download.workDetails,
-              onOpenSource: () => widget.onOpenDetails(video),
+              onOpenSource: () => openVideoDetails(video),
               onRetry: () => widget.onRetryVideo(video),
             )
           : recoveryComics.isNotEmpty
@@ -3648,7 +3784,9 @@ class _DownloadRowState extends State<_DownloadRow> {
                 DownloadSwipeActions.bodyEnabled(context) &&
                     widget.enabled &&
                     (!widget.managing || !active)
-                ? widget.onOpen
+                ? video == null
+                      ? () => widget.onOpenComic(_comicCoverAnchor)
+                      : widget.onOpen
                 : null,
             onLongPress:
                 DownloadSwipeActions.bodyEnabled(context) &&
@@ -3889,7 +4027,9 @@ class _DownloadRowState extends State<_DownloadRow> {
               id: 'details',
               label: t.download.workDetails,
               icon: Icons.info_outline_rounded,
-              run: () => widget.onOpenDetails(video),
+              run: () => video == null
+                  ? widget.onOpenComicDetails(_comicCoverAnchor)
+                  : openVideoDetails(video),
             ),
           if (canPrioritize)
             (
@@ -4204,15 +4344,43 @@ class _DownloadChaptersPage extends StatefulWidget {
     required this.initial,
     required this.openChapter,
     required this.openDetails,
+    required this.coverTransition,
   });
   final DownloadCenterItem initial;
   final void Function(BuildContext origin, String key) openChapter;
-  final ValueChanged<BuildContext>? openDetails;
+  final void Function(BuildContext, ShelfCoverAnchor)? openDetails;
+  final ShelfCoverTransition? coverTransition;
   @override
   State<_DownloadChaptersPage> createState() => _DownloadChaptersPageState();
 }
 
 class _DownloadChaptersPageState extends State<_DownloadChaptersPage> {
+  late final _chapterCoverAnchor = ShelfCoverAnchor(
+    previous: widget.coverTransition?.anchor,
+  );
+
+  Widget _chapterCover(BuildContext context) {
+    final transition = widget.coverTransition;
+    final cover = DownloadComicTaskCover(
+      source: widget.initial.source,
+      comicId: widget.initial.comicId ?? '',
+      width: 60,
+      height: 90,
+      coverAnchor: _chapterCoverAnchor,
+      buildCoverHero: transition == null,
+      transitionPreview: ShelfCoverAnchor.isEnabledOf(context)
+          ? transition?.preview(context, 6)
+          : null,
+    );
+    return transition?.destination(
+          context,
+          6,
+          child: cover,
+          onwardAnchor: _chapterCoverAnchor,
+        ) ??
+        cover;
+  }
+
   static const _groupTextStart = 28.0;
   static const _chapterStart = 12.0;
   static const _chapterTextInset = 2.0;
@@ -5323,12 +5491,7 @@ class _DownloadChaptersPageState extends State<_DownloadChaptersPage> {
                             key: const ValueKey('download-chapters-cover'),
                             width: 60,
                             height: 90,
-                            child: DownloadComicTaskCover(
-                              source: widget.initial.source,
-                              comicId: widget.initial.comicId ?? '',
-                              width: 60,
-                              height: 90,
-                            ),
+                            child: _chapterCover(context),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
@@ -5369,7 +5532,7 @@ class _DownloadChaptersPageState extends State<_DownloadChaptersPage> {
                                   !_selection.active && !_workingOnChapters,
                               onPressed: () {
                                 _openChapterSwipe.value = null;
-                                open(context);
+                                open(context, _chapterCoverAnchor);
                               },
                             ),
                         ],
@@ -5764,10 +5927,14 @@ class _DownloadChaptersPageState extends State<_DownloadChaptersPage> {
               ],
             );
           },
-        ),
+        ).let(_hostCoverFlight),
       ),
     ),
   );
+
+  Widget _hostCoverFlight(Widget child) => widget.coverTransition == null
+      ? child
+      : CoverTransitionHost(transition: widget.coverTransition, child: child);
 
   Set<String> _storedAliases(UnifiedComicDownloadStoredChapter chapter) => {
     for (final value in [chapter.logicalKey, chapter.taskChapterId, chapter.id])

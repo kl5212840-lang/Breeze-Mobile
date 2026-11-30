@@ -2,6 +2,7 @@ import 'package:zephyr/widgets/touch_hover_intent.dart';
 import 'dart:io';
 
 import 'package:auto_route/auto_route.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:zephyr/config/global/global_setting.dart';
@@ -89,7 +90,8 @@ class _AppBehaviorSettingPageState extends State<AppBehaviorSettingPage> {
             children: [
               _splashPage(state, cubit),
               const BookshelfDefaultSectionTile(),
-              const SourceReturnModeTile(),
+              _coverTransition(state, cubit),
+              _leftHandMode(state, cubit),
             ],
           ),
           SettingSection(
@@ -97,24 +99,107 @@ class _AppBehaviorSettingPageState extends State<AppBehaviorSettingPage> {
               if (isDesktop) _desktopCloseBehaviorTile(),
               if (Platform.isAndroid) _androidKeepAlive(state, cubit),
               if (Platform.isAndroid) _backPressExit(state, cubit),
-              _appLockSetting(state, cubit),
+              ..._appLockRows(state, cubit),
+            ],
+          ),
+          SettingSection(
+            title: t.settings.favoriteBehavior,
+            footer: t.settings.favoriteBehaviorHint,
+            children: [
               _cloudFavoritePreferred(state, cubit),
-              BreezeSwitchListTile(
-                SwitchListTile.adaptive(
-                  secondary: const Icon(Icons.cloud_done_outlined),
-                  title: Text(t.settings.autoSiteFavoriteOnLocalAdd),
-                  subtitle: Text(t.settings.autoSiteFavoriteOnLocalAddSubtitle),
-                  value: state.autoSiteFavoriteOnLocalAdd,
-                  thumbIcon: settingSwitchThumbIcon(context),
-                  onChanged: (value) => cubit.updateState(
-                    (current) =>
-                        current.copyWith(autoSiteFavoriteOnLocalAdd: value),
-                  ),
+              _behaviorSwitch(
+                leading: const InterfaceSymbol(
+                  symbol: 'checkmark.icloud',
+                  fallback: Icons.cloud_done_outlined,
+                ),
+                title: t.settings.autoSiteFavoriteOnLocalAdd,
+                value: state.autoSiteFavoriteOnLocalAdd,
+                onChanged: (value) => cubit.updateState(
+                  (current) =>
+                      current.copyWith(autoSiteFavoriteOnLocalAdd: value),
                 ),
               ),
               _autoFollowOnCollect(state, cubit),
-              _leftHandMode(state, cubit),
+            ],
+          ),
+          SettingSection(
+            title: t.settings.comicDetailActions,
+            children: [
               _clickCoverToStartReading(state, cubit),
+              _behaviorSwitch(
+                leading: const InterfaceSymbol(
+                  symbol: 'hand.thumbsup',
+                  fallback: Icons.thumb_up_outlined,
+                ),
+                title: t.settings.showComicDetailLike,
+                value: state.showComicDetailLike,
+                onChanged: (value) => cubit.updateState(
+                  (current) => current.copyWith(showComicDetailLike: value),
+                ),
+              ),
+              _behaviorSwitch(
+                leading: const InterfaceSymbol(
+                  symbol: 'text.bubble',
+                  fallback: Icons.chat_bubble_outline_rounded,
+                ),
+                title: t.settings.showComicDetailComments,
+                value: state.showComicDetailComments,
+                onChanged: (value) => cubit.updateState(
+                  (current) => current.copyWith(showComicDetailComments: value),
+                ),
+              ),
+              _behaviorSwitch(
+                leading: const InterfaceSymbol(
+                  symbol: 'bookmark',
+                  fallback: Icons.bookmark_outline_rounded,
+                ),
+                title: t.settings.showComicDetailLocalFavorite,
+                value: state.showComicDetailLocalFavorite,
+                onChanged: (value) => cubit.updateState(
+                  (current) =>
+                      current.copyWith(showComicDetailLocalFavorite: value),
+                ),
+              ),
+              _behaviorSwitch(
+                leading: const InterfaceSymbol(
+                  symbol: 'icloud',
+                  fallback: Icons.cloud_outlined,
+                ),
+                title: t.settings.showComicDetailSiteFavorite,
+                value: state.showComicDetailSiteFavorite,
+                onChanged: (value) => cubit.updateState(
+                  (current) =>
+                      current.copyWith(showComicDetailSiteFavorite: value),
+                ),
+              ),
+            ],
+          ),
+          SettingSection(
+            title: t.settings.sourcePages,
+            children: [
+              const SourceReturnModeTile(),
+              _behaviorSwitch(
+                leading: const InterfaceSymbol(
+                  symbol: 'house',
+                  fallback: Icons.home_outlined,
+                ),
+                title: t.settings.showSourceHome,
+                value: state.showSourceHome,
+                onChanged: (value) => cubit.updateState(
+                  (current) => current.copyWith(showSourceHome: value),
+                ),
+              ),
+              _behaviorSwitch(
+                leading: const InterfaceSymbol(
+                  symbol: 'bookmark.square',
+                  fallback: Icons.bookmarks_outlined,
+                ),
+                title: t.settings.showSourceSiteFavorites,
+                value: state.showSourceSiteFavorites,
+                onChanged: (value) => cubit.updateState(
+                  (current) => current.copyWith(showSourceSiteFavorites: value),
+                ),
+              ),
             ],
           ),
         ],
@@ -129,6 +214,25 @@ class _AppBehaviorSettingPageState extends State<AppBehaviorSettingPage> {
       title: labels.title,
       footer: labels.hiddenHint,
       children: [
+        if (!kIsWeb &&
+            (defaultTargetPlatform == TargetPlatform.iOS ||
+                defaultTargetPlatform == TargetPlatform.android))
+          SettingChoiceTile<bool>(
+            key: const ValueKey('settings.navigation-visibility'),
+            leading: const InterfaceSymbol(
+              symbol: 'rectangle.bottomthird.inset.filled',
+              fallback: Icons.view_agenda_outlined,
+            ),
+            title: t.settings.navigationVisibility,
+            value: state.navigationHidesOnScroll,
+            items: {
+              false: t.settings.navigationFixed,
+              true: t.settings.navigationHideOnScroll,
+            },
+            onChanged: (value) => cubit.updateState(
+              (current) => current.copyWith(navigationHidesOnScroll: value),
+            ),
+          ),
         for (final shortcut in MainNavigationShortcut.values)
           BreezeSwitchListTile(
             key: ValueKey('settings.main-navigation.${shortcut.name}'),
@@ -172,6 +276,25 @@ class _AppBehaviorSettingPageState extends State<AppBehaviorSettingPage> {
       ],
     );
   }
+
+  Widget _behaviorSwitch({
+    required Widget leading,
+    required String title,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) => TouchHoverIntent(
+    identity: title,
+    builder: (context, hover) => BreezeSwitchListTile(
+      SwitchListTile.adaptive(
+        hoverColor: hover.hoverColor(),
+        secondary: leading,
+        title: Text(title),
+        value: value,
+        thumbIcon: settingSwitchThumbIcon(context),
+        onChanged: onChanged,
+      ),
+    ),
+  );
 
   Widget _splashPage(GlobalSettingState state, GlobalSettingCubit cubit) {
     final splashPageList = _splashPageList();
@@ -218,7 +341,6 @@ class _AppBehaviorSettingPageState extends State<AppBehaviorSettingPage> {
             fallback: Icons.cloud_outlined,
           ),
           title: Text(t.settings.cloudFavoritePreferred),
-          subtitle: Text(t.settings.cloudFavoritePreferredSubtitle),
           thumbIcon: settingSwitchThumbIcon(context),
           value: state.cloudFavoritePreferred,
           onChanged: (bool value) {
@@ -227,6 +349,27 @@ class _AppBehaviorSettingPageState extends State<AppBehaviorSettingPage> {
             );
             showSuccessToast(t.common.settingSaved);
           },
+        ),
+      ),
+    );
+  }
+
+  Widget _coverTransition(GlobalSettingState state, GlobalSettingCubit cubit) {
+    return TouchHoverIntent(
+      identity: 'app_behavior_setting_page.cover_transition',
+      builder: (context, hover) => BreezeSwitchListTile(
+        SwitchListTile.adaptive(
+          hoverColor: hover.hoverColor(),
+          secondary: const InterfaceSymbol(
+            symbol: 'photo.on.rectangle',
+            fallback: Icons.photo_library_outlined,
+          ),
+          title: Text(t.settings.coverTransition),
+          value: state.coverTransitionEnabled,
+          thumbIcon: settingSwitchThumbIcon(context),
+          onChanged: (value) => cubit.updateState(
+            (current) => current.copyWith(coverTransitionEnabled: value),
+          ),
         ),
       ),
     );
@@ -246,7 +389,6 @@ class _AppBehaviorSettingPageState extends State<AppBehaviorSettingPage> {
             fallback: Icons.notifications_active_outlined,
           ),
           title: Text(t.settings.autoFollowOnCollect),
-          subtitle: Text(t.settings.autoFollowOnCollectSubtitle),
           thumbIcon: settingSwitchThumbIcon(context),
           value: state.autoFollowOnCollect,
           onChanged: (bool value) {
@@ -267,11 +409,10 @@ class _AppBehaviorSettingPageState extends State<AppBehaviorSettingPage> {
         SwitchListTile.adaptive(
           hoverColor: hover.hoverColor(),
           secondary: const InterfaceSymbol(
-            symbol: 'space',
-            fallback: Icons.space_bar_rounded,
+            symbol: 'sidebar.left',
+            fallback: Icons.align_horizontal_left,
           ),
           title: Text(t.settings.leftHandMode),
-          subtitle: Text(t.settings.leftHandModeSubtitle),
           thumbIcon: settingSwitchThumbIcon(context),
           value: state.leftHandModeEnabled,
           onChanged: (bool value) {
@@ -299,7 +440,6 @@ class _AppBehaviorSettingPageState extends State<AppBehaviorSettingPage> {
             fallback: Icons.touch_app_outlined,
           ),
           title: Text(t.settings.clickCoverToStartReading),
-          subtitle: Text(t.settings.clickCoverToStartReadingSubtitle),
           thumbIcon: settingSwitchThumbIcon(context),
           value: state.clickCoverToStartReading,
           onChanged: (bool value) {
@@ -413,148 +553,145 @@ class _AppBehaviorSettingPageState extends State<AppBehaviorSettingPage> {
     );
   }
 
-  Widget _appLockSetting(GlobalSettingState state, GlobalSettingCubit cubit) {
+  List<Widget> _appLockRows(
+    GlobalSettingState state,
+    GlobalSettingCubit cubit,
+  ) {
     final lockSetting = state.appLockSetting;
     final isReady = lockSetting.isReady;
 
-    return Column(
-      children: [
-        TouchHoverIntent(
-          identity: 'app_behavior_setting_page.switch:7',
-          builder: (context, hover) => BreezeSwitchListTile(
-            SwitchListTile.adaptive(
-              hoverColor: hover.hoverColor(),
-              secondary: const InterfaceSymbol(
-                symbol: 'lock',
-                fallback: Icons.lock_outline,
-              ),
-              title: Text(t.settings.appLock),
-              subtitle: Text(t.settings.appLockSubtitle),
-              thumbIcon: settingSwitchThumbIcon(context),
-              value: lockSetting.enabled,
-              onChanged: (bool value) async {
-                if (value && !isReady) {
-                  final nextSetting = await _configureAppLock();
-                  if (nextSetting == null) {
-                    return;
-                  }
-                  cubit.updateState(
-                    (current) => current.copyWith(appLockSetting: nextSetting),
-                  );
-                  showSuccessToast(t.common.settingSaved);
+    return [
+      TouchHoverIntent(
+        identity: 'app_behavior_setting_page.switch:7',
+        builder: (context, hover) => BreezeSwitchListTile(
+          SwitchListTile.adaptive(
+            hoverColor: hover.hoverColor(),
+            secondary: const InterfaceSymbol(
+              symbol: 'lock',
+              fallback: Icons.lock_outline,
+            ),
+            title: Text(t.settings.appLock),
+            thumbIcon: settingSwitchThumbIcon(context),
+            value: lockSetting.enabled,
+            onChanged: (bool value) async {
+              if (value && !isReady) {
+                final nextSetting = await _configureAppLock();
+                if (nextSetting == null) {
                   return;
                 }
-
                 cubit.updateState(
-                  (current) => current.copyWith(
-                    appLockSetting: current.appLockSetting.copyWith(
-                      enabled: value,
-                    ),
-                  ),
+                  (current) => current.copyWith(appLockSetting: nextSetting),
                 );
                 showSuccessToast(t.common.settingSaved);
-              },
-            ),
-          ),
-        ),
-        TouchHoverIntent(
-          identity: 'app_behavior_setting_page:0',
-          builder: (context, hover) => ListTile(
-            hoverColor: hover.hoverColor(),
-            leading: const InterfaceSymbol(
-              symbol: 'hand.draw',
-              fallback: Icons.gesture_outlined,
-            ),
-            title: Text(t.gestureLock.gestureTitle),
-            subtitle: Text(t.gestureLock.gestureHint),
-            trailing: const InterfaceSymbol(
-              symbol: 'chevron.right',
-              fallback: Icons.chevron_right,
-            ),
-            onTap: () async {
-              final nextSetting = await _configureAppLock();
-              if (nextSetting == null) {
                 return;
               }
+
               cubit.updateState(
-                (current) => current.copyWith(appLockSetting: nextSetting),
+                (current) => current.copyWith(
+                  appLockSetting: current.appLockSetting.copyWith(
+                    enabled: value,
+                  ),
+                ),
               );
               showSuccessToast(t.common.settingSaved);
             },
           ),
         ),
-        if (isReady)
-          TouchHoverIntent(
-            identity: 'app_behavior_setting_page:1',
-            builder: (context, hover) => ListTile(
-              hoverColor: hover.hoverColor(),
-              leading: const InterfaceSymbol(
-                symbol: 'number.square',
-                fallback: Icons.pin_outlined,
-              ),
-              title: Text(t.gestureLock.pinTitle),
-              subtitle: Text(t.gestureLock.pinHint),
-              trailing: const InterfaceSymbol(
-                symbol: 'chevron.right',
-                fallback: Icons.chevron_right,
-              ),
-              onTap: () async {
-                final pin = await showPinCodeSetupDialog(
-                  context,
-                  title: t.gestureLock.pinTitle,
-                  confirmTitle: t.gestureLock.pinHint,
-                );
-                if (pin == null) {
-                  return;
-                }
-                cubit.updateState(
-                  (current) => current.copyWith(
-                    appLockSetting: current.appLockSetting.copyWith(
-                      resetPinHash: hashPinCode(pin),
-                    ),
-                  ),
-                );
-                showSuccessToast(t.common.settingSaved);
-              },
-            ),
+      ),
+      TouchHoverIntent(
+        identity: 'app_behavior_setting_page:0',
+        builder: (context, hover) => ListTile(
+          hoverColor: hover.hoverColor(),
+          leading: const InterfaceSymbol(
+            symbol: 'hand.draw',
+            fallback: Icons.gesture_outlined,
           ),
-        if (isReady)
-          TouchHoverIntent(
-            identity: 'app_behavior_setting_page:2',
-            builder: (context, hover) => ListTile(
-              hoverColor: hover.hoverColor(),
-              leading: const InterfaceSymbol(
-                symbol: 'trash',
-                fallback: Icons.delete_outline,
-              ),
-              title: Text(t.common.delete),
-              subtitle: Text(t.settings.appLock),
-              trailing: const InterfaceSymbol(
-                symbol: 'chevron.right',
-                fallback: Icons.chevron_right,
-              ),
-              onTap: () async {
-                final shouldDelete = await confirmShortAlert(
-                  context: context,
-                  title: Text(t.common.delete),
-                  content: Text(t.settings.appLockSubtitle),
-                  confirmLabel: t.common.delete,
-                  destructive: true,
-                );
-                if (shouldDelete != true) {
-                  return;
-                }
-                cubit.updateState(
-                  (current) => current.copyWith(
-                    appLockSetting: const AppLockSettingState(),
-                  ),
-                );
-                showSuccessToast(t.common.settingSaved);
-              },
-            ),
+          title: Text(t.gestureLock.gestureTitle),
+          trailing: const InterfaceSymbol(
+            symbol: 'chevron.right',
+            fallback: Icons.chevron_right,
           ),
-      ],
-    );
+          onTap: () async {
+            final nextSetting = await _configureAppLock();
+            if (nextSetting == null) {
+              return;
+            }
+            cubit.updateState(
+              (current) => current.copyWith(appLockSetting: nextSetting),
+            );
+            showSuccessToast(t.common.settingSaved);
+          },
+        ),
+      ),
+      if (isReady)
+        TouchHoverIntent(
+          identity: 'app_behavior_setting_page:1',
+          builder: (context, hover) => ListTile(
+            hoverColor: hover.hoverColor(),
+            leading: const InterfaceSymbol(
+              symbol: 'number.square',
+              fallback: Icons.pin_outlined,
+            ),
+            title: Text(t.gestureLock.pinTitle),
+            trailing: const InterfaceSymbol(
+              symbol: 'chevron.right',
+              fallback: Icons.chevron_right,
+            ),
+            onTap: () async {
+              final pin = await showPinCodeSetupDialog(
+                context,
+                title: t.gestureLock.pinTitle,
+                confirmTitle: t.gestureLock.pinHint,
+              );
+              if (pin == null) {
+                return;
+              }
+              cubit.updateState(
+                (current) => current.copyWith(
+                  appLockSetting: current.appLockSetting.copyWith(
+                    resetPinHash: hashPinCode(pin),
+                  ),
+                ),
+              );
+              showSuccessToast(t.common.settingSaved);
+            },
+          ),
+        ),
+      if (isReady)
+        TouchHoverIntent(
+          identity: 'app_behavior_setting_page:2',
+          builder: (context, hover) => ListTile(
+            hoverColor: hover.hoverColor(),
+            leading: const InterfaceSymbol(
+              symbol: 'trash',
+              fallback: Icons.delete_outline,
+            ),
+            title: Text(t.settings.removeAppLock),
+            trailing: const InterfaceSymbol(
+              symbol: 'chevron.right',
+              fallback: Icons.chevron_right,
+            ),
+            onTap: () async {
+              final shouldDelete = await confirmShortAlert(
+                context: context,
+                title: Text(t.common.delete),
+                content: Text(t.settings.appLockSubtitle),
+                confirmLabel: t.common.delete,
+                destructive: true,
+              );
+              if (shouldDelete != true) {
+                return;
+              }
+              cubit.updateState(
+                (current) => current.copyWith(
+                  appLockSetting: const AppLockSettingState(),
+                ),
+              );
+              showSuccessToast(t.common.settingSaved);
+            },
+          ),
+        ),
+    ];
   }
 
   Future<AppLockSettingState?> _configureAppLock() async {

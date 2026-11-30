@@ -32,6 +32,8 @@ class SearchQueryField extends StatefulWidget {
     this.textInputAction = TextInputAction.search,
     this.inline = false,
     this.animateExpansion = false,
+    this.inlineContentOpacity,
+    this.inlineReveal,
     this.showSubmit = false,
     this.dismissKeyboardOnTapOutside = false,
     this.leadingControl,
@@ -52,6 +54,10 @@ class SearchQueryField extends StatefulWidget {
 
   /// Dedicated search pages edit in place; compact entries may open an overlay.
   final bool inline, showSubmit;
+
+  /// Lets an inline toolbar reveal the editor and its material separately.
+  final Animation<double>? inlineContentOpacity;
+  final SearchFieldReveal? inlineReveal;
 
   /// The host mounts this inline field in place of its search action.
   final bool animateExpansion;
@@ -567,6 +573,11 @@ class _SearchQueryFieldState extends State<SearchQueryField>
   @override
   Widget build(BuildContext context) {
     if (widget.inline) {
+      final contentOpacity = widget.inlineContentOpacity;
+      final inlineReveal = widget.inlineReveal;
+      Widget reveal(Widget child) => contentOpacity == null
+          ? child
+          : FadeTransition(opacity: contentOpacity, child: child);
       final toolbar = SearchToolbarScope.maybeOf(context);
       final leading = widget.leadingControl ?? toolbar?.leadingControl;
       final leadingWidth = widget.leadingControl == null
@@ -590,50 +601,55 @@ class _SearchQueryFieldState extends State<SearchQueryField>
               ],
             );
       final field = SearchFieldSurface(
-        child: TextField(
-          key: _targetKey,
-          enabled: widget.enabled,
-          controller: _controller,
-          focusNode: _focusNode,
-          onTapAlwaysCalled: true,
-          onTapOutside: widget.dismissKeyboardOnTapOutside
-              ? (_) => _focusNode.unfocus()
-              : null,
-          onTap: () {
-            widget.onTap?.call();
-            _requestKeyboard();
-          },
-          keyboardType: TextInputType.text,
-          textInputAction: widget.textInputAction,
-          textAlignVertical: TextAlignVertical.center,
-          inputFormatters: [FilteringTextInputFormatter.singleLineFormatter],
-          decoration: searchFieldDecoration(
-            context,
-            hintText: widget.hintText ?? t.search.searchHint,
-            prefixIcon: prefix,
-            variableSuffixWidth: onClose != null,
-            suffixIcon: ValueListenableBuilder(
-              valueListenable: _controller,
-              builder: (_, value, _) {
-                final clear = IconButton(
-                  tooltip: t.common.clear,
-                  onPressed: widget.enabled ? _clear : null,
-                  icon: const SearchToolGlyph(SearchTool.clear, size: 20),
-                );
-                if (onClose == null) {
-                  return value.text.isEmpty ? const SizedBox(width: 44) : clear;
-                }
-                return SearchFieldCloseActions(
-                  hasText: value.text.isNotEmpty,
-                  onClear: widget.enabled ? _clear : null,
-                  onClose: onClose,
-                  closeKey: closeKey,
-                );
-              },
+        reveal: inlineReveal,
+        child: reveal(
+          TextField(
+            key: _targetKey,
+            enabled: widget.enabled,
+            controller: _controller,
+            focusNode: _focusNode,
+            onTapAlwaysCalled: true,
+            onTapOutside: widget.dismissKeyboardOnTapOutside
+                ? (_) => _focusNode.unfocus()
+                : null,
+            onTap: () {
+              widget.onTap?.call();
+              _requestKeyboard();
+            },
+            keyboardType: TextInputType.text,
+            textInputAction: widget.textInputAction,
+            textAlignVertical: TextAlignVertical.center,
+            inputFormatters: [FilteringTextInputFormatter.singleLineFormatter],
+            decoration: searchFieldDecoration(
+              context,
+              hintText: widget.hintText ?? t.search.searchHint,
+              prefixIcon: prefix,
+              variableSuffixWidth: onClose != null,
+              suffixIcon: ValueListenableBuilder(
+                valueListenable: _controller,
+                builder: (_, value, _) {
+                  final clear = IconButton(
+                    tooltip: t.common.clear,
+                    onPressed: widget.enabled ? _clear : null,
+                    icon: const SearchToolGlyph(SearchTool.clear, size: 20),
+                  );
+                  if (onClose == null) {
+                    return value.text.isEmpty
+                        ? const SizedBox(width: 44)
+                        : clear;
+                  }
+                  return SearchFieldCloseActions(
+                    hasText: value.text.isNotEmpty,
+                    onClear: widget.enabled ? _clear : null,
+                    onClose: onClose,
+                    closeKey: closeKey,
+                  );
+                },
+              ),
             ),
+            onChanged: widget.onChanged,
+            onSubmitted: (value) => widget.onSubmitted?.call(value),
           ),
-          onChanged: widget.onChanged,
-          onSubmitted: (value) => widget.onSubmitted?.call(value),
         ),
       );
       final editor = leading == null
@@ -647,7 +663,20 @@ class _SearchQueryFieldState extends State<SearchQueryField>
                   top: 0,
                   bottom: 0,
                   width: leadingWidth,
-                  child: Center(child: leading),
+                  child: Center(
+                    child: inlineReveal == null
+                        ? reveal(leading)
+                        : AnimatedBuilder(
+                            animation: inlineReveal.progress,
+                            child: leading,
+                            builder: (context, child) => Offstage(
+                              // Keep the native scope menu out of the clip.
+                              // Its slot is fully readable near the end.
+                              offstage: inlineReveal.progress.value < .98,
+                              child: child,
+                            ),
+                          ),
+                  ),
                 ),
               ],
             );

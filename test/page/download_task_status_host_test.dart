@@ -30,12 +30,15 @@ import 'package:zephyr/i18n/strings.g.dart';
 import 'package:zephyr/main.dart';
 import 'package:zephyr/network/sync/sync_operation_queue.dart';
 import 'package:zephyr/object_box/model.dart';
+import 'package:zephyr/page/comic_follow/cubit/comic_follow_cubit.dart';
+import 'package:zephyr/page/comic_info/view/comic_info.dart';
 import 'package:zephyr/page/donwload_task/view/download_task.dart';
 import 'package:zephyr/page/donwload_task/view/download_card_details.dart';
 import 'package:zephyr/page/donwload_task/view/download_swipe_actions.dart';
 import 'package:zephyr/page/donwload_task/view/download_task_entry.dart';
 import 'package:zephyr/page/donwload_task/view/download_work_sections.dart';
 import 'package:zephyr/page/download/download_center_navigation.dart';
+import 'package:zephyr/plugin/plugin_registry_service.dart';
 import 'package:zephyr/page/donwload_task/service/download_center_resources.dart';
 import 'package:zephyr/page/donwload_task/service/download_completion_notice.dart';
 import 'package:zephyr/page/video/video_local_resources.dart';
@@ -1541,6 +1544,143 @@ void main() {
     );
   }
 
+  testWidgets(
+    'download details returns through chapters at both saved offsets',
+    (tester) async {
+      await runHost(tester, () async {
+        final messenger = tester.binding.defaultBinaryMessenger;
+        for (final channel in const [
+          MethodChannel('dev.fluttercommunity.plus/connectivity'),
+          MethodChannel('dev.fluttercommunity.plus/connectivity_status'),
+        ]) {
+          messenger.setMockMethodCallHandler(channel, (_) async => ['wifi']);
+          addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        }
+        const source = 'offline-download-fixture';
+        const title = 'Middle download work';
+        final fixture = PluginInfo(
+          uuid: source,
+          version: '1',
+          originScript: '',
+          insertedAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+          isEnabled: true,
+          isDeleted: false,
+          lastLoadSuccess: false,
+          debug: false,
+        );
+        objectbox.pluginInfoBox.put(fixture);
+        await PluginRegistryService.I.init();
+        addTearDown(() async {
+          objectbox.pluginInfoBox.remove(fixture.id);
+          await PluginRegistryService.I.refreshFromDb();
+        });
+        objectbox.downloadTaskBox.putMany([
+          for (var index = 0; index < 20; index++)
+            _task('Before fixture $index', 'paused'),
+          for (var chapter = 1; chapter <= 36; chapter++)
+            DownloadTask()
+              ..comicId = title
+              ..comicName = title
+              ..taskInfo = DownloadTaskJson(
+                from: source,
+                comicId: title,
+                comicName: title,
+                stateCode: 'paused',
+                chapterRef: DownloadChapterTaskRef(
+                  chapterId: 'chapter-$chapter',
+                  title: 'Part $chapter',
+                  order: chapter,
+                ),
+              ),
+          for (var index = 0; index < 20; index++)
+            _task('After fixture $index', 'paused'),
+        ]);
+        final tabs = PersistentTabController();
+        final style = ValueNotifier('breeze');
+        final router = _DownloadRouteHost(
+          app.MainNativeTabHost(
+            controller: tabs,
+            screens: const [
+              DownloadTaskPage(embedded: true),
+              SizedBox.shrink(),
+            ],
+            navBarHeight: 72,
+            navigation: const SizedBox.shrink(),
+          ),
+        );
+        addTearDown(tabs.dispose);
+        addTearDown(style.dispose);
+        addTearDown(router.dispose);
+        await tester.pumpWidget(
+          MultiBlocProvider(
+            providers: [
+              BlocProvider(create: (_) => GlobalSettingCubit()),
+              BlocProvider(create: (_) => ComicFollowCubit()),
+            ],
+            child: AppInterfaceStyleScope(
+              style: style,
+              child: MaterialApp.router(routerConfig: router.config()),
+            ),
+          ),
+        );
+        await settleHost(tester);
+        final center = find.byKey(
+          const PageStorageKey('download-center.unified'),
+        );
+        Finder viewport(Finder parent) => find
+            .descendant(of: parent, matching: find.byType(Scrollable))
+            .first;
+        ScrollPosition position(Finder parent) =>
+            tester.state<ScrollableState>(viewport(parent)).position;
+        final work = find.byKey(ValueKey('download-open.comic:$source:$title'));
+        await tester.scrollUntilVisible(
+          work,
+          260,
+          scrollable: viewport(center),
+        );
+        await settleHost(tester);
+        final centerController = tester
+            .widget<CustomScrollView>(center)
+            .controller;
+        final centerOffset = position(center).pixels;
+        expect(centerOffset, greaterThan(0));
+        final workTop = tester.getTopLeft(work).dy;
+        tester.widget<InkWell>(work).onTap!();
+        await settleHost(tester);
+
+        final chapters = _chapterList(DownloadWorkPane.active);
+        expect(chapters, findsOneWidget);
+        final chapterPosition = position(chapters);
+        chapterPosition.jumpTo(320);
+        await settleHost(tester);
+        expect(chapterPosition.pixels, closeTo(320, .1));
+        await tester.tap(find.byKey(const ValueKey('download-work-details')));
+        await settleHost(tester);
+        expect(
+          tester.widget<ComicInfoPage>(find.byType(ComicInfoPage)).comicId,
+          title,
+        );
+
+        router.navigatorKey.currentState!.pop();
+        await settleHost(tester);
+        expect(position(chapters), same(chapterPosition));
+        expect(chapterPosition.pixels, closeTo(320, .1));
+
+        router.navigatorKey.currentState!.pop();
+        await settleHost(tester);
+        expect(
+          tester.widget<CustomScrollView>(center).controller,
+          same(centerController),
+        );
+        expect(position(center).pixels, closeTo(centerOffset, .1));
+        expect(tester.getTopLeft(work).dy, closeTo(workTop, .1));
+        expect(tester.takeException(), isNull);
+      });
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
   for (final width in [320.0, 390.0, 440.0]) {
     for (final scale in [1.0, 1.4, 2.0]) {
       testWidgets(
@@ -2266,14 +2406,14 @@ void main() {
           final editor = find.byKey(const ValueKey('download-search-field'));
           final cancel = find.byKey(const ValueKey('download-search-close'));
           final expanded = tester.getRect(editor);
-          expect(more, findsNothing);
+          expect(more.hitTestable(), findsNothing);
           expect(expanded.left, closeTo(header.left, .1));
           expect(expanded.right, closeTo(header.right, .1));
           expect(expanded.contains(tester.getCenter(cancel)), isTrue);
           expect(manage, findsNothing);
-          expect(eye, findsNothing);
-          expect(searchAction, findsNothing);
-          await tester.pump(const Duration(milliseconds: 200));
+          expect(eye.hitTestable(), findsNothing);
+          expect(searchAction.hitTestable(), findsNothing);
+          await tester.pumpAndSettle();
           expect(tester.getRect(editor), expanded);
           final after = tester.getRect(find.text('Header fixture'));
           expect(after.width, closeTo(before.width, .0001));
@@ -2288,12 +2428,31 @@ void main() {
           }
           tester.widget<IconButton>(cancel).onPressed!();
           await tester.pump();
-          expect(editor, findsNothing);
-          expect(cancel, findsNothing);
+          expect(cancel.hitTestable(), findsNothing);
           expect(manage, findsNothing);
-          // Reopen immediately; departed actions must not remain interactive.
-          tester.widget<SourceChromeIconButton>(searchAction).onPressed!();
-          await tester.pump();
+          if (style == 'system' && !reduced) {
+            await tester.pump(); // Begin the ticker after the UIKit commit.
+            await tester.pump(const Duration(milliseconds: 55));
+            expect(editor, findsOneWidget);
+            expect(tester.getRect(editor), expanded);
+            final clip = tester.widget<SearchQueryField>(editor).inlineReveal!;
+            final width = clip.getClip(expanded.size).width;
+            expect(width, greaterThan(44));
+            expect(width, lessThan(expanded.width));
+            expect(tester.testTextInput.isVisible, isFalse);
+          } else {
+            expect(editor, findsNothing);
+          }
+          // Reopen via the original control position on the closing frame.
+          if (style == 'system' && reduced) {
+            // Reduced motion has already handed input back to the UIKit view.
+            tester.widget<SourceChromeIconButton>(searchAction).onPressed!();
+          } else {
+            await tester.tapAt(frames.first.center);
+          }
+          await tester.pumpAndSettle();
+          expect(editor.hitTestable(), findsOneWidget);
+          expect(tester.testTextInput.isVisible, isTrue);
           expect(manage, findsNothing);
           await tester.binding.handlePopRoute();
           await settleHost(tester);
@@ -2322,6 +2481,35 @@ void main() {
             (restored.bottom, before.bottom),
           ]) {
             expect(edges.$1, closeTo(edges.$2, .15));
+          }
+          if (style == 'system' && host == 'tab') {
+            final tasks = objectbox.downloadTaskBox.putMany([
+              for (var index = 0; index < 18; index++)
+                _task('Scrolled download $index', 'paused'),
+            ]);
+            await settleHost(tester);
+            final viewport = find.byKey(
+              const PageStorageKey('download-center.unified'),
+            );
+            final scroll = tester
+                .widget<CustomScrollView>(viewport)
+                .controller!;
+            expect(scroll.position.maxScrollExtent, greaterThan(360));
+            scroll.jumpTo(360);
+            await tester.pumpAndSettle();
+            tester.widget<SourceChromeIconButton>(searchAction).onPressed!();
+            await tester.pumpAndSettle();
+            await tester.enterText(
+              find.descendant(of: editor, matching: find.byType(TextField)),
+              'query with no matching downloads',
+            );
+            await tester.pumpAndSettle();
+            expect(scroll.offset, 0);
+            await tester.tap(cancel);
+            await tester.pumpAndSettle();
+            expect(scroll.offset, closeTo(360, .01));
+            objectbox.downloadTaskBox.removeMany(tasks);
+            await settleHost(tester);
           }
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox.shrink());
@@ -2462,8 +2650,14 @@ void main() {
             find.byKey(const ValueKey('download-selection.cancel')),
             findsNothing,
           );
-          expect(find.byType(CollectionCoverPrivacyButton), findsNothing);
-          expect(find.byKey(const ValueKey('download-more')), findsNothing);
+          expect(
+            find.byType(CollectionCoverPrivacyButton).hitTestable(),
+            findsNothing,
+          );
+          expect(
+            find.byKey(const ValueKey('download-more')).hitTestable(),
+            findsNothing,
+          );
           expect(
             tester.getRect(search).contains(tester.getCenter(closeSearch)),
             isTrue,
@@ -2933,8 +3127,10 @@ void main() {
                   return app.MainNativeTabHost(
                     controller: controller,
                     screens: screens,
-                    floatingNavigation: shell == 'native',
-                    navBarHeight: 64,
+                    floatingNavigation: shell == 'native' || shell == 'android',
+                    navBarHeight: shell == 'android'
+                        ? VideoNativeNavigation.androidFloatingHeightOf(context)
+                        : 64,
                     navigationTapRegionGroup: navigationGroup,
                     navigation: VideoNativeNavigation(
                       items: tabs,

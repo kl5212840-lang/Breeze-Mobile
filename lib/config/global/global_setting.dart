@@ -174,6 +174,9 @@ abstract class GlobalSettingState with _$GlobalSettingState {
     @JsonKey(fromJson: normalizeNavigationTransparency)
     @Default(defaultNavigationTransparency)
     int navigationTransparency,
+    @JsonKey(fromJson: normalizeGlassRefractionStrength)
+    @Default(defaultGlassRefractionStrength)
+    int glassRefractionStrength,
     @Default(SyncSettingState()) SyncSettingState syncSetting,
     @Default([]) List<String> maskedKeywords,
     @Default(true) bool socks5ProxyEnabled,
@@ -211,6 +214,7 @@ abstract class GlobalSettingState with _$GlobalSettingState {
     @Default(false) bool autoFollowOnCollect,
     @Default(false) bool leftHandModeEnabled,
     @Default(false) bool clickCoverToStartReading,
+    @Default(true) bool coverTransitionEnabled,
     @Default([]) List<String> searchHistory,
     @Default(ProxySettingState()) ProxySettingState proxySetting,
     @Default(1280.0) double windowWidth,

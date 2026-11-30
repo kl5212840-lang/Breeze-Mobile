@@ -391,7 +391,14 @@ void main() {
     await tester.pump();
     expect(bloc.state.selectedCount, 1);
     expect(cancel.hitTestable(), findsOneWidget);
-    expect(find.byTooltip(t.common.delete).hitTestable(), findsOneWidget);
+    final more = find.descendant(
+      of: find.byKey(const ValueKey('comic-shelf.floating-actions')),
+      matching: find.byType(NativeVideoMenu),
+    );
+    expect(more.hitTestable(), findsOneWidget);
+    final menu = tester.widget<NativeVideoMenu>(more);
+    expect(menu.options.keys, orderedEquals(['copy', 'remove']));
+    expect(menu.selectAfterDismissal, {'copy', 'remove'});
     expect(
       tester
           .getBottomRight(
@@ -401,7 +408,7 @@ void main() {
       lessThanOrEqualTo(608),
     );
     expect(
-      tester.getTopLeft(find.byKey(const ValueKey('comic-shelf.remove'))).dy,
+      tester.getTopLeft(more).dy,
       greaterThan(tester.getBottomLeft(cancel).dy),
     );
     expect(
@@ -900,7 +907,7 @@ void main() {
     },
   );
   testWidgets(
-    'comic grid and list restore independent scroll positions when switching',
+    'comic grid and list keep the current folder visible when switching',
     (tester) async {
       tester.view.physicalSize = const Size(320, 740);
       tester.view.devicePixelRatio = 1;
@@ -927,20 +934,33 @@ void main() {
                 .first,
           )
           .position;
+      List<String> visibleFolders(Type view) {
+        final viewport = tester.getRect(find.byType(view));
+        return [
+          for (final item in tester.widgetList<FolderShelfItem>(
+            find.byType(FolderShelfItem),
+          ))
+            if (tester.getRect(find.byWidget(item)).overlaps(viewport))
+              item.folder.name,
+        ];
+      }
+
       position(GridView).jumpTo(300);
       await tester.pump();
-      final gridOffset = position(GridView).pixels;
+      final gridAnchor = visibleFolders(GridView).first;
       await tester.tap(find.byKey(const ValueKey('comic-shelf.view')));
       await tester.pump();
-      position(ListView).jumpTo(500);
+      expect(visibleFolders(ListView), contains(gridAnchor));
+      position(ListView).jumpTo(1000);
       await tester.pump();
-      final listOffset = position(ListView).pixels;
+      final listAnchor = visibleFolders(ListView).first;
+      expect(listAnchor, isNot(gridAnchor));
       await tester.tap(find.byKey(const ValueKey('comic-shelf.view')));
       await tester.pump();
-      expect(position(GridView).pixels, closeTo(gridOffset, .01));
+      expect(visibleFolders(GridView), contains(listAnchor));
       await tester.tap(find.byKey(const ValueKey('comic-shelf.view')));
       await tester.pump();
-      expect(position(ListView).pixels, closeTo(listOffset, .01));
+      expect(visibleFolders(ListView), contains(listAnchor));
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 5));

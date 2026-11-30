@@ -59,6 +59,7 @@ class Translations with BaseTranslations<AppLocale, Translations> {
 	late final Translations$plugin$zh_CN plugin = Translations$plugin$zh_CN.internal(_root);
 	late final Translations$gestureLock$zh_CN gestureLock = Translations$gestureLock$zh_CN.internal(_root);
 	late final Translations$appBootstrap$zh_CN appBootstrap = Translations$appBootstrap$zh_CN.internal(_root);
+	late final Translations$comicWorkMetadata$zh_CN comicWorkMetadata = Translations$comicWorkMetadata$zh_CN.internal(_root);
 	late final Translations$comments$zh_CN comments = Translations$comments$zh_CN.internal(_root);
 	late final Translations$cache$zh_CN cache = Translations$cache$zh_CN.internal(_root);
 	late final Translations$dataBackup$zh_CN dataBackup = Translations$dataBackup$zh_CN.internal(_root);
@@ -841,6 +842,18 @@ class Translations$localComics$zh_CN {
 	/// zh-CN: '导入 Breeze 漫画包'
 	String get breezePackage => '导入 Breeze 漫画包';
 
+	/// zh-CN: '已下载此漫画'
+	String get downloadAlreadyAvailable => '已下载此漫画';
+
+	/// zh-CN: '可以打开已有的「$title」，也可以另存一份本地副本。'
+	String useExistingOrCopy({required Object title}) => '可以打开已有的「${title}」，也可以另存一份本地副本。';
+
+	/// zh-CN: '打开已有'
+	String get openExistingDownload => '打开已有';
+
+	/// zh-CN: '另存为本地副本'
+	String get saveLocalCopy => '另存为本地副本';
+
 	/// zh-CN: '没有找到可读图片'
 	String get noPages => '没有找到可读图片';
 
@@ -1017,6 +1030,12 @@ class Translations$settings$zh_CN {
 	/// zh-CN: '语言'
 	String get language => '语言';
 
+	/// zh-CN: '语言与文字'
+	String get languageAndText => '语言与文字';
+
+	/// zh-CN: '同步与备份'
+	String get syncAndBackup => '同步与备份';
+
 	/// zh-CN: '应用显示语言'
 	String get languageSubtitle => '应用显示语言';
 
@@ -1070,6 +1089,9 @@ class Translations$settings$zh_CN {
 
 	/// zh-CN: '暂无屏蔽词'
 	String get maskedKeywordsEmpty => '暂无屏蔽词';
+
+	/// zh-CN: '这个关键词已存在'
+	String get maskedKeywordsDuplicate => '这个关键词已存在';
 
 	/// zh-CN: '输入新关键词...'
 	String get maskedKeywordsInputHint => '输入新关键词...';
@@ -1133,6 +1155,9 @@ class Translations$settings$zh_CN {
 
 	/// zh-CN: '填写连接地址和登录资料'
 	String get syncConfigSubtitle => '填写连接地址和登录资料';
+
+	/// zh-CN: '跨设备同步收藏与进度'
+	String get syncAcrossDevices => '跨设备同步收藏与进度';
 
 	/// zh-CN: '同步服务'
 	String get syncService => '同步服务';
@@ -1254,6 +1279,15 @@ class Translations$settings$zh_CN {
 	/// zh-CN: '应用锁'
 	String get appLock => '应用锁';
 
+	/// zh-CN: '移除应用锁'
+	String get removeAppLock => '移除应用锁';
+
+	/// zh-CN: '收藏与追更'
+	String get favoriteBehavior => '收藏与追更';
+
+	/// zh-CN: '站点收藏需登录。来源不支持时使用本机收藏。'
+	String get favoriteBehaviorHint => '站点收藏需登录。来源不支持时使用本机收藏。';
+
 	/// zh-CN: '进入应用时验证身份'
 	String get appLockSubtitle => '进入应用时验证身份';
 
@@ -1298,6 +1332,9 @@ class Translations$settings$zh_CN {
 
 	/// zh-CN: '仅限漫画详情页'
 	String get clickCoverToStartReadingSubtitle => '仅限漫画详情页';
+
+	/// zh-CN: '封面过渡转场'
+	String get coverTransition => '封面过渡转场';
 
 	/// zh-CN: '后台保活'
 	String get androidKeepAlive => '后台保活';
@@ -1497,11 +1534,11 @@ class Translations$settings$zh_CN {
 	/// zh-CN: '开启后 Rust 端所有 HTTP 请求都会直接失败，不会发送到网络'
 	String get blockRustHttpRequestsSubtitle => '开启后 Rust 端所有 HTTP 请求都会直接失败，不会发送到网络';
 
-	/// zh-CN: '强制启用 Impeller'
-	String get forceEnableImpeller => '强制启用 Impeller';
+	/// zh-CN: '使用兼容渲染'
+	String get useCompatibilityRenderer => '使用兼容渲染';
 
-	/// zh-CN: 'Android 实验性渲染后端'
-	String get forceEnableImpellerSubtitle => 'Android 实验性渲染后端';
+	/// zh-CN: '重启后使用磨砂玻璃，关闭折射'
+	String get useCompatibilityRendererSubtitle => '重启后使用磨砂玻璃，关闭折射';
 
 	/// zh-CN: '整点颜色看看'
 	String get colorPreview => '整点颜色看看';
@@ -1677,8 +1714,8 @@ class Translations$settings$zh_CN {
 	/// zh-CN: '界面样式'
 	String get interfaceStyle => '界面样式';
 
-	/// zh-CN: '底部导航栏'
-	String get bottomNavigation => '底部导航栏';
+	/// zh-CN: '系统玻璃'
+	String get glassAppearance => '系统玻璃';
 
 	/// zh-CN: '显示方式'
 	String get navigationVisibility => '显示方式';
@@ -1689,8 +1726,26 @@ class Translations$settings$zh_CN {
 	/// zh-CN: '滚动时隐藏'
 	String get navigationHideOnScroll => '滚动时隐藏';
 
-	/// zh-CN: '透明度'
-	String get navigationTransparency => '透明度';
+	/// zh-CN: '玻璃色调'
+	String get navigationTransparency => '玻璃色调';
+
+	/// zh-CN: '折射强度'
+	String get glassRefractionStrength => '折射强度';
+
+	/// zh-CN: '无'
+	String get glassRefractionNone => '无';
+
+	/// zh-CN: '强'
+	String get glassRefractionStrong => '强';
+
+	/// zh-CN: '当前渲染模式下，玻璃显示为磨砂材质。'
+	String get glassCompatibilityPreview => '当前渲染模式下，玻璃显示为磨砂材质。';
+
+	/// zh-CN: '透明'
+	String get navigationTintClear => '透明';
+
+	/// zh-CN: '色调'
+	String get navigationTintTinted => '色调';
 
 	late final Translations$settings$switchStyles$zh_CN switchStyles = Translations$settings$switchStyles$zh_CN.internal(_root);
 
@@ -1952,14 +2007,20 @@ class Translations$settings$zh_CN {
 	/// zh-CN: '正在读取资料以预览…'
 	String get cloudReplaceReading => '正在读取资料以预览…';
 
+	/// zh-CN: '正在准备替换…'
+	String get cloudReplaceVerifying => '正在准备替换…';
+
+	/// zh-CN: '正在核对云端文件 $checked / $total'
+	String cloudReplaceCheckingFiles({required Object checked, required Object total}) => '正在核对云端文件 ${checked} / ${total}';
+
 	/// zh-CN: '正在用本机替换云端…'
 	String get cloudReplaceWriting => '正在用本机替换云端…';
 
 	/// zh-CN: '用本机替换云端？'
 	String get cloudReplaceConfirmTitle => '用本机替换云端？';
 
-	/// zh-CN: '将覆盖有差异的云端资料，删除仅存云端的资料。替换无法撤销，请先暂停其他设备同步。'
-	String get cloudReplaceConfirmHint => '将覆盖有差异的云端资料，删除仅存云端的资料。替换无法撤销，请先暂停其他设备同步。';
+	/// zh-CN: '以点击「替换云端」时的本机资料为准，覆盖云端存档并删除仅存云端的资料。替换无法撤销，请先暂停其他设备同步。'
+	String get cloudReplaceConfirmHint => '以点击「替换云端」时的本机资料为准，覆盖云端存档并删除仅存云端的资料。替换无法撤销，请先暂停其他设备同步。';
 
 	/// zh-CN: '替换云端'
 	String get cloudReplaceConfirm => '替换云端';
@@ -1967,8 +2028,14 @@ class Translations$settings$zh_CN {
 	/// zh-CN: '已用本机资料替换云端存档。'
 	String get cloudReplaceSuccess => '已用本机资料替换云端存档。';
 
-	/// zh-CN: '本机或云端资料已变化，请重新预览。'
-	String get cloudReplaceStale => '本机或云端资料已变化，请重新预览。';
+	/// zh-CN: '预览已失效，替换已停止。请重新预览。'
+	String get cloudReplaceStale => '预览已失效，替换已停止。请重新预览。';
+
+	/// zh-CN: '同步连接已更改，替换已停止。请重新预览。'
+	String get cloudReplaceConnectionChanged => '同步连接已更改，替换已停止。请重新预览。';
+
+	/// zh-CN: '云端存档在预览后发生变化，替换已停止。请重新预览。'
+	String get cloudReplaceRemoteChanged => '云端存档在预览后发生变化，替换已停止。请重新预览。';
 
 	/// zh-CN: '替换未完成，云端资料可能已改变。请重新预览。'
 	String get cloudReplacePartial => '替换未完成，云端资料可能已改变。请重新预览。';
@@ -2443,11 +2510,17 @@ class Translations$coverPrivacy$zh_CN {
 	/// zh-CN: '移除本机图片'
 	String get removeImage => '移除本机图片';
 
-	/// zh-CN: '个人页壁纸（本机）'
-	String get wallpaper => '个人页壁纸（本机）';
+	/// zh-CN: '个人页壁纸'
+	String get wallpaper => '个人页壁纸';
 
-	/// zh-CN: '移除个人页壁纸'
-	String get wallpaperRemove => '移除个人页壁纸';
+	/// zh-CN: '设置壁纸'
+	String get setWallpaper => '设置壁纸';
+
+	/// zh-CN: '更换壁纸'
+	String get changeWallpaper => '更换壁纸';
+
+	/// zh-CN: '移除壁纸'
+	String get wallpaperRemove => '移除壁纸';
 
 	/// zh-CN: '本机图片保存失败'
 	String get imageSaveFailed => '本机图片保存失败';
@@ -2476,8 +2549,8 @@ class Translations$coverPrivacy$zh_CN {
 	/// zh-CN: '移除个人壁纸？'
 	String get wallpaperRemoveConfirmTitle => '移除个人壁纸？';
 
-	/// zh-CN: '移除这张本机壁纸后，将恢复默认背景。'
-	String get wallpaperRemoveConfirm => '移除这张本机壁纸后，将恢复默认背景。';
+	/// zh-CN: '移除后将显示默认预览。'
+	String get wallpaperRemoveConfirm => '移除后将显示默认预览。';
 
 	/// zh-CN: '最多 7 张，点选切换。'
 	String get galleryHint => '最多 7 张，点选切换。';
@@ -3295,6 +3368,9 @@ class Translations$plugin$zh_CN {
 	/// zh-CN: '可用'
 	String get routeAvailable => '可用';
 
+	/// zh-CN: '上次 $result'
+	String routeHistoricalDetail({required Object result}) => '上次 ${result}';
+
 	/// zh-CN: '暂不可用'
 	String get routeUnavailable => '暂不可用';
 
@@ -3385,8 +3461,8 @@ class Translations$plugin$zh_CN {
 	/// zh-CN: '请在网页中完成登录。'
 	String get loginSuccess => '请在网页中完成登录。';
 
-	/// zh-CN: '当前平台不支持外部 Chromium 自动登录回退'
-	String get chromiumFallbackUnsupported => '当前平台不支持外部 Chromium 自动登录回退';
+	/// zh-CN: '此设备无法使用 Chromium 自动登录，请改用其他登录方式。'
+	String get chromiumFallbackUnsupported => '此设备无法使用 Chromium 自动登录，请改用其他登录方式。';
 
 	/// zh-CN: '内置 WebView 登录受限，正在切换外部浏览器...'
 	String get switchingToExternalBrowser => '内置 WebView 登录受限，正在切换外部浏览器...';
@@ -3831,6 +3907,27 @@ class Translations$appBootstrap$zh_CN {
 
 	/// zh-CN: '验证成功，正在进入应用'
 	String get enteringApp => '验证成功，正在进入应用';
+}
+
+// Path: comicWorkMetadata
+class Translations$comicWorkMetadata$zh_CN {
+	Translations$comicWorkMetadata$zh_CN.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// zh-CN: '补充资料'
+	String get supplementary => '补充资料';
+
+	/// zh-CN: '更新时间'
+	String get updated => '更新时间';
+
+	/// zh-CN: '发布时间'
+	String get published => '发布时间';
+
+	/// zh-CN: '页数'
+	String get pages => '页数';
 }
 
 // Path: comments
@@ -5509,11 +5606,11 @@ class Translations$sourceShell$zh_CN {
 	/// zh-CN: '图源偏好、应用设置与备份'
 	String get settingsProfileSummary => '图源偏好、应用设置与备份';
 
-	/// zh-CN: '返回时跳过标签切换'
-	String get returnByFunctionHint => '返回时跳过标签切换';
+	/// zh-CN: '跳过标签切换'
+	String get returnByFunctionHint => '跳过标签切换';
 
-	/// zh-CN: '返回时也切回上一标签'
-	String get returnStepByStepHint => '返回时也切回上一标签';
+	/// zh-CN: '回退标签切换'
+	String get returnStepByStepHint => '回退标签切换';
 
 	/// zh-CN: '原版粉色'
 	String get bikaOriginalStyle => '原版粉色';
@@ -5786,6 +5883,9 @@ class Translations$searchResult$zh_CN {
 
 	/// zh-CN: '输入一条规则'
 	String get bikaBlockRuleInput => '输入一条规则';
+
+	/// zh-CN: '仅屏蔽哔咔中的匹配作品'
+	String get bikaBlockRuleScope => '仅屏蔽哔咔中的匹配作品';
 
 	/// zh-CN: '这条规则已存在'
 	String get bikaBlockRuleDuplicate => '这条规则已存在';
@@ -6804,8 +6904,8 @@ class Translations$videoPlayback$zh_CN {
 	/// zh-CN: '上滑下一项 · 下滑上一项'
 	String get episodeSwipeHint => '上滑下一项 · 下滑上一项';
 
-	/// zh-CN: '已到站点剧集列表边界'
-	String get episodeBoundary => '已到站点剧集列表边界';
+	/// zh-CN: '没有更多视频'
+	String get episodeBoundary => '没有更多视频';
 
 	/// zh-CN: '切换失败，当前视频已保留'
 	String get episodeSwitchFailed => '切换失败，当前视频已保留';
@@ -6834,8 +6934,8 @@ class Translations$videoPlayback$zh_CN {
 	/// zh-CN: '拖动调整显示顺序，仅本次播放有效。'
 	String get episodeManualNote => '拖动调整显示顺序，仅本次播放有效。';
 
-	/// zh-CN: '无法可靠识别集数，暂按原站顺序；可自定排序。'
-	String get episodeOrderFallback => '无法可靠识别集数，暂按原站顺序；可自定排序。';
+	/// zh-CN: '按原站顺序显示，可手动调整。'
+	String get episodeOrderFallback => '按原站顺序显示，可手动调整。';
 
 	/// zh-CN: '排序仅影响显示，播放顺序不变。'
 	String get episodeSessionOrder => '排序仅影响显示，播放顺序不变。';
@@ -6864,8 +6964,8 @@ class Translations$videoPlayback$zh_CN {
 	/// zh-CN: '下移'
 	String get episodeMoveDown => '下移';
 
-	/// zh-CN: '正在加载目标视频…'
-	String get episodeWaiting => '正在加载目标视频…';
+	/// zh-CN: '正在切换视频…'
+	String get episodeWaiting => '正在切换视频…';
 
 	/// zh-CN: '正在切换到「$episode」…'
 	String episodeWaitingFor({required Object episode}) => '正在切换到「${episode}」…';
@@ -11178,6 +11278,10 @@ extension on Translations {
 			'localComics.imageFolder' => '图片文件夹',
 			'localComics.comicArchive' => '漫画压缩包',
 			'localComics.breezePackage' => '导入 Breeze 漫画包',
+			'localComics.downloadAlreadyAvailable' => '已下载此漫画',
+			'localComics.useExistingOrCopy' => ({required Object title}) => '可以打开已有的「${title}」，也可以另存一份本地副本。',
+			'localComics.openExistingDownload' => '打开已有',
+			'localComics.saveLocalCopy' => '另存为本地副本',
 			'localComics.noPages' => '没有找到可读图片',
 			'localComics.unsupportedArchive' => '此漫画压缩格式不可用',
 			'localComics.damagedImage' => '图片格式无效或文件已损坏',
@@ -11235,6 +11339,8 @@ extension on Translations {
 			'settings.themeColor' => '主题颜色',
 			'settings.themeColorSubtitle' => '用于按钮和选中状态',
 			'settings.language' => '语言',
+			'settings.languageAndText' => '语言与文字',
+			'settings.syncAndBackup' => '同步与备份',
 			'settings.languageSubtitle' => '应用显示语言',
 			'settings.followSystemLanguage' => '跟随系统',
 			'settings.languageZhCn' => '简体中文',
@@ -11253,6 +11359,7 @@ extension on Translations {
 			'settings.maskedKeywords' => '屏蔽关键词',
 			'settings.maskedKeywordsSubtitle' => '在搜索结果中隐藏匹配内容',
 			'settings.maskedKeywordsEmpty' => '暂无屏蔽词',
+			'settings.maskedKeywordsDuplicate' => '这个关键词已存在',
 			'settings.maskedKeywordsInputHint' => '输入新关键词...',
 			'settings.chineseConvert' => '漫画简繁转换',
 			'settings.chineseConvertSubtitle' => '标题、简介、章节名和评论',
@@ -11274,6 +11381,7 @@ extension on Translations {
 			'settings.sync' => '同步',
 			'settings.syncConfig' => '同步配置',
 			'settings.syncConfigSubtitle' => '填写连接地址和登录资料',
+			'settings.syncAcrossDevices' => '跨设备同步收藏与进度',
 			'settings.syncService' => '同步服务',
 			'settings.syncServiceSubtitle' => '选择服务，统一管理同步策略',
 			'settings.syncServiceNone' => '不启用',
@@ -11314,6 +11422,9 @@ extension on Translations {
 			'settings.showMainWindow' => '显示主界面',
 			'settings.exitApp' => '退出',
 			'settings.appLock' => '应用锁',
+			'settings.removeAppLock' => '移除应用锁',
+			'settings.favoriteBehavior' => '收藏与追更',
+			'settings.favoriteBehaviorHint' => '站点收藏需登录。来源不支持时使用本机收藏。',
 			'settings.appLockSubtitle' => '进入应用时验证身份',
 			'settings.oldPageRollback' => '旧版首页',
 			'settings.oldPageRollbackSubtitle' => '使用旧版首页布局',
@@ -11329,6 +11440,7 @@ extension on Translations {
 			'settings.actionsOnRight' => '操作靠右',
 			'settings.clickCoverToStartReading' => '点封面开始阅读',
 			'settings.clickCoverToStartReadingSubtitle' => '仅限漫画详情页',
+			'settings.coverTransition' => '封面过渡转场',
 			'settings.androidKeepAlive' => '后台保活',
 			'settings.androidKeepAliveSubtitle' => '使用前台服务保留后台运行，并显示常驻通知',
 			'settings.backPressExit' => '返回键退出',
@@ -11395,8 +11507,8 @@ extension on Translations {
 			'settings.memoryDebugSubtitle' => '在界面上叠加内存用量',
 			'settings.blockRustHttpRequests' => '拦截 Rust HTTP 请求',
 			'settings.blockRustHttpRequestsSubtitle' => '开启后 Rust 端所有 HTTP 请求都会直接失败，不会发送到网络',
-			'settings.forceEnableImpeller' => '强制启用 Impeller',
-			'settings.forceEnableImpellerSubtitle' => 'Android 实验性渲染后端',
+			'settings.useCompatibilityRenderer' => '使用兼容渲染',
+			'settings.useCompatibilityRendererSubtitle' => '重启后使用磨砂玻璃，关闭折射',
 			'settings.colorPreview' => '整点颜色看看',
 			'settings.colorPreviewSubtitle' => '打开调色页，快速预览主题色',
 			'settings.qjsRuntimeDebug' => 'QJS 运行时调试',
@@ -11447,6 +11559,8 @@ extension on Translations {
 			'settings.coremlDebugSubtitle' => '使用指定路径的模型测试图片超分',
 			'settings.aboutAndMore' => '关于与更多',
 			'settings.changelog' => '更新日志',
+			_ => null,
+		} ?? switch (path) {
 			'settings.changelogSubtitle' => '查看各个版本的更新记录',
 			'settings.aboutApp' => '关于应用',
 			'settings.aboutAppSubtitle' => '关于 Breeze 的详细信息',
@@ -11455,13 +11569,17 @@ extension on Translations {
 			'settings.debugAddress' => '调试地址',
 			'settings.notSet' => '未设置',
 			'settings.interfaceStyle' => '界面样式',
-			'settings.bottomNavigation' => '底部导航栏',
+			'settings.glassAppearance' => '系统玻璃',
 			'settings.navigationVisibility' => '显示方式',
 			'settings.navigationFixed' => '固定',
 			'settings.navigationHideOnScroll' => '滚动时隐藏',
-			_ => null,
-		} ?? switch (path) {
-			'settings.navigationTransparency' => '透明度',
+			'settings.navigationTransparency' => '玻璃色调',
+			'settings.glassRefractionStrength' => '折射强度',
+			'settings.glassRefractionNone' => '无',
+			'settings.glassRefractionStrong' => '强',
+			'settings.glassCompatibilityPreview' => '当前渲染模式下，玻璃显示为磨砂材质。',
+			'settings.navigationTintClear' => '透明',
+			'settings.navigationTintTinted' => '色调',
 			'settings.switchStyles.title' => '开关样式',
 			'settings.switchStyles.classic' => '经典',
 			'settings.switchStyles.symbols' => '符号',
@@ -11559,12 +11677,16 @@ extension on Translations {
 			'settings.cloudReplacePreview' => '预览云端变更',
 			'settings.cloudReplaceReview' => '继续替换',
 			'settings.cloudReplaceReading' => '正在读取资料以预览…',
+			'settings.cloudReplaceVerifying' => '正在准备替换…',
+			'settings.cloudReplaceCheckingFiles' => ({required Object checked, required Object total}) => '正在核对云端文件 ${checked} / ${total}',
 			'settings.cloudReplaceWriting' => '正在用本机替换云端…',
 			'settings.cloudReplaceConfirmTitle' => '用本机替换云端？',
-			'settings.cloudReplaceConfirmHint' => '将覆盖有差异的云端资料，删除仅存云端的资料。替换无法撤销，请先暂停其他设备同步。',
+			'settings.cloudReplaceConfirmHint' => '以点击「替换云端」时的本机资料为准，覆盖云端存档并删除仅存云端的资料。替换无法撤销，请先暂停其他设备同步。',
 			'settings.cloudReplaceConfirm' => '替换云端',
 			'settings.cloudReplaceSuccess' => '已用本机资料替换云端存档。',
-			'settings.cloudReplaceStale' => '本机或云端资料已变化，请重新预览。',
+			'settings.cloudReplaceStale' => '预览已失效，替换已停止。请重新预览。',
+			'settings.cloudReplaceConnectionChanged' => '同步连接已更改，替换已停止。请重新预览。',
+			'settings.cloudReplaceRemoteChanged' => '云端存档在预览后发生变化，替换已停止。请重新预览。',
 			'settings.cloudReplacePartial' => '替换未完成，云端资料可能已改变。请重新预览。',
 			'settings.cloudReplaceArchives' => ({required Object current, required Object legacy}) => '现行云端文件 ${current} 个 · 旧版 ${legacy} 个',
 			'settings.cloudReplaceLocalCount' => ({required Object count}) => '本机 ${count}',
@@ -11766,8 +11888,10 @@ extension on Translations {
 			'coverPrivacy.localOnly' => '图片、当前选择与样式随设置同步；保护开关由本机记住。',
 			'coverPrivacy.chooseImage' => '选择图片',
 			'coverPrivacy.removeImage' => '移除本机图片',
-			'coverPrivacy.wallpaper' => '个人页壁纸（本机）',
-			'coverPrivacy.wallpaperRemove' => '移除个人页壁纸',
+			'coverPrivacy.wallpaper' => '个人页壁纸',
+			'coverPrivacy.setWallpaper' => '设置壁纸',
+			'coverPrivacy.changeWallpaper' => '更换壁纸',
+			'coverPrivacy.wallpaperRemove' => '移除壁纸',
 			'coverPrivacy.imageSaveFailed' => '本机图片保存失败',
 			'coverPrivacy.imageLocalOnly' => '图片仅保存在本机',
 			'coverPrivacy.useImage' => '使用图片',
@@ -11777,7 +11901,7 @@ extension on Translations {
 			'coverPrivacy.removeImageConfirmTitle' => '移除保护图片？',
 			'coverPrivacy.removeImageConfirm' => '将移除这张本机保护图片。封面保护开关保持不变。',
 			'coverPrivacy.wallpaperRemoveConfirmTitle' => '移除个人壁纸？',
-			'coverPrivacy.wallpaperRemoveConfirm' => '移除这张本机壁纸后，将恢复默认背景。',
+			'coverPrivacy.wallpaperRemoveConfirm' => '移除后将显示默认预览。',
 			'coverPrivacy.galleryHint' => '最多 7 张，点选切换。',
 			'coverPrivacy.addImage' => '添加图片',
 			'coverPrivacy.replaceImage' => '替换图片',
@@ -11949,6 +12073,8 @@ extension on Translations {
 			'reader.landscapeReader' => '横屏阅读',
 			'reader.landscapeReaderSubtitle' => '阅读时切换为横屏，离开后恢复原来的方向',
 			'reader.themeMode' => '系统模式',
+			_ => null,
+		} ?? switch (path) {
 			'reader.autoRead' => '自动阅读',
 			'reader.autoReadSubtitle' => '开启后自动滚动',
 			'reader.autoReadHidePauseButton' => '隐藏暂停按钮',
@@ -11973,8 +12099,6 @@ extension on Translations {
 			'reader.disableAnimationSubtitle' => '关闭整页翻页动画，小幅滚动动画不受影响',
 			'reader.readFilter' => '阅读滤镜（仅深色模式）',
 			'reader.readFilterSubtitle' => '仅在阅读界面生效，可降低夜间阅读亮度',
-			_ => null,
-		} ?? switch (path) {
 			'reader.filterIntensity' => '滤镜强度',
 			'reader.einkOptimization' => '墨水屏优化（仅横向）',
 			'reader.einkOptimizationSubtitle' => '翻页后先白屏再显示图片',
@@ -12043,6 +12167,7 @@ extension on Translations {
 			'plugin.routeAutomatic' => '自动',
 			'plugin.routeUnknown' => '未测速',
 			'plugin.routeAvailable' => '可用',
+			'plugin.routeHistoricalDetail' => ({required Object result}) => '上次 ${result}',
 			'plugin.routeUnavailable' => '暂不可用',
 			'plugin.routeReadOnly' => '仅阅读',
 			'plugin.copyOnlyReadOnlyRoutesAvailable' => '仅阅读可用',
@@ -12073,7 +12198,7 @@ extension on Translations {
 			'plugin.cloudPluginUpdated' => ({required Object name}) => '${name} 更新成功',
 			'plugin.cloudBatchFailureTitle' => '未成功处理的插件',
 			'plugin.loginSuccess' => '请在网页中完成登录。',
-			'plugin.chromiumFallbackUnsupported' => '当前平台不支持外部 Chromium 自动登录回退',
+			'plugin.chromiumFallbackUnsupported' => '此设备无法使用 Chromium 自动登录，请改用其他登录方式。',
 			'plugin.switchingToExternalBrowser' => '内置 WebView 登录受限，正在切换外部浏览器...',
 			'plugin.chromiumNotFound' => '未检测到 Chromium 浏览器，请先安装 Chrome',
 			'plugin.browserSwitched' => ({required Object browser}) => '已切换到 ${browser}，请在浏览器中完成登录。',
@@ -12216,6 +12341,10 @@ extension on Translations {
 			'appBootstrap.pinVerifyFailed' => 'PIN 验证未通过',
 			'appBootstrap.unlockCancelled' => '已取消解锁',
 			'appBootstrap.enteringApp' => '验证成功，正在进入应用',
+			'comicWorkMetadata.supplementary' => '补充资料',
+			'comicWorkMetadata.updated' => '更新时间',
+			'comicWorkMetadata.published' => '发布时间',
+			'comicWorkMetadata.pages' => '页数',
 			'comments.retry' => '重试',
 			'comments.noComments' => '暂无评论',
 			'comments.loadMore' => '加载更多',
@@ -12458,6 +12587,8 @@ extension on Translations {
 			'oldHome.hotSearch' => '热搜',
 			'oldHome.noHotSearch' => '暂无热搜',
 			'oldHome.navigation' => '导航',
+			_ => null,
+		} ?? switch (path) {
 			'oldHome.recommend' => '推荐',
 			'oldHome.latest' => '最新',
 			'oldHome.cloudFavorite' => '云端收藏',
@@ -12487,8 +12618,6 @@ extension on Translations {
 			'search.jmSearchYear' => ({required Object year}) => '${year} 年',
 			'search.jmDateFilter' => '日期筛选',
 			'search.selectSource' => '搜索来源',
-			_ => null,
-		} ?? switch (path) {
 			'search.advancedSearchNotSupported' => '当前插件不支持高级搜索',
 			'search.advancedSearchOptions' => '高级搜索选项',
 			'search.notSelected' => '未选择',
@@ -12738,8 +12867,8 @@ extension on Translations {
 			'sourceShell.settingsManage' => '插件管理',
 			'sourceShell.settingsManageSummary' => '版本、更新与移除插件',
 			'sourceShell.settingsProfileSummary' => '图源偏好、应用设置与备份',
-			'sourceShell.returnByFunctionHint' => '返回时跳过标签切换',
-			'sourceShell.returnStepByStepHint' => '返回时也切回上一标签',
+			'sourceShell.returnByFunctionHint' => '跳过标签切换',
+			'sourceShell.returnStepByStepHint' => '回退标签切换',
 			'sourceShell.bikaOriginalStyle' => '原版粉色',
 			'sourceShell.followGlobalStyle' => '跟随全局',
 			'sourceShell.games' => '游戏',
@@ -12867,6 +12996,7 @@ extension on Translations {
 			'searchResult.bikaBlockedTags' => '标签完全匹配',
 			'searchResult.bikaBlockedAuthors' => '作者完全匹配',
 			'searchResult.bikaBlockRuleInput' => '输入一条规则',
+			'searchResult.bikaBlockRuleScope' => '仅屏蔽哔咔中的匹配作品',
 			'searchResult.bikaBlockRuleDuplicate' => '这条规则已存在',
 			'searchResult.bikaBlockRulesCount' => ({required Object count}) => '${count} 条',
 			'searchResult.bikaRemoveBlockRule' => ({required Object rule}) => '删除「${rule}」',
@@ -12971,6 +13101,8 @@ extension on Translations {
 			'comicFollow.lastReadHoursAgo' => ({required Object hours}) => '${hours} 小时前读过',
 			'comicFollow.lastReadDaysAgo' => ({required Object days}) => '${days} 天前读过',
 			'comicFollow.checkFailedTapRetry' => '检测失败，点击重试',
+			_ => null,
+		} ?? switch (path) {
 			'comicFollow.unreadCountBadge' => ({required Object count}) => '${count} 话未读',
 			'comicFollow.markAllReadHint' => '全部标为已读',
 			'comicFollow.markAllReadDone' => '已全部标为已读',
@@ -13001,8 +13133,6 @@ extension on Translations {
 			'changelog.title' => '更新日志',
 			'changelog.loadFailed' => '加载失败',
 			'changelog.loadFailedWithError' => ({required Object error}) => '加载失败: ${error}',
-			_ => null,
-		} ?? switch (path) {
 			'changelog.cannotOpenLink' => ({required Object url}) => '无法打开链接: ${url}',
 			'changelog.checkNetwork' => '暂时无法载入发布记录',
 			'changelog.retry' => '重试',
@@ -13190,7 +13320,7 @@ extension on Translations {
 			'videoPlayback.portraitEpisodes' => '剧集连看',
 			'videoPlayback.portraitModeNote' => '专注观看当前视频；剧集连看可上下滑切换站点列表，末尾停止。',
 			'videoPlayback.episodeSwipeHint' => '上滑下一项 · 下滑上一项',
-			'videoPlayback.episodeBoundary' => '已到站点剧集列表边界',
+			'videoPlayback.episodeBoundary' => '没有更多视频',
 			'videoPlayback.episodeSwitchFailed' => '切换失败，当前视频已保留',
 			'videoPlayback.episodeSwitching' => '正在准备下一项',
 			'videoPlayback.episodeOrderUnavailable' => '当前视频不在站点剧集列表中，请手动选集',
@@ -13200,7 +13330,7 @@ extension on Translations {
 			'videoPlayback.episodeSite' => '原站',
 			'videoPlayback.episodeManual' => '自定',
 			'videoPlayback.episodeManualNote' => '拖动调整显示顺序，仅本次播放有效。',
-			'videoPlayback.episodeOrderFallback' => '无法可靠识别集数，暂按原站顺序；可自定排序。',
+			'videoPlayback.episodeOrderFallback' => '按原站顺序显示，可手动调整。',
 			'videoPlayback.episodeSessionOrder' => '排序仅影响显示，播放顺序不变。',
 			'videoPlayback.selectCurrentRange' => '全选当前分段',
 			'videoPlayback.deselectCurrentRange' => '取消当前分段全选',
@@ -13210,7 +13340,7 @@ extension on Translations {
 			'videoPlayback.episodeReorder' => '拖动排序',
 			'videoPlayback.episodeMoveUp' => '上移',
 			'videoPlayback.episodeMoveDown' => '下移',
-			'videoPlayback.episodeWaiting' => '正在加载目标视频…',
+			'videoPlayback.episodeWaiting' => '正在切换视频…',
 			'videoPlayback.episodeWaitingFor' => ({required Object episode}) => '正在切换到「${episode}」…',
 			'videoPlayback.settingsSearch' => '搜索视频设置',
 			'videoPlayback.settingsScopeCommon' => '通用视频',
@@ -13485,6 +13615,8 @@ extension on Translations {
 			'notification.macPermissionRequired' => '请在系统设置中开启通知权限',
 			'update.reminder' => '应用更新提醒',
 			'update.available' => ({required Object version}) => '发现新版本 ${version}',
+			_ => null,
+		} ?? switch (path) {
 			'update.upToDate' => '当前已是最新版本',
 			'update.checkFailed' => '暂时无法检查应用更新，请稍后重试',
 			'update.details' => '查看更新',
@@ -13515,8 +13647,6 @@ extension on Translations {
 			'videoDownload.reload' => '刷新下载选项',
 			'videoDownload.website' => '在网页下载',
 			'videoDownload.unsupportedMedia' => '当前资源暂不能下载，请尝试其他线路。',
-			_ => null,
-		} ?? switch (path) {
 			'videoDownload.routeUnavailable' => '当前网络方式暂不支持下载',
 			'videoCommunity.credentials' => '登录资料',
 			'videoCommunity.rememberCredentials' => '记住登录资料',
@@ -13999,6 +14129,8 @@ extension on Translations {
 			'routingRules.resetRules' => '本次会移除配置副本中由 Breeze 添加的规则',
 			'routingRules.removalHint' => '恢复原规则也需要重新生成并选用配置副本。',
 			'routingRules.internalProxy' => 'Breeze 内置代理',
+			_ => null,
+		} ?? switch (path) {
 			'routingRules.internalWarning' => '请先关闭这些插件的 Breeze 内置代理，再导入分流规则。',
 			'routingRules.notApplied' => 'Breeze 无法确认 Shadowrocket 是否已启用该配置。',
 			'routingRules.busy' => '正在准备配置副本…',
@@ -14029,8 +14161,6 @@ extension on Translations {
 			'routingRules.scanHint' => '从插件文件提取，不检测连通性。',
 			'routingRules.scanDone' => '发现结果已更新',
 			'routingRules.scanFailed' => '未能读取插件文件，请重试或导入 CJS 文件',
-			_ => null,
-		} ?? switch (path) {
 			'routingRules.scanEmpty' => '未提取到域名，原列表已保留。',
 			'routingRules.choosePlugin' => '选择插件文件',
 			'routingRules.updatePluginFile' => '更新插件文件',

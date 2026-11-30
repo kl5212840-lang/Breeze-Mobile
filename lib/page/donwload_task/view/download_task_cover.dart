@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:zephyr/main.dart';
 import 'package:zephyr/object_box/objectbox.g.dart';
 import 'package:zephyr/page/video/video_thumbnail.dart';
+import 'package:zephyr/page/video/video_cover_transition.dart';
 import 'package:zephyr/page/video/video_cover_overlay.dart';
 import 'package:zephyr/page/video/hanime_catalog_scope.dart';
 import 'package:zephyr/widgets/collection_cover_privacy.dart';
@@ -17,6 +18,7 @@ import 'package:zephyr/service/download/models/download_task_json.dart';
 import 'package:zephyr/type/enum.dart';
 import 'package:zephyr/widgets/comic_entry/models/models.dart';
 import 'package:zephyr/widgets/comic_simplify_entry/cover.dart';
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 
 // Half the existing detailed-follow cover, within ListTile's leading slot.
 const _width = 42.0, _height = 56.0;
@@ -37,9 +39,15 @@ class DownloadComicTaskCover extends StatelessWidget {
     required this.comicId,
     this.width = _width,
     this.height = _height,
+    this.coverAnchor,
+    this.buildCoverHero = true,
+    this.transitionPreview,
   });
   final String source, comicId;
   final double width, height;
+  final ShelfCoverAnchor? coverAnchor;
+  final bool buildCoverHero;
+  final Widget? transitionPreview;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<int>(
@@ -82,6 +90,12 @@ class DownloadComicTaskCover extends StatelessWidget {
         return _frame(
           ready
               ? CoverWidget(
+                  key: coverAnchor?.coverKey,
+                  shelfAnchor: coverAnchor,
+                  shelfHeroEnabled: coverAnchor != null,
+                  buildShelfHero: buildCoverHero,
+                  transitionPreview: transitionPreview,
+                  transitionRadius: 6,
                   fileServer: cover.url,
                   path: cover.cachePath,
                   id: comicId,
@@ -93,13 +107,16 @@ class DownloadComicTaskCover extends StatelessWidget {
                   width: width,
                   height: height,
                 )
-              : CollectionCoverPrivacy(
-                  fit: fit,
-                  mosaicPlaceholder: const Center(
-                    child: Icon(Icons.menu_book_outlined),
-                  ),
-                  child: const Center(child: Icon(Icons.menu_book_outlined)),
-                ),
+              : transitionPreview ??
+                    CollectionCoverPrivacy(
+                      fit: fit,
+                      mosaicPlaceholder: const Center(
+                        child: Icon(Icons.menu_book_outlined),
+                      ),
+                      child: const Center(
+                        child: Icon(Icons.menu_book_outlined),
+                      ),
+                    ),
           width: width,
           height: height,
         );
@@ -116,11 +133,15 @@ class DownloadVideoTaskCover extends StatelessWidget {
     this.width = _width,
     this.height = _height,
     this.localOnly = false,
+    this.origin,
+    this.transition,
   });
   final Map<String, dynamic> row;
   final Widget fallback;
   final double width, height;
   final bool localOnly;
+  final VideoCoverOrigin? origin;
+  final ShelfCoverTransition? transition;
 
   Widget _overlay({required String durationText, required Widget child}) =>
       isVideoExternalReceipt(row)
@@ -142,6 +163,23 @@ class DownloadVideoTaskCover extends StatelessWidget {
                     ? row['sourceDuration'] as String
                     : '',
               );
+        Widget frame(Widget Function(VideoCoverImageReady?) buildImage) {
+          final cover = VideoCoverDestination(
+            transition: transition,
+            radius: 6,
+            onwardAnchor: origin?.anchor,
+            builder: (onImageReady) {
+              final image = buildImage(onImageReady);
+              return origin?.poster(image) ?? image;
+            },
+          );
+          return _frame(
+            _overlay(durationText: durationText, child: cover),
+            width: width,
+            height: height,
+          );
+        }
+
         if (localPath != null) {
           final pixelRatio = MediaQuery.devicePixelRatioOf(context);
           final image = createCoverImageProvider(
@@ -149,27 +187,56 @@ class DownloadVideoTaskCover extends StatelessWidget {
             width: (width * pixelRatio).ceil().clamp(1, 512),
             height: (height * pixelRatio).ceil().clamp(1, 512),
           );
-          return _frame(
-            _overlay(
-              durationText: durationText,
-              child: CollectionCoverPrivacy(
-                forceBlur: hanimePreviewCoverBlur(page),
-                fit: fit,
-                image: image,
-                mosaicPlaceholder: Center(child: fallback),
-                child: SoftCoverBackground(
+          return frame(
+            (onImageReady) => Builder(
+              builder: (context) {
+                final forceBlur = hanimePreviewCoverBlur(page);
+                registerVideoCoverImage(
+                  context,
                   image: image,
-                  enabled: fit == BoxFit.contain,
-                  child: Image(
+                  fit: fit,
+                  softBackground: fit == BoxFit.contain,
+                  forceBlur: forceBlur,
+                );
+                return CollectionCoverPrivacy(
+                  forceBlur: forceBlur,
+                  fit: fit,
+                  image: image,
+                  mosaicPlaceholder: Center(child: fallback),
+                  child: SoftCoverBackground(
                     image: image,
-                    fit: fit,
-                    errorBuilder: (_, _, _) => Center(child: fallback),
+                    enabled: fit == BoxFit.contain,
+                    child: Image(
+                      image: image,
+                      fit: fit,
+                      frameBuilder: onImageReady == null
+                          ? null
+                          : (_, child, frame, sync) {
+                              if (frame != null || sync) {
+                                final settings =
+                                    CollectionCoverPrivacyController
+                                        .instance
+                                        .state
+                                        .value;
+                                onImageReady(
+                                  image,
+                                  createLocalImageConfiguration(context),
+                                  forceBlur ||
+                                      (CollectionCoverPrivacyScope.contains(
+                                            context,
+                                          ) &&
+                                          (!settings.ready ||
+                                              settings.enabled)),
+                                );
+                              }
+                              return child;
+                            },
+                      errorBuilder: (_, _, _) => Center(child: fallback),
+                    ),
                   ),
-                ),
-              ),
+                );
+              },
             ),
-            width: width,
-            height: height,
           );
         }
         final raw = localOnly ? null : row['cover'];
@@ -183,35 +250,26 @@ class DownloadVideoTaskCover extends StatelessWidget {
             image?.hasFragment != false ||
             (image?.hasPort == true && image?.port != 443) ||
             page?.host.isNotEmpty != true) {
-          return _frame(
-            _overlay(
-              durationText: durationText,
-              child: CollectionCoverPrivacy(
-                fit: fit,
-                mosaicPlaceholder: Center(child: fallback),
-                child: Center(child: fallback),
-              ),
+          return frame(
+            (_) => CollectionCoverPrivacy(
+              fit: fit,
+              mosaicPlaceholder: Center(child: fallback),
+              child: Center(child: fallback),
             ),
-            width: width,
-            height: height,
           );
         }
-        return _frame(
-          _overlay(
-            durationText: durationText,
-            child: VideoThumbnail(
-              url: raw as String,
-              source: row['source'] as String?,
-              referrer: page!,
-              fit: fit,
-              containBackground: true,
-              cacheWidth: (width * MediaQuery.devicePixelRatioOf(context))
-                  .ceil()
-                  .clamp(1, 256),
-            ),
+        return frame(
+          (onImageReady) => VideoThumbnail(
+            url: raw as String,
+            source: row['source'] as String?,
+            referrer: page!,
+            fit: fit,
+            containBackground: true,
+            onImageReady: onImageReady,
+            cacheWidth: (width * MediaQuery.devicePixelRatioOf(context))
+                .ceil()
+                .clamp(1, 256),
           ),
-          width: width,
-          height: height,
         );
       },
     ),

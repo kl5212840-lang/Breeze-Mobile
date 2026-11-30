@@ -53,7 +53,10 @@ class _Archive extends ComicSyncRemoteAdapter {
       throw UnimplementedError();
 }
 
-Future<SettingsArchiveImportPlan> _restore(Map<String, dynamic> config) async {
+Future<SettingsArchiveImportPlan> _restore(
+  Map<String, dynamic> config, {
+  String source = copyPluginConfigSource,
+}) async {
   final adapter = _Archive(
     jsonEncode({
       'version': 'v1',
@@ -65,7 +68,7 @@ Future<SettingsArchiveImportPlan> _restore(Map<String, dynamic> config) async {
           'data': {
             'pluginInfos': [],
             'pluginConfigs': [
-              {'name': copyPluginConfigSource, 'config': jsonEncode(config)},
+              {'name': source, 'config': jsonEncode(config)},
             ],
           },
         },
@@ -103,6 +106,38 @@ void main() {
     user.globalSetting = _state;
     objectbox.userSettingBox.put(user);
   });
+
+  test(
+    'JM restores preferences while keeping its local route records',
+    () async {
+      const source = jmPluginConfigSource;
+      const endpoints = 'network.endpoints.v1';
+      final local = updatePluginConfigField(
+        updatePluginConfigField({}, _speed, {'device': 'local'}, nowMs: 100),
+        endpoints,
+        {'device': 'local'},
+        nowMs: 101,
+      );
+      objectbox.pluginConfigBox.put(
+        PluginConfig(name: source, config: jsonEncode(local)),
+      );
+      final restored = await _restore({
+        'network.apiBase': 'auto-speed',
+        _speed: {'device': 'remote'},
+        endpoints: {'device': 'remote'},
+      }, source: source);
+      final rows = restored.compatibilityPayload['pluginConfigs'] as List;
+      expect(jsonDecode(rows.single['config'] as String), {
+        'network.apiBase': 'auto-speed',
+      });
+      objectbox.store.runInTransaction(TxMode.write, restored.persistDatabase);
+      final active = readHostPluginConfiguration(source);
+      expect(active['network.apiBase'], 'auto-speed');
+      expect(active[_speed], local[_speed]);
+      expect(active[endpoints], local[endpoints]);
+      expect(pluginConfigFieldRevision(active, endpoints), 101);
+    },
+  );
 
   for (final mode in ['auto', 'auto-speed']) {
     test(

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as glass;
 import 'package:material_ui/material_ui.dart';
 import 'package:persistent_bottom_nav_bar/persistent_bottom_nav_bar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -302,7 +303,19 @@ void main() {
                 widget.role == AndroidGlassRole.navigation,
           ),
         );
-        expect(plate.androidNavigationTransparency, 50);
+        expect(
+          tester
+              .widget<glass.AdaptiveGlass>(
+                find.descendant(
+                  of: find.byWidget(plate),
+                  matching: find.byType(glass.AdaptiveGlass),
+                ),
+              )
+              .settings
+              .glassColor
+              .a,
+          closeTo(.22, .001),
+        );
         expect(plate.role, AndroidGlassRole.navigation);
         settings.useAutomatic(true);
         await tester.pumpAndSettle();

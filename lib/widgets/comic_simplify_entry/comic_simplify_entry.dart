@@ -18,9 +18,57 @@ import 'package:zephyr/util/text/chinese_convert.dart';
 import 'package:zephyr/widgets/comic_simplify_entry/comic_simplify_entry_info.dart';
 import 'package:zephyr/widgets/comic_simplify_entry/cover.dart';
 import 'package:zephyr/widgets/comic_simplify_entry/jm_cover_like_badge.dart';
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 import 'package:zephyr/widgets/short_alert.dart';
 
 const double kComicCardBorderRadius = 5.0;
+
+Future<void> _openComicEntry(
+  BuildContext context,
+  ComicSimplifyEntryInfo info,
+  ComicEntryType type,
+  ShelfCoverAnchor? anchor, {
+  ShelfCoverNavigation? navigation,
+  Future<void> Function(ShelfComicPreview)? onOpenWithPreview,
+  String? collectionTargetId,
+  String? collectionTargetName,
+}) async {
+  final pluginId = (info.source.trim().isNotEmpty ? info.source : info.from)
+      .trim();
+  if (pluginId.isEmpty && onOpenWithPreview == null) return;
+  final router = context.router.root;
+  final origin = router.current;
+  final route = ModalRoute.of(context);
+  bool isCurrent() =>
+      navigation?.available != false &&
+      route?.isCurrent != false &&
+      identical(router.current, origin);
+
+  if (onOpenWithPreview == null &&
+      type != ComicEntryType.download &&
+      !await ensurePluginInstalled(context, pluginId)) {
+    return;
+  }
+  if (!context.mounted || !isCurrent()) return;
+  final preview = anchor != null && anchor.canCapture
+      ? await CoverWidget.captureComicPreview(info, anchor)
+      : ShelfComicPreview(info: info);
+  if (!context.mounted || !isCurrent()) return;
+  if (onOpenWithPreview != null) {
+    await onOpenWithPreview(preview);
+    return;
+  }
+  await context.pushRoute(
+    ComicInfoRoute(
+      comicId: info.id,
+      type: type,
+      from: pluginId,
+      collectionTargetId: collectionTargetId,
+      collectionTargetName: collectionTargetName,
+      shelfPreview: preview,
+    ),
+  );
+}
 
 class ComicFixedSizeHorizontalList extends StatelessWidget {
   final List<ComicSimplifyEntryInfo> entries;
@@ -63,41 +111,50 @@ class ComicFixedSizeHorizontalList extends StatelessWidget {
           if (info.title == "无数据") {
             return const SizedBox.shrink();
           }
-          final cover = _buildCover(
-            context,
-            info,
-            itemWidth,
-            itemHeight,
-            useRandomImageKey
+          return CoverTransitionSource(
+            key: useRandomImageKey
                 ? ValueKey('cover-${const Uuid().v4()}')
-                : ValueKey('cover-${info.from}:${info.id}:${info.path}'),
-          );
-
-          return Padding(
-            padding: EdgeInsets.only(right: spacing),
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => _navigateToComicInfo(context, info),
-              child: SizedBox(
-                width: itemWidth,
-                height: itemHeight + (titleBelow ? 42 : 0),
-                child: titleBelow
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          cover,
-                          const SizedBox(height: 5),
-                          Text(
-                            info.title.let(convertChineseForDisplay),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ],
-                      )
-                    : cover,
-              ),
-            ),
+                : ValueKey((info.from, info.id, info.path, index)),
+            builder: (context, anchor) {
+              final cover = _buildCover(
+                context,
+                info,
+                itemWidth,
+                itemHeight,
+                anchor,
+              );
+              return Padding(
+                padding: EdgeInsets.only(right: spacing),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _openComicEntry(
+                    context,
+                    info,
+                    ComicEntryType.normal,
+                    anchor,
+                  ),
+                  child: SizedBox(
+                    width: itemWidth,
+                    height: itemHeight + (titleBelow ? 42 : 0),
+                    child: titleBelow
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              cover,
+                              const SizedBox(height: 5),
+                              Text(
+                                info.title.let(convertChineseForDisplay),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ],
+                          )
+                        : cover,
+                  ),
+                ),
+              );
+            },
           );
         },
       ),
@@ -109,12 +166,14 @@ class ComicFixedSizeHorizontalList extends StatelessWidget {
     ComicSimplifyEntryInfo info,
     double width,
     double height,
-    Key coverKey,
+    ShelfCoverAnchor anchor,
   ) {
     final circular = roundedCorner ? kComicCardBorderRadius : 0.0;
     final likeCounts = JmCoverLikeScope.maybeOf(context, info.from);
     final image = CoverWidget(
-      key: coverKey,
+      key: anchor.coverKey,
+      shelfAnchor: anchor,
+      shelfHeroEnabled: true,
       fileServer: info.fileServer,
       path: info.path,
       id: info.id,
@@ -183,27 +242,6 @@ class ComicFixedSizeHorizontalList extends StatelessWidget {
         ? cover
         : JmCoverLikeVisibility(comicId: info.id, child: cover);
   }
-
-  // 点击跳转逻辑 (需要把当前的 info 传进来)
-  Future<void> _navigateToComicInfo(
-    BuildContext context,
-    ComicSimplifyEntryInfo info,
-  ) async {
-    final pluginId = (info.source.trim().isNotEmpty ? info.source : info.from)
-        .trim();
-    if (pluginId.isEmpty ||
-        !await ensurePluginInstalled(context, pluginId) ||
-        !context.mounted) {
-      return;
-    }
-    context.pushRoute(
-      ComicInfoRoute(
-        comicId: info.id,
-        type: ComicEntryType.normal,
-        from: pluginId,
-      ),
-    );
-  }
 }
 
 class ComicSimplifyEntry extends StatelessWidget {
@@ -212,6 +250,7 @@ class ComicSimplifyEntry extends StatelessWidget {
   final VoidCallback? refresh;
   final ValueChanged<String>? onDeleteSuccess;
   final ValueChanged<ComicSimplifyEntryInfo>? onTapOverride;
+  final Future<void> Function(ShelfComicPreview)? onOpenWithPreview;
   final void Function(
     ComicSimplifyEntryInfo info,
     LongPressStartDetails details,
@@ -228,6 +267,7 @@ class ComicSimplifyEntry extends StatelessWidget {
   final Widget? caption;
   final double coverAspectRatio;
   final bool horizontal;
+  final ShelfCoverNavigation? shelfCoverNavigation;
 
   const ComicSimplifyEntry({
     super.key,
@@ -236,6 +276,7 @@ class ComicSimplifyEntry extends StatelessWidget {
     this.refresh,
     this.onDeleteSuccess,
     this.onTapOverride,
+    this.onOpenWithPreview,
     this.onLongPressOverride,
     this.onSecondaryTapDown,
     this.isSelected = false,
@@ -247,6 +288,7 @@ class ComicSimplifyEntry extends StatelessWidget {
     this.caption,
     this.coverAspectRatio = 0.75,
     this.horizontal = false,
+    this.shelfCoverNavigation,
   });
 
   @override
@@ -254,6 +296,13 @@ class ComicSimplifyEntry extends StatelessWidget {
     if (info.title == "无数据") {
       return const SizedBox.shrink();
     }
+    if (onTapOverride == null && !selectionMode) {
+      return CoverTransitionSource(builder: _buildEntry);
+    }
+    return _buildEntry(context, null);
+  }
+
+  Widget _buildEntry(BuildContext context, ShelfCoverAnchor? shelfAnchor) {
     final title = caption == null
         ? watchChineseDisplayConverter(context)(info.title)
         : null;
@@ -262,6 +311,17 @@ class ComicSimplifyEntry extends StatelessWidget {
       builder: (context, constraints) {
         final width = horizontal ? 80.0 : constraints.maxWidth;
         final height = width / coverAspectRatio;
+        final cover = SizedBox(
+          width: width,
+          height: height,
+          child: _buildCoverWithTitle(
+            context,
+            width,
+            height,
+            title,
+            shelfAnchor,
+          ),
+        );
 
         return Semantics(
           selected: selectionMode ? isSelected : null,
@@ -276,7 +336,22 @@ class ComicSimplifyEntry extends StatelessWidget {
                   onTapHandler(info);
                   return;
                 }
-                _navigateToComicInfo(context);
+                Future<void> open() => _openComicEntry(
+                  context,
+                  info,
+                  type,
+                  shelfAnchor,
+                  navigation: shelfCoverNavigation,
+                  onOpenWithPreview: onOpenWithPreview,
+                  collectionTargetId: collectionTargetId,
+                  collectionTargetName: collectionTargetName,
+                );
+                final navigation = shelfCoverNavigation;
+                if (navigation == null) {
+                  open();
+                } else {
+                  navigation.open(open);
+                }
               },
               onLongPressStart: (details) {
                 final onLongPressHandler = onLongPressOverride;
@@ -292,50 +367,19 @@ class ComicSimplifyEntry extends StatelessWidget {
                 onSecondaryTapDown?.call(info, details);
               },
               child: caption == null
-                  ? SizedBox(
-                      width: width,
-                      height: height,
-                      child: _buildCoverWithTitle(
-                        context,
-                        width,
-                        height,
-                        title,
-                      ),
-                    )
+                  ? cover
                   : horizontal
                   ? Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        SizedBox(
-                          width: width,
-                          height: height,
-                          child: _buildCoverWithTitle(
-                            context,
-                            width,
-                            height,
-                            title,
-                          ),
-                        ),
+                        cover,
                         const SizedBox(width: 12),
                         Expanded(child: caption!),
                       ],
                     )
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SizedBox(
-                          width: width,
-                          height: height,
-                          child: _buildCoverWithTitle(
-                            context,
-                            width,
-                            height,
-                            title,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        caption!,
-                      ],
+                      children: [cover, const SizedBox(height: 8), caption!],
                     ),
             ),
           ),
@@ -349,6 +393,7 @@ class ComicSimplifyEntry extends StatelessWidget {
     double width,
     double height,
     String? title,
+    ShelfCoverAnchor? shelfAnchor,
   ) {
     final circular = roundedCorner ? kComicCardBorderRadius : 0.0;
     final likeCounts = JmCoverLikeScope.maybeOf(context, info.from);
@@ -360,6 +405,7 @@ class ComicSimplifyEntry extends StatelessWidget {
           CollectionSelectionTint(
             selected: selectionMode && isSelected,
             child: CoverWidget(
+              key: shelfAnchor?.coverKey,
               fileServer: info.fileServer,
               path: info.path,
               id: info.id,
@@ -368,6 +414,10 @@ class ComicSimplifyEntry extends StatelessWidget {
               roundedCorner: roundedCorner,
               width: width,
               height: height,
+              shelfAnchor: shelfAnchor,
+              shelfHeroEnabled:
+                  shelfAnchor != null &&
+                  (shelfCoverNavigation?.available ?? true),
             ),
           ),
           if (title != null)
@@ -438,26 +488,6 @@ class ComicSimplifyEntry extends StatelessWidget {
     return likeCounts == null
         ? cover
         : JmCoverLikeVisibility(comicId: info.id, child: cover);
-  }
-
-  Future<void> _navigateToComicInfo(BuildContext context) async {
-    final pluginId = (info.source.trim().isNotEmpty ? info.source : info.from)
-        .trim();
-    if (pluginId.isEmpty) return;
-    if (type != ComicEntryType.download &&
-        !await ensurePluginInstalled(context, pluginId)) {
-      return;
-    }
-    if (!context.mounted) return;
-    context.pushRoute(
-      ComicInfoRoute(
-        comicId: info.id,
-        type: type,
-        from: pluginId,
-        collectionTargetId: collectionTargetId,
-        collectionTargetName: collectionTargetName,
-      ),
-    );
   }
 
   Future<void> _showDeleteDialog(BuildContext context) async {

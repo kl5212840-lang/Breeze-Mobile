@@ -37,6 +37,9 @@ _GlobalSettingState _$GlobalSettingStateFromJson(
   navigationTransparency: json['navigationTransparency'] == null
       ? defaultNavigationTransparency
       : normalizeNavigationTransparency(json['navigationTransparency']),
+  glassRefractionStrength: json['glassRefractionStrength'] == null
+      ? defaultGlassRefractionStrength
+      : normalizeGlassRefractionStrength(json['glassRefractionStrength']),
   syncSetting: json['syncSetting'] == null
       ? const SyncSettingState()
       : SyncSettingState.fromJson(json['syncSetting'] as Map<String, dynamic>),
@@ -86,6 +89,7 @@ _GlobalSettingState _$GlobalSettingStateFromJson(
   autoFollowOnCollect: json['autoFollowOnCollect'] as bool? ?? false,
   leftHandModeEnabled: json['leftHandModeEnabled'] as bool? ?? false,
   clickCoverToStartReading: json['clickCoverToStartReading'] as bool? ?? false,
+  coverTransitionEnabled: json['coverTransitionEnabled'] as bool? ?? true,
   searchHistory:
       (json['searchHistory'] as List<dynamic>?)
           ?.map((e) => e as String)
@@ -145,6 +149,7 @@ Map<String, dynamic> _$GlobalSettingStateToJson(_GlobalSettingState instance) =>
       'mainNavigationSlots': instance.mainNavigationSlots,
       'navigationHidesOnScroll': instance.navigationHidesOnScroll,
       'navigationTransparency': instance.navigationTransparency,
+      'glassRefractionStrength': instance.glassRefractionStrength,
       'syncSetting': instance.syncSetting.toJson(),
       'maskedKeywords': instance.maskedKeywords,
       'socks5ProxyEnabled': instance.socks5ProxyEnabled,
@@ -180,6 +185,7 @@ Map<String, dynamic> _$GlobalSettingStateToJson(_GlobalSettingState instance) =>
       'autoFollowOnCollect': instance.autoFollowOnCollect,
       'leftHandModeEnabled': instance.leftHandModeEnabled,
       'clickCoverToStartReading': instance.clickCoverToStartReading,
+      'coverTransitionEnabled': instance.coverTransitionEnabled,
       'searchHistory': instance.searchHistory,
       'proxySetting': instance.proxySetting.toJson(),
       'windowWidth': instance.windowWidth,

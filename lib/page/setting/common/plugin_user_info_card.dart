@@ -46,6 +46,7 @@ class PluginUserInfoCard extends StatelessWidget {
     required this.avatarUrl,
     required this.avatarPath,
     required this.lines,
+    this.bio = '',
     this.accountIdentity = '',
     this.verified = false,
     this.avatarIdentity = '',
@@ -57,6 +58,7 @@ class PluginUserInfoCard extends StatelessWidget {
   final String avatarUrl;
   final String avatarPath;
   final List<String> lines;
+  final String bio;
   final String accountIdentity;
   final bool verified;
   final String avatarIdentity, avatarOrigin;
@@ -75,6 +77,7 @@ class PluginUserInfoCard extends StatelessWidget {
 
     if (displayLines.isEmpty &&
         accountIdentity.isEmpty &&
+        bio.isEmpty &&
         !verified &&
         avatarUrl.trim().isEmpty &&
         avatarPath.trim().isEmpty) {
@@ -87,7 +90,8 @@ class PluginUserInfoCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           PluginAccountAvatarFrame(
-            size: 64,
+            size: PluginAccountAvatarFrame.diameterWithRim(60),
+            glassRim: true,
             hasAccount:
                 verified ||
                 accountIdentity.isNotEmpty ||
@@ -147,6 +151,19 @@ class PluginUserInfoCard extends StatelessWidget {
                             style: Theme.of(context).textTheme.bodyMedium,
                           ),
                       ],
+                    ),
+                  ),
+                if (bio.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      bio,
+                      key: const ValueKey('plugin-account-bio'),
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
               ],

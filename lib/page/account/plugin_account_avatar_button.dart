@@ -12,46 +12,45 @@ class PluginAccountAvatarButton extends StatelessWidget {
     required this.onPressed,
     required this.child,
     this.hasAccount = true,
-    this.flatRingColor,
+    this.glassRim = false,
   }) : assert(size >= 44);
 
   final double size;
   final String label;
   final VoidCallback? onPressed;
   final Widget child;
-  final bool hasAccount;
-  final Color? flatRingColor;
+  final bool hasAccount, glassRim;
 
   @override
   Widget build(BuildContext context) {
-    final portrait = PluginAccountAvatarFrame(
-      size: size,
-      hasAccount: hasAccount,
-      flatRingColor: flatRingColor,
-      child: child,
-    );
-    return onPressed == null
-        ? portrait
-        : Tooltip(
-            message: label,
-            child: CollectionPressFeedback(
-              child: Stack(
-                children: [
-                  portrait,
-                  Positioned.fill(
-                    child: ClipOval(
-                      child: Material(
-                        type: MaterialType.transparency,
-                        child: InkWell(
-                          customBorder: const CircleBorder(),
-                          onTap: onPressed,
-                        ),
-                      ),
+    return CollectionPressFeedback(
+      enabled: onPressed != null,
+      child: Stack(
+        children: [
+          // A sheet can disable the action without remounting the portrait.
+          PluginAccountAvatarFrame(
+            size: size,
+            hasAccount: hasAccount,
+            glassRim: glassRim,
+            child: child,
+          ),
+          if (onPressed != null)
+            Positioned.fill(
+              child: Tooltip(
+                message: label,
+                child: ClipOval(
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: onPressed,
                     ),
                   ),
-                ],
+                ),
               ),
             ),
-          );
+        ],
+      ),
+    );
   }
 }

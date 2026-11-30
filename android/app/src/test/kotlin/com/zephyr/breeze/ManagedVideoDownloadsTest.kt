@@ -201,7 +201,7 @@ class ManagedVideoDownloadsTest {
                 { 5000L }, { uri ->
                     if (uri.host == media.host) Response(uri, 302, location = "https://cdn.test/media")
                     else Response(uri, body = bytes, length = bytes.size + 1L).also { second = it }
-                }, {})
+                }, progress = {})
         }.exceptionOrNull() as VideoMp4Failure
         assertEquals("incomplete", failure.reason)
         assertNull(second?.getRequestProperty("Origin"))
@@ -212,7 +212,7 @@ class ManagedVideoDownloadsTest {
     @Test fun httpFailuresExposeSafeReasonsAndStatusOnly() {
         val failure = runCatching {
             VideoMp4Transfer().download(temp.newFile(), media, referer, emptyMap(),
-                { 6000L }, { Response(it, code = 403) }, {})
+                { 6000L }, { Response(it, code = 403) }, progress = {})
         }.exceptionOrNull() as VideoMp4Failure
         assertEquals(mapOf("status" to "failed", "reason" to "httpForbidden", "httpStatus" to 403), failure.result())
     }

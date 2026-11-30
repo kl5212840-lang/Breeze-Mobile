@@ -38,6 +38,16 @@ OmoSiteClient siteClient() => OmoSiteClient(
         },
 );
 
+void _expectAndroidGlassEditor(TextField input) {
+  final decoration = input.decoration!;
+  expect(decoration.filled, isTrue);
+  final focusFill = decoration.fillColor! as WidgetStateColor;
+  expect(focusFill.resolve({}), Colors.transparent);
+  expect(focusFill.resolve({WidgetState.focused}).a, greaterThan(0));
+  final border = decoration.enabledBorder! as OutlineInputBorder;
+  expect(border.borderSide, BorderSide.none);
+}
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
@@ -85,8 +95,7 @@ void main() {
           matching: find.byType(TextField),
         ),
       );
-      expect(input.decoration?.filled, isFalse);
-      expect(input.decoration?.border, isA<OutlineInputBorder>());
+      _expectAndroidGlassEditor(input);
       expect(input.focusNode?.hasFocus, isTrue);
       await tester.tap(toggle);
       await tester.pumpAndSettle();
@@ -187,8 +196,7 @@ void main() {
       );
       expect(search, findsOneWidget);
       final input = tester.widget<TextField>(search);
-      expect(input.decoration?.filled, isFalse);
-      expect(input.decoration?.border, isA<OutlineInputBorder>());
+      _expectAndroidGlassEditor(input);
       final manage = find.byKey(const ValueKey('local-favorites.manage'));
       expect(tester.widget<NativeVideoTextButton>(manage).light, isFalse);
       expect(tester.getSize(manage).height, greaterThanOrEqualTo(44));

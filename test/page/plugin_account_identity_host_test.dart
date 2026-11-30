@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:zephyr/cubit/plugin_registry_cubit.dart';
 import 'package:zephyr/i18n/strings.g.dart';
+import 'package:zephyr/page/account/plugin_account_avatar_frame.dart';
 import 'package:zephyr/page/account/plugin_saved_accounts_page.dart';
 import 'package:zephyr/page/plugin_settings/view/plugin_settings_page.dart';
 import 'package:zephyr/page/plugin_settings/widgets/plugin_settings_content.dart';
@@ -96,7 +97,10 @@ void main() {
       expect(find.text('Actual member'),findsOneWidget);
       final avatar=find.byType(OmoAccountAvatar);
       expect(tester.widget<OmoAccountAvatar>(avatar).source,omoNetworkSource);
-      expect(tester.widget<OmoAccountAvatar>(avatar).size,52);
+      expect(
+        tester.widget<OmoAccountAvatar>(avatar).size,
+        PluginAccountAvatarFrame.diameterWithRim(78),
+      );
       final portrait = find.descendant(
         of: avatar,
         matching: find.byType(PluginAccountAvatar),

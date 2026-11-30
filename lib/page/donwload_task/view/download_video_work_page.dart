@@ -1,3 +1,5 @@
+import 'package:zephyr/page/video/video_cover_transition.dart';
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 import 'dart:async';
 
 import 'package:collection/collection.dart';
@@ -235,10 +237,12 @@ class DownloadVideoWorkCard extends StatelessWidget {
     required this.work,
     required this.sourceTitle,
     required this.onOpen,
+    this.onOpenWithCover,
     required this.onManage,
     required this.onRemove,
     this.openSwipe,
     this.onOpenDetails,
+    this.onOpenDetailsWithCover,
     this.onRetryFailed,
     this.onTogglePin,
     this.progress = const {},
@@ -251,15 +255,29 @@ class DownloadVideoWorkCard extends StatelessWidget {
   final DownloadVideoWork work;
   final String sourceTitle;
   final VoidCallback onOpen, onManage;
+  final OpenVideoWithCover? onOpenWithCover;
   final ValueChanged<DownloadVideoWork> onRemove;
   final ValueNotifier<String?>? openSwipe;
   final ValueChanged<Map<String, dynamic>>? onOpenDetails;
+  final Future<void> Function(Map<String, dynamic>, ShelfCoverTransition?)?
+  onOpenDetailsWithCover;
   final ValueChanged<DownloadVideoWork>? onRetryFailed;
   final VoidCallback? onTogglePin;
   final Map<String, ValueListenable<Map<String, dynamic>>> progress;
   final bool managing, selected, enabled, unread, pinned;
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
+  Widget build(BuildContext context) =>
+      (onOpenWithCover == null && onOpenDetailsWithCover == null) || managing
+      ? _build(context, null)
+      : VideoCoverSource(
+          radius: 6,
+          builder: (origin) => _build(context, origin),
+        );
+
+  Widget _build(
+    BuildContext context,
+    VideoCoverOrigin? origin,
+  ) => AnimatedBuilder(
     animation: Listenable.merge(
       work.episodes
           .map((item) => progress[item.video?['key']])
@@ -329,7 +347,9 @@ class DownloadVideoWorkCard extends StatelessWidget {
                     DownloadSwipeActions.bodyEnabled(context) &&
                         enabled &&
                         (!managing || !live.active)
-                    ? onOpen
+                    ? origin == null || onOpenWithCover == null
+                          ? onOpen
+                          : () => origin.open(onOpenWithCover!)
                     : null,
                 onLongPress:
                     DownloadSwipeActions.bodyEnabled(context) &&
@@ -347,6 +367,7 @@ class DownloadVideoWorkCard extends StatelessWidget {
                         clipBehavior: Clip.none,
                         children: [
                           DownloadVideoTaskCover(
+                            origin: origin,
                             width: DownloadCardMetrics.coverWidth,
                             height: DownloadCardMetrics.coverHeight,
                             // An episode's duration does not describe the work.
@@ -496,7 +517,10 @@ class DownloadVideoWorkCard extends StatelessWidget {
       if (openRow == null) return card;
       final openDetails = onOpenDetails;
       final togglePin = onTogglePin;
-      final sourceRow = managing || !enabled || openDetails == null
+      final sourceRow =
+          managing ||
+              !enabled ||
+              (openDetails == null && onOpenDetailsWithCover == null)
           ? null
           : live.episodes
                 .where(work.identity.contains)
@@ -549,12 +573,21 @@ class DownloadVideoWorkCard extends StatelessWidget {
               icon: pinned ? Icons.push_pin : Icons.push_pin_outlined,
               run: togglePin,
             ),
-          if (sourceRow != null && openDetails != null)
+          if (sourceRow != null)
             (
               id: 'details',
               label: t.download.workDetails,
               icon: Icons.info_outline_rounded,
-              run: () => openDetails(sourceRow),
+              run: () {
+                final open = onOpenDetailsWithCover;
+                if (open == null) {
+                  openDetails!(sourceRow);
+                } else if (origin == null) {
+                  unawaited(open(sourceRow, null));
+                } else {
+                  origin.open((cover) => open(sourceRow, cover));
+                }
+              },
             ),
           if (!managing && enabled && !live.active)
             (
@@ -764,14 +797,17 @@ class DownloadVideoWorkPage extends StatefulWidget {
     this.refreshItems,
     this.onRetryFailed,
     this.onOpenDetails,
+    this.onOpenDetailsWithCover,
     this.onContinueWatching,
     this.initialHistory,
     this.readyHistory,
     this.onScroll,
     this.canRemoveEpisode,
     this.onRemoveEpisodes,
+    this.coverTransition,
   });
   final DownloadVideoWork initial;
+  final ShelfCoverTransition? coverTransition;
   final Future<List<DownloadCenterItem>> Function() readItems;
   final Future<List<DownloadCenterItem>> Function()? refreshItems;
   final bool Function(DownloadCenterItem) matches;
@@ -785,6 +821,12 @@ class DownloadVideoWorkPage extends StatefulWidget {
   final String? sourceTitle;
   final Future<void> Function(Iterable<DownloadCenterItem>)? onRetryFailed;
   final void Function(BuildContext, Map<String, dynamic>)? onOpenDetails;
+  final Future<void> Function(
+    BuildContext,
+    Map<String, dynamic>,
+    ShelfCoverTransition?,
+  )?
+  onOpenDetailsWithCover;
   final Future<void> Function(BuildContext, DownloadCenterItem)?
   onContinueWatching;
   final Future<DownloadVideoWorkHistory>? initialHistory;
@@ -1324,7 +1366,7 @@ class _DownloadVideoWorkPageState extends State<DownloadVideoWorkPage> {
     super.dispose();
   }
 
-  Widget _overview(BuildContext context) {
+  Widget _overview(BuildContext context, [VideoCoverOrigin? origin]) {
     final work = _work;
     final theme = Theme.of(context);
     final muted = theme.textTheme.bodySmall?.copyWith(
@@ -1348,7 +1390,8 @@ class _DownloadVideoWorkPageState extends State<DownloadVideoWorkPage> {
     final poster =
         (_episodes.isEmpty ? widget.initial.poster : work.poster).video!;
     final openDetails = widget.onOpenDetails;
-    final detailsRow = openDetails == null
+    final openDetailsWithCover = widget.onOpenDetailsWithCover;
+    final detailsRow = openDetails == null && openDetailsWithCover == null
         ? null
         : _episodes
               .map((item) => item.video!)
@@ -1373,6 +1416,8 @@ class _DownloadVideoWorkPageState extends State<DownloadVideoWorkPage> {
         DownloadVideoTaskCover(
           key: const ValueKey('video-work-cover'),
           width: 60,
+          transition: widget.coverTransition,
+          origin: origin,
           height: 90,
           row: {...poster, 'durationMs': null, 'sourceDuration': ''},
           fallback: const Icon(Icons.play_arrow_rounded),
@@ -1410,7 +1455,15 @@ class _DownloadVideoWorkPageState extends State<DownloadVideoWorkPage> {
             visible: !_selection.active && !_removing,
             onPressed: () {
               _openSwipe.value = null;
-              openDetails!(context, detailsRow);
+              if (openDetailsWithCover == null) {
+                openDetails!(context, detailsRow);
+              } else if (origin == null) {
+                unawaited(openDetailsWithCover(context, detailsRow, null));
+              } else {
+                origin.open(
+                  (cover) => openDetailsWithCover(context, detailsRow, cover),
+                );
+              }
             },
           ),
       ],
@@ -1549,7 +1602,12 @@ class _DownloadVideoWorkPageState extends State<DownloadVideoWorkPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => CoverTransitionHost(
+    transition: widget.coverTransition,
+    child: _build(context),
+  );
+
+  Widget _build(BuildContext context) {
     final formatVariants = _formatVariants();
     final viewing = _viewingProgress();
     final paneEpisodes = _paneEpisodes(_pane).toList();
@@ -1694,7 +1752,14 @@ class _DownloadVideoWorkPageState extends State<DownloadVideoWorkPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _overview(context),
+                    if (widget.onOpenDetailsWithCover == null)
+                      _overview(context)
+                    else
+                      VideoCoverSource(
+                        previous: widget.coverTransition?.anchor,
+                        radius: 6,
+                        builder: (origin) => _overview(context, origin),
+                      ),
                     DownloadWorkSectionControl(
                       selected: _pane,
                       onSelected: _selectPane,

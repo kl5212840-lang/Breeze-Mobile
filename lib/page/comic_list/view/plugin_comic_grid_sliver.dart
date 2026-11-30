@@ -8,6 +8,7 @@ import 'package:zephyr/widgets/comic_simplify_entry/comic_simplify_entry_grid.da
 import 'package:zephyr/widgets/comic_simplify_entry/comic_simplify_entry_info.dart';
 import 'package:zephyr/i18n/strings.g.dart';
 import 'package:zephyr/type/enum.dart';
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 
 class PluginComicGridSliver extends StatelessWidget {
   const PluginComicGridSliver({
@@ -28,6 +29,7 @@ class PluginComicGridSliver extends StatelessWidget {
     this.gridHorizontalInset = 10,
     this.quietPaging = false,
     this.onEntryTap,
+    this.onOpenWithPreview,
     this.onEntryLongPress,
     this.onEntrySecondaryTapDown,
     this.isEntrySelected,
@@ -53,6 +55,7 @@ class PluginComicGridSliver extends StatelessWidget {
   final bool shrinkWrap, collectionLayout, quietPaging;
   final double gridHorizontalInset;
   final ValueChanged<ComicSimplifyEntryInfo>? onEntryTap;
+  final Future<void> Function(ShelfComicPreview)? onOpenWithPreview;
   final void Function(
     ComicSimplifyEntryInfo info,
     LongPressStartDetails details,
@@ -85,6 +88,7 @@ class PluginComicGridSliver extends StatelessWidget {
                 delegate: SliverChildBuilderDelegate((context, index) {
                   final info = entries[index];
                   return ComicSimplifyEntry(
+                    key: ValueKey((info.from, info.id)),
                     info: info,
                     type: type,
                     coverAspectRatio: BookshelfContentLayout.coverAspectRatio,
@@ -93,6 +97,7 @@ class PluginComicGridSliver extends StatelessWidget {
                       subtitle: convertChineseForDisplay(info.detailMetadata),
                     ),
                     onTapOverride: onEntryTap,
+                    onOpenWithPreview: onOpenWithPreview,
                     onLongPressOverride: onEntryLongPress,
                     onSecondaryTapDown: onEntrySecondaryTapDown,
                     selectionMode: selectionMode,
@@ -117,6 +122,7 @@ class PluginComicGridSliver extends StatelessWidget {
             refresh: refresh,
             onDeleteSuccess: onDeleteSuccess,
             onEntryTap: onEntryTap,
+            onOpenWithPreview: onOpenWithPreview,
             onEntryLongPress: onEntryLongPress,
             onEntrySecondaryTapDown: onEntrySecondaryTapDown,
             isEntrySelected: isEntrySelected,

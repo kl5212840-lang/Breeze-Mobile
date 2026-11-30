@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:zephyr/page/setting/common/setting_ui.dart';
@@ -7,6 +8,39 @@ import 'package:zephyr/page/video/native_playback_session.dart';
 import 'package:zephyr/page/video/video_episode_sequence.dart';
 import 'package:zephyr/page/video/video_episode_ranges.dart';
 
+/// The attempt belongs to a target row while the committed row stays selected.
+class VideoEpisodeSwitchFeedback {
+  const VideoEpisodeSwitchFeedback({
+    required this.target,
+    required this.pending,
+    required this.onAction,
+  });
+
+  final NativeVideoCard target;
+  final bool pending;
+  final VoidCallback onAction;
+
+  bool matches(NativeVideoCard card) => card.watchUrl == target.watchUrl;
+
+  Widget subtitle() => Semantics(
+    liveRegion: true,
+    child: Text(
+      pending
+          ? t.videoPlayback.episodeWaiting
+          : t.videoPlayback.episodeSwitchFailed,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    ),
+  );
+
+  Widget action() => IconButton(
+    key: ValueKey(pending ? 'episode-queue.cancel' : 'episode-queue.retry'),
+    tooltip: pending ? t.common.cancel : t.common.retry,
+    icon: Icon(pending ? Icons.close_rounded : Icons.refresh_rounded),
+    onPressed: onAction,
+  );
+}
+
 class VideoEpisodePicker extends StatefulWidget {
   const VideoEpisodePicker({
     super.key,
@@ -14,11 +48,13 @@ class VideoEpisodePicker extends StatefulWidget {
     required this.current,
     required this.onChanged,
     this.onSelected,
+    this.switchFeedback,
   });
   final VideoEpisodeSequence sequence;
   final Uri current;
   final ValueChanged<VideoEpisodeSequence> onChanged;
   final ValueChanged<NativeVideoCard>? onSelected;
+  final VideoEpisodeSwitchFeedback? switchFeedback;
   @override
   State<VideoEpisodePicker> createState() => _VideoEpisodePickerState();
 }
@@ -28,11 +64,12 @@ class _VideoEpisodePickerState extends State<VideoEpisodePicker> {
   int? _range;
   final _scrollController = ScrollController();
   final _currentRow = GlobalKey();
+  final _feedbackRow = GlobalKey();
 
   @override
   void initState() {
     super.initState();
-    _revealCurrent();
+    _revealRow(_currentRow);
   }
 
   @override
@@ -40,16 +77,21 @@ class _VideoEpisodePickerState extends State<VideoEpisodePicker> {
     super.didUpdateWidget(oldWidget);
     if (widget.current != oldWidget.current && _draft == null) {
       _range = null;
-      _revealCurrent();
+      _revealRow(_currentRow);
+    } else if (widget.switchFeedback case final feedback?
+        when feedback.pending != oldWidget.switchFeedback?.pending ||
+            feedback.target.watchUrl !=
+                oldWidget.switchFeedback?.target.watchUrl) {
+      _revealRow(_feedbackRow);
     }
   }
 
-  void _revealCurrent() {
+  void _revealRow(GlobalKey key) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scrollController.hasClients) return;
-      final row = _currentRow.currentContext?.findRenderObject();
-      if (row != null) {
-        _scrollController.position.ensureVisible(row, alignment: .15);
+      if (!mounted || _draft != null) return;
+      if (key.currentContext case final row?) {
+        // In a compact panel the list itself can be clipped by the outer body.
+        unawaited(Scrollable.ensureVisible(row, alignment: .15));
       }
     });
   }
@@ -112,6 +154,7 @@ class _VideoEpisodePickerState extends State<VideoEpisodePicker> {
     }
     final orderControl = SettingChoiceTile<VideoEpisodeOrder>(
       key: const ValueKey('episode-queue.order'),
+      enabled: widget.switchFeedback?.pending != true,
       title: t.videoPlayback.episodeListOrder,
       value: !queue.numbered && queue.order != VideoEpisodeOrder.manual
           ? VideoEpisodeOrder.site
@@ -172,6 +215,14 @@ class _VideoEpisodePickerState extends State<VideoEpisodePicker> {
                         if (visibleItems[i].isCurrent(widget.current))
                           KeyedSubtree(
                             key: _currentRow,
+                            child: _row(visibleItems[i], start + i),
+                          )
+                        else if (widget.switchFeedback?.matches(
+                              visibleItems[i],
+                            ) ==
+                            true)
+                          KeyedSubtree(
+                            key: _feedbackRow,
                             child: _row(visibleItems[i], start + i),
                           )
                         else
@@ -251,60 +302,70 @@ class _VideoEpisodePickerState extends State<VideoEpisodePicker> {
     );
   }
 
-  Widget _row(
-    NativeVideoCard card,
-    int index, {
-    bool editing = false,
-  }) => ListTile(
-    key: ValueKey('episode-queue.${card.watchUrl}'),
-    title: Text(
-      card.title,
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-      style: TextStyle(
-        color: card.isCurrent(widget.current)
-            ? Theme.of(context).colorScheme.primary
-            : null,
-        fontWeight: card.isCurrent(widget.current)
-            ? FontWeight.w600
-            : FontWeight.w500,
+  Widget _row(NativeVideoCard card, int index, {bool editing = false}) {
+    final current = card.isCurrent(widget.current);
+    final feedback = widget.switchFeedback;
+    final attempt = !editing && !current && feedback?.matches(card) == true
+        ? feedback
+        : null;
+    return ListTile(
+      key: ValueKey('episode-queue.${card.watchUrl}'),
+      title: Text(
+        card.title,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: current ? Theme.of(context).colorScheme.primary : null,
+          fontWeight: current ? FontWeight.w600 : FontWeight.w500,
+        ),
       ),
-    ),
-    selected: card.isCurrent(widget.current),
-    subtitle:
-        card.episodeLabel.isNotEmpty && card.episodeLabel != card.title.trim()
-        ? Text(card.episodeLabel, maxLines: 1, overflow: TextOverflow.ellipsis)
-        : null,
-    trailing: editing
-        ? ReorderableDragStartListener(
-            index: index,
-            child: Semantics(
-              label: t.videoPlayback.episodeReorder,
-              customSemanticsActions: {
-                if (index > 0)
-                  CustomSemanticsAction(
-                    label: t.videoPlayback.episodeMoveUp,
-                  ): () =>
-                      setState(() => _draft = _draft!.moved(index, index - 1)),
-                if (index < _draft!.items.length - 1)
-                  CustomSemanticsAction(
-                    label: t.videoPlayback.episodeMoveDown,
-                  ): () =>
-                      setState(() => _draft = _draft!.moved(index, index + 2)),
-              },
-              child: const SizedBox(
-                width: 44,
-                height: 44,
-                child: Icon(Icons.drag_handle_rounded),
+      selected: current,
+      subtitle:
+          attempt?.subtitle() ??
+          (card.episodeLabel.isNotEmpty &&
+                  card.episodeLabel != card.title.trim()
+              ? Text(
+                  card.episodeLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                )
+              : null),
+      trailing: editing
+          ? ReorderableDragStartListener(
+              index: index,
+              child: Semantics(
+                label: t.videoPlayback.episodeReorder,
+                customSemanticsActions: {
+                  if (index > 0)
+                    CustomSemanticsAction(
+                      label: t.videoPlayback.episodeMoveUp,
+                    ): () => setState(
+                      () => _draft = _draft!.moved(index, index - 1),
+                    ),
+                  if (index < _draft!.items.length - 1)
+                    CustomSemanticsAction(
+                      label: t.videoPlayback.episodeMoveDown,
+                    ): () => setState(
+                      () => _draft = _draft!.moved(index, index + 2),
+                    ),
+                },
+                child: const SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: Icon(Icons.drag_handle_rounded),
+                ),
               ),
-            ),
-          )
-        : card.isCurrent(widget.current)
-        ? const Icon(Icons.play_arrow_rounded)
-        : null,
-    onTap:
-        editing || card.isCurrent(widget.current) || widget.onSelected == null
-        ? null
-        : () => widget.onSelected!(card),
-  );
+            )
+          : current
+          ? const Icon(Icons.play_arrow_rounded)
+          : attempt?.action(),
+      onTap:
+          editing ||
+              current ||
+              attempt?.pending == true ||
+              widget.onSelected == null
+          ? null
+          : attempt?.onAction ?? () => widget.onSelected!(card),
+    );
+  }
 }

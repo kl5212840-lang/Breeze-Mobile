@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:zephyr/i18n/strings.g.dart';
+import 'package:zephyr/page/comments/widgets/comment_row.dart';
 import 'package:zephyr/page/video/video_site_operations.dart';
 import 'package:zephyr/page/video/video_site_action_models.dart';
 import 'package:zephyr/page/video/video_thumbnail.dart';
@@ -67,7 +68,7 @@ class _VideoCommunityPageState extends State<VideoCommunityPage> {
   void initState() {
     super.initState();
     _restoreDraft();
-    unawaited(_load());
+    unawaited(_load(useCachedReplies: true));
   }
 
   @override
@@ -78,13 +79,27 @@ class _VideoCommunityPageState extends State<VideoCommunityPage> {
       return;
     }
     _requestEpoch++;
+    if (oldWidget.replyId == widget.replyId &&
+        widget.operations.sharesCommentThreadWith(oldWidget.operations)) {
+      final wasLoading = _loading;
+      if (_posting) {
+        _restoreDraft();
+        if (_blockedText != null) {
+          _status = 'unconfirmed';
+          _error = videoOperationMessage('unconfirmed');
+        }
+      }
+      _posting = _loadingMore = false;
+      if (wasLoading) unawaited(_load(useCachedReplies: true));
+      return;
+    }
     _posting = _loadingMore = _canPost = false;
     _nextOffset = null;
     _revision = _postGate = _status = null;
     _items = const [];
     _expandedReplies.clear();
     _restoreDraft();
-    unawaited(_load());
+    unawaited(_load(useCachedReplies: true));
   }
 
   void _restoreDraft() {
@@ -117,7 +132,7 @@ class _VideoCommunityPageState extends State<VideoCommunityPage> {
     widget.operations.retainCommentDraft(widget.replyId, text);
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool useCachedReplies = false}) async {
     if (_posting || _loadingMore) return;
     final epoch = ++_requestEpoch;
     setState(() {
@@ -126,12 +141,20 @@ class _VideoCommunityPageState extends State<VideoCommunityPage> {
     });
     final operations = widget.operations;
     final replyId = widget.replyId;
-    while (operations.busy) {
-      await operations.whenIdle;
+    final VideoSiteResult<VideoCommentThread> result;
+    if (replyId != null) {
+      final cached = useCachedReplies
+          ? operations.cachedFirstReplies(replyId)
+          : null;
+      result = cached ?? await operations.readFirstReplies(replyId);
+    } else {
+      while (operations.busy) {
+        await operations.whenIdle;
+        if (!_ownsRequest(epoch, operations)) return;
+      }
       if (!_ownsRequest(epoch, operations)) return;
+      result = await operations.readComments();
     }
-    if (!_ownsRequest(epoch, operations)) return;
-    final result = await operations.readComments(replyId: replyId);
     if (!_ownsRequest(epoch, operations)) return;
     if (!operations.ownsCommentSession) {
       _invalidateCommentSession();
@@ -370,23 +393,13 @@ class _VideoCommunityPageState extends State<VideoCommunityPage> {
       builder: (context, constraints) => Column(
         mainAxisSize: widget.inline ? MainAxisSize.min : MainAxisSize.max,
         children: [
-          if (widget.inline)
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text(
-                  widget.replyTitle ?? t.videoCommunity.replies,
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-              ),
-            ),
           if (_loading) const LinearProgressIndicator(),
           _threadContent(
             _items.isEmpty && !_loading && _error == null && !_showPostGate
                 ? _emptyThread()
                 : _refreshable(
                     ListView.separated(
+                      primary: widget.inline ? false : null,
                       shrinkWrap: widget.inline,
                       physics: widget.inline
                           ? const NeverScrollableScrollPhysics()
@@ -394,19 +407,27 @@ class _VideoCommunityPageState extends State<VideoCommunityPage> {
                           ? const AlwaysScrollableScrollPhysics()
                           : null,
                       padding: widget.inline
-                          ? const EdgeInsetsDirectional.only(
-                              start: 8,
-                              bottom: 6,
-                            )
-                          : const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                          ? const EdgeInsets.only(bottom: 6)
+                          : const EdgeInsets.fromLTRB(
+                              CommentRow.pageInset,
+                              8,
+                              CommentRow.pageInset,
+                              12,
+                            ),
                       itemCount:
                           _items.length +
                           _emptyRowCount +
                           (_error == null ? 0 : 1) +
                           (_nextOffset == null ? 0 : 1) +
                           (_showPostGate ? 1 : 0),
-                      separatorBuilder: (_, _) =>
-                          const Divider(height: 17, indent: 48),
+                      separatorBuilder: (_, _) => Padding(
+                        padding: EdgeInsetsDirectional.only(
+                          start: widget.inline
+                              ? CommentRow.replyBodyIndent
+                              : CommentRow.bodyIndent,
+                        ),
+                        child: const Divider(height: 1),
+                      ),
                       itemBuilder: (context, index) {
                         if (_showPostGate) {
                           final end = _items.length + _emptyRowCount;
@@ -467,142 +488,58 @@ class _VideoCommunityPageState extends State<VideoCommunityPage> {
                           );
                         }
                         final item = _items[itemIndex];
-                        return Builder(
-                          builder: (itemContext) => Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              ClipOval(
-                                child: SizedBox(
-                                  width: 36,
-                                  height: 36,
-                                  child: VideoThumbnail(
-                                    url: item.avatar,
-                                    referrer: widget.operations.page,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
+                        final expanded = _expandedReplies.contains(item.id);
+                        return CommentRow(
+                          key: item.id.isEmpty ? null : ValueKey(item.id),
+                          avatar: ClipOval(
+                            child: VideoThumbnail(
+                              url: item.avatar,
+                              referrer: widget.operations.page,
+                              placeholderIcon: Icons.person_outline_rounded,
+                            ),
+                          ),
+                          author: item.author,
+                          body: item.text,
+                          time: item.time,
+                          isReply: widget.inline,
+                          thread: item.id.isEmpty
+                              ? null
+                              : Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
-                                      item.author,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .labelLarge
-                                          ?.copyWith(
-                                            color: Theme.of(
-                                              context,
-                                            ).colorScheme.onSurfaceVariant,
-                                          ),
+                                    CommentReplyToggle(
+                                      key: ValueKey(
+                                        'video-comment-replies.${item.id}',
+                                      ),
+                                      expanded: expanded,
+                                      onPressed: _posting || _loadingMore
+                                          ? null
+                                          : () => setState(() {
+                                              if (expanded) {
+                                                _expandedReplies.remove(
+                                                  item.id,
+                                                );
+                                              } else {
+                                                _expandedReplies.add(item.id);
+                                              }
+                                            }),
                                     ),
-                                    const SizedBox(height: 4),
-                                    SelectableText(item.text),
-                                    if (item.time.isNotEmpty ||
-                                        item.id.isNotEmpty)
-                                      Wrap(
-                                        spacing: 8,
-                                        crossAxisAlignment:
-                                            WrapCrossAlignment.center,
-                                        children: [
-                                          if (item.time.isNotEmpty)
-                                            Text(
-                                              item.time,
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .bodySmall
-                                                  ?.copyWith(
-                                                    color: Theme.of(context)
-                                                        .colorScheme
-                                                        .onSurfaceVariant,
-                                                  ),
-                                            ),
-                                          if (item.id.isNotEmpty &&
-                                              !_expandedReplies.contains(
-                                                item.id,
-                                              ))
-                                            TextButton(
-                                              key: ValueKey(
-                                                'video-comment-replies.${item.id}',
-                                              ),
-                                              style: TextButton.styleFrom(
-                                                minimumSize: const Size(44, 44),
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 6,
-                                                    ),
-                                              ),
-                                              onPressed:
-                                                  _posting || _loadingMore
-                                                  ? null
-                                                  : () => setState(() {
-                                                      if (!_expandedReplies.add(
-                                                        item.id,
-                                                      ))
-                                                        _expandedReplies.remove(
-                                                          item.id,
-                                                        );
-                                                    }),
-                                              child: Text(
-                                                t.videoCommunity.viewReplies,
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                    if (_expandedReplies.contains(item.id)) ...[
-                                      VideoCommunityPage(
-                                        key: ValueKey(
-                                          'video-inline-replies.${item.id}',
-                                        ),
-                                        operations: widget.operations,
-                                        onLogin: widget.onLogin,
-                                        onWebsite: widget.onWebsite,
-                                        replyId: item.id,
-                                        replyTitle: t.videoCommunity.replies,
-                                        embedded: true,
-                                        inline: true,
-                                      ),
-                                      Align(
-                                        alignment:
-                                            AlignmentDirectional.centerEnd,
-                                        child: TextButton(
+                                    if (expanded)
+                                      CommentReplyRail(
+                                        child: VideoCommunityPage(
                                           key: ValueKey(
-                                            'video-comment-replies.${item.id}',
+                                            'video-inline-replies.${item.id}',
                                           ),
-                                          style: TextButton.styleFrom(
-                                            minimumSize: const Size(44, 44),
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 6,
-                                            ),
-                                          ),
-                                          onPressed: _posting || _loadingMore
-                                              ? null
-                                              : () {
-                                                  unawaited(
-                                                    Scrollable.ensureVisible(
-                                                      itemContext,
-                                                      alignmentPolicy:
-                                                          ScrollPositionAlignmentPolicy
-                                                              .keepVisibleAtStart,
-                                                    ),
-                                                  );
-                                                  setState(
-                                                    () => _expandedReplies
-                                                        .remove(item.id),
-                                                  );
-                                                },
-                                          child: Text(
-                                            t.comments.collapseReplies,
-                                          ),
+                                          operations: widget.operations,
+                                          onLogin: widget.onLogin,
+                                          onWebsite: widget.onWebsite,
+                                          replyId: item.id,
+                                          embedded: true,
+                                          inline: true,
                                         ),
                                       ),
-                                    ],
                                   ],
                                 ),
-                              ),
-                            ],
-                          ),
                         );
                       },
                     ),

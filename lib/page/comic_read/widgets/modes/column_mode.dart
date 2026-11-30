@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:scrollview_observer/scrollview_observer.dart';
 import 'package:zephyr/config/global/global_setting.dart';
 import 'package:zephyr/cubit/comic_read_preference_cubit.dart';
-import 'package:zephyr/page/comic_read/controller/reader_volume_controller.dart';
 import 'package:zephyr/page/comic_read/cubit/reader_cubit.dart';
 import 'package:zephyr/page/comic_read/widgets/layout/read_layout.dart';
 import 'package:zephyr/page/comic_read/widgets/modes/read_mode_slot_builder.dart';
@@ -24,7 +23,6 @@ class ColumnModeWidget extends StatefulWidget {
   final String from;
   final ScrollPhysics? parentPhysics;
   final bool disableScroll;
-  final ReaderVolumeController volumeController;
   final ValueChanged<bool> onUserScrollActiveChanged;
   final ValueChanged<int> onGlobalSlotChanged;
   final ValueChanged<int> onTransitionAction;
@@ -40,7 +38,6 @@ class ColumnModeWidget extends StatefulWidget {
     required this.from,
     this.parentPhysics,
     this.disableScroll = false,
-    required this.volumeController,
     required this.onUserScrollActiveChanged,
     required this.onGlobalSlotChanged,
     required this.onTransitionAction,
@@ -143,6 +140,7 @@ class _ColumnModeWidgetState extends State<ColumnModeWidget> {
           onNotification: (notification) {
             if (notification is ScrollStartNotification &&
                 notification.dragDetails != null) {
+              context.read<ReaderCubit>().updateSliderRolling(false);
               widget.onUserScrollActiveChanged(true);
             } else if (notification is ScrollEndNotification) {
               widget.onUserScrollActiveChanged(false);
@@ -164,11 +162,6 @@ class _ColumnModeWidgetState extends State<ColumnModeWidget> {
               final cubit = context.read<ReaderCubit>();
               if (cubit.state.currentSlot != clampedPageIndex) {
                 cubit.updateCurrentSlot(clampedPageIndex);
-              }
-
-              if (cubit.state.isMenuVisible) {
-                cubit.updateMenuVisible(visible: false);
-                widget.volumeController.enableInterception();
               }
             },
             child: listView,

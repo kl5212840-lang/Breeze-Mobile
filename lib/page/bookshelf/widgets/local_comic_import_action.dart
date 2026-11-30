@@ -5,14 +5,19 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:zephyr/i18n/strings.g.dart';
-import 'package:zephyr/page/bookshelf/method/import_comic.dart'
-    show ComicImportResult;
+import 'package:zephyr/page/bookshelf/method/comic_archive_existing_download.dart';
 import 'package:zephyr/page/bookshelf/method/local_comic_import.dart';
+import 'package:zephyr/widgets/short_alert.dart';
 import 'package:zephyr/widgets/toast.dart';
 
 const _folderPicker = MethodChannel('breeze.local_comic.folder');
 
-Future<void> showLocalComicImport(BuildContext context) async {
+enum _ExistingDownloadAction { open, saveCopy }
+
+Future<void> showLocalComicImport(
+  BuildContext context, {
+  required Future<void> Function(String source, String comicId) openExisting,
+}) async {
   const choicePadding = EdgeInsets.symmetric(horizontal: 24, vertical: 16);
   final asDirectory = await showDialog<bool>(
     context: context,
@@ -40,11 +45,12 @@ Future<void> showLocalComicImport(BuildContext context) async {
     ),
   );
   if (asDirectory == null || !context.mounted) return;
+  final androidFolder = asDirectory && Platform.isAndroid;
   var scoped = false;
   try {
     final String? path;
     if (asDirectory) {
-      if (Platform.isIOS) {
+      if (Platform.isIOS || androidFolder) {
         path = await _folderPicker.invokeMethod<String>('pick');
         scoped = path != null;
       } else {
@@ -64,8 +70,59 @@ Future<void> showLocalComicImport(BuildContext context) async {
               ],
       ))?.path;
     }
-    if (path == null || !context.mounted) return;
-    final result = await _importWithProgress(context, path, asDirectory);
+    final selectedPath = path;
+    if (selectedPath == null || !context.mounted) return;
+    if (!asDirectory) {
+      final existing = await _withImportProgress(
+        context,
+        () => findExistingComicForArchive(selectedPath),
+      );
+      if (!context.mounted) return;
+      if (existing != null) {
+        final action = await _chooseExistingDownload(context, existing.title);
+        if (!context.mounted || action == null) return;
+        if (action == _ExistingDownloadAction.open) {
+          final readable = await findReadableComicDownload(
+            existing.source,
+            existing.comicId,
+          );
+          if (!context.mounted) return;
+          if (readable != null) {
+            await openExisting(readable.source, readable.comicId);
+            return;
+          }
+          final saveCopy = await confirmShortAlert(
+            context: context,
+            title: Text(t.download.fileUnavailable),
+            confirmLabel: t.localComics.saveLocalCopy,
+            adaptiveRoute: true,
+          );
+          if (!context.mounted || saveCopy != true) return;
+        }
+      }
+    }
+    final result = await _withImportProgress(context, () async {
+      if (!androidFolder) {
+        return importLocalComic(selectedPath, directory: asDirectory);
+      }
+      final prepared = await _folderPicker
+          .invokeMapMethod<String, String>('prepare', {
+            'extensions': localComicImageExtensions,
+            'maxPages': localComicMaxPages,
+            'maxDepth': localComicMaxDirectoryDepth,
+            'maxEntries': localComicMaxDirectoryEntries,
+            'maxImageBytes': localComicMaxImageBytes,
+            'maxBookBytes': localComicMaxBookBytes,
+          });
+      if (prepared?['path'] == null || prepared?['title'] == null) {
+        throw const FileSystemException('Comic folder unavailable');
+      }
+      return importLocalComic(
+        prepared!['path']!,
+        directory: true,
+        displayName: prepared['title'],
+      );
+    });
     if (context.mounted) {
       showSuccessToast(t.bookshelf.importCompleted(title: result.title));
     }
@@ -82,7 +139,8 @@ Future<void> showLocalComicImport(BuildContext context) async {
       LocalComicInputError.unsupportedArchive =>
         t.localComics.unsupportedArchive,
       LocalComicInputError.invalidImage => t.localComics.damagedImage,
-      LocalComicInputError.tooLarge => t.localComics.comicTooLarge,
+      LocalComicInputError.tooLarge ||
+      PlatformException(code: 'TOO_LARGE') => t.localComics.comicTooLarge,
       _ => t.error.loadFailed,
     };
     showErrorToast(t.error.importFailed(error: message));
@@ -99,10 +157,37 @@ Future<void> showLocalComicImport(BuildContext context) async {
   }
 }
 
-Future<ComicImportResult> _importWithProgress(
+Future<_ExistingDownloadAction?> _chooseExistingDownload(
   BuildContext context,
-  String path,
-  bool asDirectory,
+  String title,
+) => showShortAlert<_ExistingDownloadAction>(
+  context: context,
+  builder: (dialog) => ShortAlert(
+    title: Text(t.localComics.downloadAlreadyAvailable),
+    content: Text(t.localComics.useExistingOrCopy(title: title)),
+    actions: [
+      ShortAlertAction(
+        onPressed: () => Navigator.of(dialog).pop(),
+        child: Text(t.common.cancel),
+      ),
+      ShortAlertAction(
+        onPressed: () =>
+            Navigator.of(dialog).pop(_ExistingDownloadAction.saveCopy),
+        child: Text(t.localComics.saveLocalCopy),
+      ),
+      ShortAlertAction(
+        filled: true,
+        isDefaultAction: true,
+        onPressed: () => Navigator.of(dialog).pop(_ExistingDownloadAction.open),
+        child: Text(t.localComics.openExistingDownload),
+      ),
+    ],
+  ),
+);
+
+Future<T> _withImportProgress<T>(
+  BuildContext context,
+  Future<T> Function() run,
 ) async {
   final navigator = Navigator.of(context, rootNavigator: true);
   DialogRoute<void>? progress;
@@ -132,7 +217,7 @@ Future<ComicImportResult> _importWithProgress(
     unawaited(navigator.push(route));
   });
   try {
-    return await importLocalComic(path, directory: asDirectory);
+    return await run();
   } finally {
     timer.cancel();
     if (progress case final route? when navigator.mounted && route.isActive) {

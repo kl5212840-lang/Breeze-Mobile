@@ -195,6 +195,27 @@ void main() {
     messenger.setMockMethodCallHandler(connectivityChanges, null);
   });
 
+  void mockPlatformViews() {
+    final channels = <MethodChannel>[];
+    messenger.setMockMethodCallHandler(SystemChannels.platform_views, (
+      call,
+    ) async {
+      if (call.method == 'create') {
+        final args = call.arguments as Map;
+        final channel = MethodChannel('${args['viewType']}.${args['id']}');
+        channels.add(channel);
+        messenger.setMockMethodCallHandler(channel, (_) async => null);
+      }
+      return null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(SystemChannels.platform_views, null);
+      for (final channel in channels) {
+        messenger.setMockMethodCallHandler(channel, null);
+      }
+    });
+  }
+
   test(
     'follow sort keeps the last rapid selection across a cold read',
     () async {
@@ -335,6 +356,7 @@ void main() {
     final notices = <ToastEvent>[];
     final subscription = eventBus.on<ToastEvent>().listen(notices.add);
     addTearDown(subscription.cancel);
+    ComicInfoRouteArgs? openedComic;
     final router = RootStackRouter.build(
       routes: [
         NamedRouteDef(
@@ -345,11 +367,11 @@ void main() {
         NamedRouteDef(
           name: ComicInfoRoute.name,
           path: '/comic-detail',
-          builder: (_, data) => Scaffold(
-            body: Text(
-              'Detail opened for ${data.argsAs<ComicInfoRouteArgs>().comicId}',
-            ),
-          ),
+          builder: (_, data) {
+            final comic = data.argsAs<ComicInfoRouteArgs>();
+            openedComic = comic;
+            return Scaffold(body: Text('Detail opened for ${comic.comicId}'));
+          },
         ),
       ],
     );
@@ -441,6 +463,11 @@ void main() {
       await tester.tap(title);
       await tester.pumpAndSettle();
       expect(find.text('Detail opened for 1'), findsOneWidget);
+      final preview = openedComic?.shelfPreview;
+      expect(preview?.info.id, repository.row.comicId);
+      expect(preview?.info.from, repository.row.source);
+      expect(preview?.info.title, repository.row.title);
+      expect(preview?.cover, isNull, reason: 'Missing art falls back safely');
       router.pop();
       await tester.pumpAndSettle();
       expect(unfollow, findsNothing);
@@ -528,6 +555,7 @@ void main() {
       final cubit = ComicFollowCubit(repository: repository, now: () => now);
       final registry = PluginRegistryCubit();
       final systemIos = style == 'system' && platform == TargetPlatform.iOS;
+      if (systemIos) mockPlatformViews();
       try {
         await tester.pumpWidget(
           MultiBlocProvider(
@@ -605,7 +633,9 @@ void main() {
         final dialog = tester.widget<AlertDialog>(alert);
         final destructive = tester.widget<TextButton>(confirm);
         final ink = destructive.style!.foregroundColor!.resolve({})!;
-        expect(dialog.backgroundColor!.a, 1);
+        final systemAndroid =
+            style == 'system' && platform == TargetPlatform.android;
+        expect(dialog.backgroundColor!.a, systemAndroid ? .84 : 1);
         expect(
           BreezeThemeColors.contrast(ink, dialog.backgroundColor!),
           greaterThanOrEqualTo(4.5),
@@ -673,31 +703,14 @@ void main() {
           'close confirmation registry',
         );
       }
-    });
+    }, variant: TargetPlatformVariant.only(platform));
   }
 
   for (final style in ['system', 'breeze']) {
     testWidgets('follow toolbar stays aligned across unread states in $style', (
       tester,
     ) async {
-      final channels = <MethodChannel>[];
-      messenger.setMockMethodCallHandler(SystemChannels.platform_views, (
-        call,
-      ) async {
-        if (call.method == 'create') {
-          final args = call.arguments as Map;
-          final channel = MethodChannel('${args['viewType']}.${args['id']}');
-          channels.add(channel);
-          messenger.setMockMethodCallHandler(channel, (_) async => null);
-        }
-        return null;
-      });
-      addTearDown(() {
-        messenger.setMockMethodCallHandler(SystemChannels.platform_views, null);
-        for (final channel in channels) {
-          messenger.setMockMethodCallHandler(channel, null);
-        }
-      });
+      mockPlatformViews();
       final now = DateTime.utc(2026, 11, 2, 12);
       final repository = _FollowHostRepository(now);
       repository.row = repository.row.copyWith(updateTime: now);
@@ -1029,6 +1042,7 @@ void main() {
       );
 
       final toggle = find.byKey(const ValueKey('follow-search-toggle'));
+      final close = find.byKey(const ValueKey('follow-search-close'));
       final input = find.byType(TextField);
       final privacy = find.byKey(const ValueKey('follow-cover-privacy'));
       final more = find.byKey(const ValueKey('follow-more'));
@@ -1037,6 +1051,7 @@ void main() {
       final sortCenter = tester.getCenter(sort);
       expect(tester.getRect(more).right, tester.getRect(sort).right);
       final toolsTop = tester.getTopLeft(sort).dy;
+      final anchor = tester.getCenter(toggle);
       expect(input, findsNothing);
       await tester.tap(toggle);
       await tester.pumpAndSettle();
@@ -1046,8 +1061,8 @@ void main() {
         findsOneWidget,
       );
       expect(tester.getTopLeft(sort).dy, closeTo(toolsTop, .01));
-      expect(privacy, findsNothing);
-      expect(more, findsNothing);
+      expect(privacy.hitTestable(), findsNothing);
+      expect(more.hitTestable(), findsNothing);
       expect(tester.getRect(input).left, bounds.left + 16);
       expect(tester.getRect(input).right, bounds.right - 16);
       expect(tester.getCenter(sort), sortCenter);
@@ -1102,7 +1117,19 @@ void main() {
       await tester.enterText(input, 'different work');
       await tester.pumpAndSettle();
       expect(title, findsNothing);
-      await tester.tap(toggle);
+      final inputBounds = tester.getRect(input);
+      await tester.tap(close);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 55));
+      expect(tester.testTextInput.isVisible, isFalse);
+      expect(close.hitTestable(), findsNothing);
+      expect(tester.getRect(input), inputBounds);
+      expect(tester.getTopLeft(sort).dy, closeTo(toolsTop, .01));
+      await tester.tapAt(anchor);
+      await tester.pumpAndSettle();
+      expect(input.hitTestable(), findsOneWidget);
+      expect(tester.testTextInput.isVisible, isTrue);
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(input, findsNothing);
       expect(tester.getTopLeft(sort).dy, closeTo(toolsTop, .01));

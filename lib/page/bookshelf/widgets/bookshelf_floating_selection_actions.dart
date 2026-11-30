@@ -4,8 +4,10 @@ import 'package:zephyr/i18n/strings.g.dart';
 import 'package:zephyr/page/bookshelf/widgets/bookshelf_selection_toolbar.dart';
 import 'package:zephyr/page/source_shell/source_native_controls.dart';
 import 'package:zephyr/page/video/native_video_controls.dart';
+import 'package:zephyr/widgets/android_glass_plate.dart';
+import 'package:zephyr/widgets/native_material_surface.dart';
 
-/// Lives in the bookshelf body viewport, which already excludes the host dock.
+/// Lives above the host dock within the bookshelf body viewport.
 /// Callers reserve [contentBottomPadding] inside the actual list, not outside it.
 class BookshelfFloatingSelectionActions extends StatefulWidget {
   const BookshelfFloatingSelectionActions({
@@ -249,63 +251,71 @@ class _Actions extends StatelessWidget {
           final border = highContrast
               ? colors.onSurface
               : colors.outlineVariant;
+          final content = Padding(
+            padding: const EdgeInsets.all(padding),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final action in actions)
+                  KeyedSubtree(
+                    key: ValueKey('$keyPrefix.${action.id}'),
+                    child: actionButton(action),
+                  ),
+                if (overflowActions.isNotEmpty)
+                  KeyedSubtree(
+                    key: ValueKey('$keyPrefix.more'),
+                    child: options.isEmpty
+                        ? iconButton(
+                            icon: Icons.more_horiz,
+                            symbol: 'ellipsis',
+                            label: t.common.more,
+                            onPressed: null,
+                          )
+                        : NativeVideoMenu(
+                            label: '',
+                            icon: Icons.more_horiz,
+                            symbol: 'ellipsis',
+                            tooltip: t.common.more,
+                            selected: '',
+                            light: false,
+                            bare: true,
+                            hostPresentation: native,
+                            selectAfterDismissal: options.keys.toSet(),
+                            width: 44,
+                            options: options,
+                            optionIcons: {
+                              for (final action in overflowActions)
+                                action.id: (
+                                  icon: action.icon,
+                                  symbol: action.symbol,
+                                ),
+                            },
+                            onSelected: (id) {
+                              for (final action in overflowActions) {
+                                if (action.id == id) action.onPressed?.call();
+                              }
+                            },
+                          ),
+                  ),
+              ],
+            ),
+          );
           return Listener(
             behavior: HitTestBehavior.opaque,
-            child: Material(
-              color: colors.surfaceContainerHigh,
-              elevation: highContrast ? 0 : 3,
-              shadowColor: colors.shadow.withValues(alpha: .25),
-              shape: StadiumBorder(side: BorderSide(color: border)),
-              child: Padding(
-                padding: const EdgeInsets.all(padding),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final action in actions)
-                      KeyedSubtree(
-                        key: ValueKey('$keyPrefix.${action.id}'),
-                        child: actionButton(action),
-                      ),
-                    if (overflowActions.isNotEmpty)
-                      KeyedSubtree(
-                        key: ValueKey('$keyPrefix.more'),
-                        child: options.isEmpty
-                            ? iconButton(
-                                icon: Icons.more_horiz,
-                                symbol: 'ellipsis',
-                                label: t.common.more,
-                                onPressed: null,
-                              )
-                            : NativeVideoMenu(
-                                label: '',
-                                icon: Icons.more_horiz,
-                                symbol: 'ellipsis',
-                                tooltip: t.common.more,
-                                selected: '',
-                                light: false,
-                                bare: true,
-                                hostPresentation: native,
-                                width: 44,
-                                options: options,
-                                optionIcons: {
-                                  for (final action in overflowActions)
-                                    action.id: (
-                                      icon: action.icon,
-                                      symbol: action.symbol,
-                                    ),
-                                },
-                                onSelected: (id) {
-                                  for (final action in overflowActions) {
-                                    if (action.id == id)
-                                      action.onPressed?.call();
-                                  }
-                                },
-                              ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
+            child: native || AndroidGlassPlate.enabledOf(context)
+                ? NativeMaterialSurface(
+                    radius: VideoControlMetrics.touchExtent / 2 + padding,
+                    floating: !native,
+                    readableContent: !native,
+                    child: content,
+                  )
+                : Material(
+                    color: colors.surfaceContainerHigh,
+                    elevation: highContrast ? 0 : 3,
+                    shadowColor: colors.shadow.withValues(alpha: .25),
+                    shape: StadiumBorder(side: BorderSide(color: border)),
+                    child: content,
+                  ),
           );
         },
       ),

@@ -50,19 +50,22 @@ class BookshelfCardCaption extends StatelessWidget {
     required this.title,
     this.subtitle = '',
     this.fixedHeight = true,
+    this.wrapTitle,
   });
   final String title, subtitle;
   final bool fixedHeight;
+  final Widget Function(Text)? wrapTitle;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final heading = Text(
+    final label = Text(
       title,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
       style: theme.textTheme.titleSmall?.copyWith(height: 1.3),
     );
+    final heading = wrapTitle?.call(label) ?? label;
     final content = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,

@@ -373,6 +373,26 @@ void main() {
                 EnginePhase.sendSemanticsUpdate,
                 const Duration(seconds: 5),
               );
+              final body = find.byType(PluginSettingsContent);
+              final viewport = find.ancestor(
+                of: body,
+                matching: find.byWidgetPredicate(
+                  (widget) =>
+                      widget is ClipRSuperellipse &&
+                      widget.borderRadius == BorderRadius.zero &&
+                      widget.clipBehavior == Clip.hardEdge,
+                ),
+              );
+              if (style == 'system') {
+                expect(viewport, findsOneWidget);
+                final titleBar = tester.getRect(find.byType(AppBar));
+                expect(
+                  tester.getRect(viewport).top,
+                  greaterThanOrEqualTo(titleBar.bottom),
+                );
+              } else {
+                expect(viewport, findsNothing);
+              }
               expect(find.text('保留的官方昵称'), findsOneWidget);
               _expectAppearanceGroupOrder(tester, management: true);
               final choice = tester.widget<SettingChoiceTile<dynamic>>(

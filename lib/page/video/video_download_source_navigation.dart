@@ -1,3 +1,4 @@
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:zephyr/i18n/strings.g.dart';
 import 'package:zephyr/page/bookshelf/service/video_bookshelf_index.dart';
@@ -131,6 +132,7 @@ Future<void> openVideoDownloadWork(
   Map<String, dynamic> row, {
   bool includeEpisode = true,
   bool forDownloadRecovery = true,
+  ShelfCoverTransition? coverTransition,
 }) async {
   final target = videoDownloadSourceTarget(row, includeEpisode: includeEpisode);
   if (target == null) {
@@ -145,6 +147,7 @@ Future<void> openVideoDownloadWork(
       target,
       forDownloadRecovery: forDownloadRecovery,
       fromDownloadDetails: true,
+      coverTransition: coverTransition,
     );
   } finally {
     _openingWorks.remove(key);

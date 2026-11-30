@@ -1,4 +1,5 @@
-import 'package:zephyr/widgets/task_dialog.dart';
+import 'package:flutter/foundation.dart' show listEquals;
+import 'package:zephyr/widgets/block_keyword_dialog.dart';
 import 'package:zephyr/page/setting/common/setting_page_route.dart';
 import 'package:zephyr/page/theme_color/view/theme_color_page.dart';
 import 'package:zephyr/page/webdav_sync/view/webdav_sync_page.dart';
@@ -279,227 +280,48 @@ Widget editMaskedKeywords(BuildContext context) {
       title: Text(t.settings.maskedKeywords),
       subtitle: Text(t.settings.maskedKeywordsSubtitle),
       trailing: const Icon(Icons.chevron_right),
-      onTap: () {
-        showDialog(
-          context: context,
-          builder: (context) => const _KeywordManagementDialog(),
+      onTap: () async {
+        final cubit = context.read<GlobalSettingCubit>();
+        final initial = cubit.state.maskedKeywords;
+        final draft = await showBlockKeywordDialog(
+          context,
+          title: t.settings.maskedKeywords,
+          scope: t.settings.maskedKeywordsSubtitle,
+          inputHint: t.settings.maskedKeywordsInputHint,
+          duplicateMessage: t.settings.maskedKeywordsDuplicate,
+          initial: initial,
         );
+        if (!context.mounted || cubit.isClosed || draft == null) return;
+
+        final current = cubit.state.maskedKeywords;
+        final next = listEquals(initial, current)
+            ? draft
+            : _mergeKeywordEdits(initial, draft, current);
+        if (!listEquals(current, next)) {
+          cubit.updateState((state) => state.copyWith(maskedKeywords: next));
+        }
       },
     ),
   );
 }
 
-class _KeywordManagementDialog extends StatefulWidget {
-  const _KeywordManagementDialog();
-
-  @override
-  State<_KeywordManagementDialog> createState() =>
-      _KeywordManagementDialogState();
-}
-
-class _KeywordManagementDialogState extends State<_KeywordManagementDialog> {
-  final TextEditingController _controller = TextEditingController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
+// Apply only the edited words if settings were refreshed while editing.
+List<String> _mergeKeywordEdits(
+  List<String> initial,
+  List<String> draft,
+  List<String> current,
+) {
+  final removed = [...initial];
+  final added = [
+    for (final word in draft)
+      if (!removed.remove(word)) word,
+  ];
+  final next = [...current];
+  for (final word in removed) {
+    next.remove(word);
   }
-
-  @override
-  Widget build(BuildContext context) {
-    // 只需要在这里获取 Cubit
-    final globalSettingCubit = context.read<GlobalSettingCubit>();
-
-    return BlocBuilder<GlobalSettingCubit, GlobalSettingState>(
-      builder: (context, state) {
-        return TaskDialogSurface(
-          radius: 20,
-          child: Container(
-            width: double.maxFinite,
-            constraints: const BoxConstraints(maxWidth: 400),
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  t.settings.maskedKeywords,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  t.settings.maskedKeywordsSubtitle,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 20),
-                Container(
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceContainerHighest
-                        .withValues(alpha: 0.5),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  padding: const EdgeInsets.all(12),
-                  constraints: const BoxConstraints(
-                    minHeight: 120,
-                    maxHeight: 240,
-                  ),
-                  width: double.infinity,
-                  child: SingleChildScrollView(
-                    child: state.maskedKeywords.isEmpty
-                        ? Center(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 36),
-                              child: Text(
-                                t.settings.maskedKeywordsEmpty,
-                                style: const TextStyle(
-                                  color: Colors.grey,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ),
-                          )
-                        : Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: List.generate(
-                              state.maskedKeywords.length,
-                              (index) {
-                                final keyword = state.maskedKeywords[index];
-                                return Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 6,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.primaryContainer,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 280,
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Flexible(
-                                        child: Text(
-                                          keyword,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            color: Theme.of(
-                                              context,
-                                            ).colorScheme.onPrimaryContainer,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      MouseRegion(
-                                        cursor: SystemMouseCursors.click,
-                                        child: GestureDetector(
-                                          onTap: () {
-                                            globalSettingCubit.updateState(
-                                              (current) => current.copyWith(
-                                                maskedKeywords: [
-                                                  ...current.maskedKeywords,
-                                                ]..remove(keyword),
-                                              ),
-                                            );
-                                          },
-                                          child: Icon(
-                                            Icons.close,
-                                            size: 14,
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .onPrimaryContainer
-                                                .withValues(alpha: 0.7),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _controller,
-                        style: const TextStyle(fontSize: 14),
-                        decoration: InputDecoration(
-                          hintText: t.settings.maskedKeywordsInputHint,
-                          hintStyle: const TextStyle(fontSize: 14),
-                          filled: true,
-                          fillColor: Theme.of(context)
-                              .colorScheme
-                              .surfaceContainerHighest
-                              .withValues(alpha: 0.5),
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 12,
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: BorderSide.none,
-                          ),
-                        ),
-                        onSubmitted: (_) => _addKeyword(globalSettingCubit),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    IconButton.filledTonal(
-                      onPressed: () => _addKeyword(globalSettingCubit),
-                      icon: const Icon(Icons.add, size: 20),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 24,
-                        vertical: 12,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    child: Text(t.common.done),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
+  for (final word in added) {
+    if (!next.contains(word)) next.add(word);
   }
-
-  void _addKeyword(GlobalSettingCubit cubit) {
-    final text = _controller.text.trim();
-    if (text.isEmpty || cubit.state.maskedKeywords.contains(text)) return;
-    cubit.updateState(
-      (current) =>
-          current.copyWith(maskedKeywords: [...current.maskedKeywords, text]),
-    );
-    _controller.clear();
-  }
+  return next;
 }

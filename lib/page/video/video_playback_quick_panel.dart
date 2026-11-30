@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:scrollview_observer/scrollview_observer.dart';
 import 'package:zephyr/i18n/strings.g.dart';
 import 'package:zephyr/page/video/native_playback_session.dart';
+import 'package:zephyr/page/video/video_episode_picker.dart';
 import 'package:zephyr/page/video/video_picture_size.dart';
 import 'package:zephyr/page/video/video_playback_preferences.dart';
 import 'package:zephyr/page/video/video_selection_panel.dart';
@@ -50,6 +54,7 @@ class VideoPlaybackQuickPanel extends StatelessWidget {
     this.siteFeedback,
     this.side = false,
     this.episodePicker,
+    this.episodeSwitchFeedback,
     this.resourcePicker,
     this.floating = false,
     this.onAnalysis,
@@ -67,6 +72,7 @@ class VideoPlaybackQuickPanel extends StatelessWidget {
   final Widget? siteFeedback;
   final bool side;
   final Widget? episodePicker;
+  final VideoEpisodeSwitchFeedback? episodeSwitchFeedback;
   final Widget? resourcePicker;
   final bool floating;
   final VoidCallback? onAnalysis;
@@ -139,39 +145,6 @@ class VideoPlaybackQuickPanel extends StatelessWidget {
     return groups;
   }
 
-  Widget _playlistRow(NativeVideoCard card, int index) {
-    final current = card.isCurrent(session.watchUrl);
-    return ListTile(
-      key: ValueKey('video-playlist.entry.$index'),
-      minTileHeight: 48,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      leading: ClipRRect(
-        borderRadius: BorderRadius.circular(6),
-        child: SizedBox(
-          width: 56,
-          height: 36,
-          child: VideoThumbnail(
-            url: card.coverUrl?.toString() ?? '',
-            referrer: card.watchUrl,
-            cacheWidth: 168,
-            retryOnTap: false,
-          ),
-        ),
-      ),
-      title: Text(
-        card.title,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontWeight: current ? FontWeight.w600 : FontWeight.w500,
-        ),
-      ),
-      selected: current,
-      trailing: current ? const Icon(Icons.play_arrow_rounded) : null,
-      onTap: current || onEpisode == null ? null : () => onEpisode!(card),
-    );
-  }
-
   @override
   Widget build(BuildContext context) => VideoSelectionPanel(
     title: _title,
@@ -187,13 +160,10 @@ class VideoPlaybackQuickPanel extends StatelessWidget {
           section == VideoQuickSection.episodes && episodePicker != null
           ? episodePicker!
           : section == VideoQuickSection.episodes && session.isSitePlaylist
-          ? ListView.builder(
-              key: const PageStorageKey('video-quick.site-playlist'),
-              shrinkWrap: true,
-              padding: const EdgeInsets.only(bottom: 16),
-              itemCount: session.playbackEntries.length,
-              itemBuilder: (_, index) =>
-                  _playlistRow(session.playbackEntries[index], index),
+          ? _VideoSitePlaylist(
+              session: session,
+              onEpisode: onEpisode,
+              switchFeedback: episodeSwitchFeedback,
             )
           : ListView(
               key: PageStorageKey('video-quick.${section.name}'),
@@ -485,4 +455,145 @@ class VideoPlaybackQuickPanel extends StatelessWidget {
             ),
     ),
   );
+}
+
+class _VideoSitePlaylist extends StatefulWidget {
+  const _VideoSitePlaylist({
+    required this.session,
+    this.onEpisode,
+    this.switchFeedback,
+  });
+
+  final NativePlaybackSession session;
+  final ValueChanged<NativeVideoCard>? onEpisode;
+  final VideoEpisodeSwitchFeedback? switchFeedback;
+
+  @override
+  State<_VideoSitePlaylist> createState() => _VideoSitePlaylistState();
+}
+
+class _VideoSitePlaylistState extends State<_VideoSitePlaylist> {
+  final _scroll = ScrollController(keepScrollOffset: false);
+  final _listKey = GlobalKey();
+  final _feedbackRow = GlobalKey();
+  late final _observer = SliverObserverController(controller: _scroll);
+
+  @override
+  void initState() {
+    super.initState();
+    _revealCurrent();
+  }
+
+  @override
+  void didUpdateWidget(covariant _VideoSitePlaylist oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.session.watchUrl != oldWidget.session.watchUrl ||
+        widget.session.playbackEntries != oldWidget.session.playbackEntries) {
+      _revealCurrent();
+    } else if (widget.switchFeedback case final feedback?
+        when feedback.pending != oldWidget.switchFeedback?.pending ||
+            feedback.target.watchUrl !=
+                oldWidget.switchFeedback?.target.watchUrl) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (_feedbackRow.currentContext case final row?) {
+          unawaited(Scrollable.ensureVisible(row, alignment: .15));
+        }
+      });
+    }
+  }
+
+  void _revealCurrent() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final current = widget.session.watchUrl;
+      final index = widget.session.playbackEntries.indexWhere(
+        (card) => card.isCurrent(current),
+      );
+      if (index < 0 || _listKey.currentContext == null) return;
+      // Entries are built lazily and can grow to two lines with large text.
+      unawaited(
+        _observer.jumpTo(
+          index: index,
+          sliverContext: _listKey.currentContext,
+          alignment: .15,
+        ),
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Widget _playlistRow(NativeVideoCard card, int index) {
+    final current = card.isCurrent(widget.session.watchUrl);
+    final feedback = widget.switchFeedback;
+    final attempt = !current && feedback?.matches(card) == true
+        ? feedback
+        : null;
+    return ListTile(
+      key: ValueKey('video-playlist.entry.$index'),
+      minTileHeight: 48,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      leading: ClipRRect(
+        borderRadius: BorderRadius.circular(6),
+        child: SizedBox(
+          width: 56,
+          height: 36,
+          child: VideoThumbnail(
+            url: card.coverUrl?.toString() ?? '',
+            referrer: card.watchUrl,
+            cacheWidth: 168,
+            retryOnTap: false,
+          ),
+        ),
+      ),
+      title: Text(
+        card.title,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontWeight: current ? FontWeight.w600 : FontWeight.w500,
+        ),
+      ),
+      selected: current,
+      subtitle: attempt?.subtitle(),
+      trailing: current
+          ? const Icon(Icons.play_arrow_rounded)
+          : attempt?.action(),
+      onTap: current || attempt?.pending == true || widget.onEpisode == null
+          ? null
+          : attempt?.onAction ?? () => widget.onEpisode!(card),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cards = widget.session.playbackEntries;
+    return CustomScrollView(
+      controller: _scroll,
+      primary: false,
+      shrinkWrap: true,
+      semanticChildCount: cards.length,
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.only(bottom: 16),
+          sliver: SliverList.builder(
+            key: _listKey,
+            itemCount: cards.length,
+            itemBuilder: (_, index) {
+              final card = cards[index];
+              final row = _playlistRow(card, index);
+              return widget.switchFeedback?.matches(card) == true
+                  ? KeyedSubtree(key: _feedbackRow, child: row)
+                  : row;
+            },
+          ),
+        ),
+      ],
+    );
+  }
 }

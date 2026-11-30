@@ -1,9 +1,12 @@
+import 'package:auto_route/auto_route.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:zephyr/i18n/strings.g.dart';
 import 'package:zephyr/config/global/global_setting.dart';
+import 'package:zephyr/config/router/router.gr.dart'
+    show ComicInfoRoute, ComicInfoRouteArgs;
 import 'package:zephyr/main.dart' show objectbox;
 import 'package:zephyr/object_box/model.dart';
 import 'package:zephyr/page/comic_list/view/plugin_comic_grid_sliver.dart';
@@ -302,4 +305,80 @@ void main() {
       await settings.close();
     },
   );
+
+  testWidgets('a result route returns to the original search row mid-list', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final criteria = SearchCubit(const SearchStates());
+    final bloc = _FixtureSearchBloc()..show(criteria.state);
+    final settings = GlobalSettingCubit();
+    addTearDown(criteria.close);
+    addTearDown(bloc.close);
+    addTearDown(settings.close);
+    ComicInfoRouteArgs? opened;
+    final router = RootStackRouter.build(
+      routes: [
+        NamedRouteDef(
+          name: 'SearchResults',
+          path: '/',
+          builder: (_, _) => const SearchResultPage(searchEvent: SearchEvent()),
+        ),
+        NamedRouteDef(
+          name: ComicInfoRoute.name,
+          path: '/comic',
+          builder: (_, data) {
+            opened = data.argsAs<ComicInfoRouteArgs>();
+            return const Scaffold(body: Text('Opened search work'));
+          },
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      MultiBlocProvider(
+        providers: [
+          BlocProvider.value(value: criteria),
+          BlocProvider<SearchBloc>.value(value: bloc),
+          BlocProvider.value(value: settings),
+        ],
+        child: MaterialApp.router(routerConfig: router.config()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final list = find.byType(SourceSearchDetailList);
+    final position = tester
+        .widget<SourceSearchDetailList>(list)
+        .controller!
+        .position;
+    position.jumpTo(1600);
+    await tester.pumpAndSettle();
+    final tile = find.byType(SourceSearchDetailTile).hitTestable().first;
+    final item = tester.widget<SourceSearchDetailTile>(tile).entry;
+    final row = find.byKey(ValueKey('detail-${item.id}'));
+    final rowElement = tester.element(row);
+    final before = tester.getRect(row);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(find.text('Opened search work'), findsOneWidget);
+    expect(opened?.comicId, item.id);
+    expect(opened?.from, item.source);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(list, findsOneWidget);
+    expect(
+      tester.widget<SourceSearchDetailList>(list).controller!.position,
+      same(position),
+    );
+    expect(position.pixels, closeTo(1600, .1));
+    expect(tester.element(row), same(rowElement));
+    expect(tester.getRect(row), before);
+    expect(bloc.requests, isEmpty);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

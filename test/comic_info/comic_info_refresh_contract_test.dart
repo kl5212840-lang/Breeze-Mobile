@@ -100,7 +100,52 @@ void main() {
       expect(state.localStatus?.historySummary, startsWith('Chapter / 7 / '));
 
       expect(await bloc.refresh(_event('empty-detail-snapshot')), isTrue);
-      expect(bloc.state.localStatus, (isFavorite: false, historySummary: ''));
+      expect(bloc.state.localStatus, (
+        isFavorite: false,
+        historySummary: '',
+        cachedInfo: null,
+      ));
+    },
+  );
+
+  test(
+    'local favorite, history and notes are available before a failing remote read',
+    () async {
+      const id = 'comic-first-frame-local-cache';
+      objectbox.unifiedFavoriteBox.put(
+        createTestFavorite('fixture:$id')
+          ..source = 'fixture'
+          ..comicId = id
+          ..title = 'Saved work'
+          ..description = 'Saved description',
+      );
+      objectbox.unifiedHistoryBox.put(
+        reader_fixture.history(source: 'fixture', comicId: id, pageIndex: 8),
+      );
+      final pending = Completer<PluginComicDetail>();
+      final hub = ImageRecoveryHub(listenToPlatform: false);
+      final bloc = GetComicInfoBloc(
+        recoveryHub: hub,
+        readDetail: (_) => pending.future,
+      );
+      addTearDown(hub.dispose);
+      addTearDown(bloc.close);
+
+      final prefilled = bloc.stream.firstWhere(
+        (state) => state.localStatus != null,
+      );
+      final loaded = bloc.refresh(_event(id));
+      final initial = await prefilled;
+      expect(initial.status, GetComicInfoStatus.initial);
+      expect(initial.allInfo, isNull);
+      expect(initial.localStatus?.isFavorite, isTrue);
+      expect(initial.localStatus?.historySummary, startsWith('Chapter / 7 / '));
+      expect(initial.localStatus?.cachedInfo?.title, 'Saved work');
+      expect(initial.localStatus?.cachedInfo?.description, 'Saved description');
+      pending.completeError(const FormatException('Invalid response'));
+      expect(await loaded, isFalse);
+      expect(bloc.state.status, GetComicInfoStatus.failure);
+      expect(bloc.state.localStatus, initial.localStatus);
     },
   );
 

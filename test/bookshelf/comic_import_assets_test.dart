@@ -2,11 +2,17 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show ExternalLibrary;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:zephyr/main.dart';
+import 'package:zephyr/page/bookshelf/method/comic_archive_existing_download.dart';
 import 'package:zephyr/page/bookshelf/method/import_comic.dart';
+import 'package:zephyr/page/bookshelf/method/local_comic_import.dart';
 import 'package:zephyr/service/download/download_asset_store.dart';
+import 'package:zephyr/src/rust/api/simple.dart';
+import 'package:zephyr/src/rust/compressed/compressed.dart';
 import 'package:zephyr/src/rust/frb_generated.dart';
 import 'package:zephyr/type/enum.dart';
 
@@ -114,6 +120,78 @@ void main() {
     RustLib.dispose();
     await TestObjectBoxHelper.tearDownTestObjectBox();
   });
+
+  final nativeLibrary =
+      Platform.environment['BREEZE_LOCAL_COMIC_NATIVE_LIBRARY'];
+  test(
+    'download copy ZIP opens only an exact readable match and can also stay local',
+    () async {
+      RustLib.dispose();
+      await RustLib.init(externalLibrary: ExternalLibrary.open(nativeLibrary!));
+      final png = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jVxkAAAAASUVORK5CYII=',
+      );
+      final sourceFolder = await _writeExport(pageBytes: png);
+      final original = await importComicFromDirectory(sourceFolder.path);
+      final publishedFile = File((await page.findExistingDownload())!.path);
+      Future<String> makeZip(String name, {String? source}) async {
+        final target = p.join(sourceFolder.path, '$name.cbz');
+        final manifest = jsonEncode({
+          if (source != null) ...{
+            'scope': 'downloaded-files-only',
+            'source': source,
+            'comicId': original.comicId,
+            'chapters': [
+              {
+                'name': '第一章',
+                'files': 1,
+              },
+            ],
+          },
+        });
+        await packFolderZip(
+          destPath: target,
+          packInfo: PackInfo(
+            comicInfoString: manifest,
+            processedComicInfoString: manifest,
+            originalImagePaths: [publishedFile.path],
+            packImagePaths: ['第一章/001.png'],
+          ),
+        );
+        return target;
+      }
+
+      expect(
+        await findExistingComicForArchive(await makeZip('ordinary')),
+        isNull,
+      );
+      expect(
+        await findExistingComicForArchive(
+          await makeZip('other-site', source: 'another-source'),
+        ),
+        isNull,
+      );
+      final archive = await makeZip('renamed-export', source: original.source);
+      expect(
+        (await findExistingComicForArchive(archive))?.uniqueKey,
+        '$_source:$_comicId',
+      );
+      expect(objectbox.unifiedDownloadBox.count(), 1);
+
+      final copy = await importLocalComic(archive, directory: false);
+      expect(copy.source, localComicSource);
+      expect(objectbox.unifiedDownloadBox.count(), 2);
+      await expectLater(
+        importLocalComic(archive, directory: false),
+        throwsA(isA<LocalComicDuplicate>()),
+      );
+      expect(await publishedFile.readAsBytes(), png);
+
+      await publishedFile.delete();
+      expect(await findExistingComicForArchive(archive), isNull);
+    },
+    skip: nativeLibrary == null,
+  );
 
   test(
     'first import stores cover and page in their readable locations',

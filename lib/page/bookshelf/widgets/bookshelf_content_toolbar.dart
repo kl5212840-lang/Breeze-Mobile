@@ -45,6 +45,7 @@ class BookshelfContentToolbar extends StatelessWidget {
     this.collectionPageTitle,
     this.keyPrefix = 'shelf',
     this.horizontalInset = CollectionToolbarMetrics.sourceContentInset,
+    this.wrapTitle,
   });
   final String title, subtitle, keyPrefix;
   final String? folderRootLabel, collectionPageTitle;
@@ -65,6 +66,7 @@ class BookshelfContentToolbar extends StatelessWidget {
   final bool Function()? canRun;
   final Widget? privacyAction;
   final double horizontalInset;
+  final Widget Function(Text)? wrapTitle;
 
   @override
   Widget build(BuildContext context) {
@@ -185,10 +187,18 @@ class BookshelfContentToolbar extends StatelessWidget {
                 light: false,
                 hostPresentation: true,
                 selectAfterDismissal: {
-                  if (options.containsKey(collectionCoverSettingsAction))
+                  for (final command in const {
+                    '__new',
+                    '__sort',
+                    '__rename',
+                    '__delete',
+                    'import-local',
+                    'import',
+                    ...helpKeys,
                     collectionCoverSettingsAction,
-                  if (options.containsKey(sourceSettingsMenuAction))
                     sourceSettingsMenuAction,
+                  })
+                    if (options.containsKey(command)) command,
                 },
                 options: options,
                 optionIcons: {
@@ -310,6 +320,12 @@ class BookshelfContentToolbar extends StatelessWidget {
     final hasCaption = title.isNotEmpty || subtitle.isNotEmpty;
     final theme = Theme.of(context);
     final folder = onBack != null && folderRootLabel != null;
+    final label = Text(
+      title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: folder ? theme.textTheme.titleSmall : theme.textTheme.bodyMedium,
+    );
     final caption = Align(
       alignment: AlignmentDirectional.centerStart,
       child: Wrap(
@@ -321,14 +337,7 @@ class BookshelfContentToolbar extends StatelessWidget {
             Tooltip(
               message: title,
               excludeFromSemantics: true,
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: folder
-                    ? theme.textTheme.titleSmall
-                    : theme.textTheme.bodyMedium,
-              ),
+              child: wrapTitle?.call(label) ?? label,
             ),
           if (subtitle.isNotEmpty)
             Text(

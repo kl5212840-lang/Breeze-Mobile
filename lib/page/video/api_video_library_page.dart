@@ -1,3 +1,4 @@
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 import 'package:zephyr/page/search_result/widgets/source_page_jump.dart';
 import 'package:zephyr/widgets/collection_toolbar_metrics.dart';
 import 'package:zephyr/widgets/collection_results_row.dart';
@@ -171,6 +172,7 @@ class ApiVideoLibraryPage extends StatefulWidget {
     Future<OmoNetworkContext?>? borrowedNetwork,
     this.bookshelfItem,
     this.bookshelfResume,
+    this.coverTransition,
     this.forDownloadRecovery = false,
     this.requireExactResume = false,
     this.embedded = false,
@@ -198,6 +200,7 @@ class ApiVideoLibraryPage extends StatefulWidget {
   final String initialSection;
   final ApiVideoItem? bookshelfItem;
   final Uri? bookshelfResume;
+  final ShelfCoverTransition? coverTransition;
   final bool forDownloadRecovery, requireExactResume;
   @override
   State<ApiVideoLibraryPage> createState() => _ApiVideoLibraryPageState();
@@ -935,6 +938,7 @@ class _ApiVideoLibraryPageState extends State<ApiVideoLibraryPage>
     ApiVideoItem item, {
     Uri? resume,
     bool requireExactResume = false,
+    ShelfCoverTransition? coverTransition,
   }) async {
     // The detail page shares this request/cache. Record only the explicit
     // opened item's public detail; never crawl unvisited rows for filtering.
@@ -949,11 +953,21 @@ class _ApiVideoLibraryPageState extends State<ApiVideoLibraryPage>
           initialItem: item,
           resume: resume,
           requireExactResume: requireExactResume,
+          coverTransition: coverTransition,
           siteClient: _site,
         ),
       ),
     );
   }
+
+  Future<void> _openCover(ApiVideoItem item, ShelfCoverTransition? cover) =>
+      _open(item, coverTransition: cover);
+
+  Future<void> _openRecordedCover(
+    ApiVideoItem item,
+    Uri resume,
+    ShelfCoverTransition? cover,
+  ) => _open(item, resume: resume, coverTransition: cover);
 
   void _onDestinationSelected(int index) {
     if (index != _tab) {
@@ -1022,6 +1036,9 @@ class _ApiVideoLibraryPageState extends State<ApiVideoLibraryPage>
             posterAspectRatio: _repository.capabilities.posterAspectRatio,
             mode: mode,
             onOpen: (item, resume) => _open(item, resume: resume),
+            onOpenWithCover: _repository.capabilities.animePresentation
+                ? _openRecordedCover
+                : null,
           ),
         ),
       ),
@@ -1047,6 +1064,9 @@ class _ApiVideoLibraryPageState extends State<ApiVideoLibraryPage>
               source: _repository.source,
               mode: mode,
               onOpen: _open,
+              onOpenWithCover: _repository.capabilities.animePresentation
+                  ? _openCover
+                  : null,
               repository: _repository,
               onExplore: () {
                 Navigator.of(context).pop();
@@ -1082,6 +1102,9 @@ class _ApiVideoLibraryPageState extends State<ApiVideoLibraryPage>
                 source: _repository.source,
                 mode: mode,
                 onOpen: _open,
+                onOpenWithCover: _repository.capabilities.animePresentation
+                    ? _openCover
+                    : null,
                 importing: selecting,
                 onImportMode: (value) => update(() => selecting = value),
                 onImported: () => update(() => selecting = false),
@@ -1090,6 +1113,28 @@ class _ApiVideoLibraryPageState extends State<ApiVideoLibraryPage>
           ),
         ),
       ),
+    );
+  }
+
+  Future<void> _openSiteEntry(
+    OmoHistoryEntry entry, [
+    ShelfCoverTransition? cover,
+  ]) async {
+    if (!mounted ||
+        entry.url.origin != _repository.home.origin ||
+        entry.url.scheme != 'https' ||
+        entry.url.userInfo.isNotEmpty ||
+        (entry.resume == null &&
+            !RegExp(
+              r'^/anime/[a-f0-9]{16,64}\.html$',
+            ).hasMatch(entry.url.path))) {
+      throw const FormatException('History episode unavailable');
+    }
+    await _open(
+      entry.item,
+      resume: entry.resume,
+      requireExactResume: entry.resume != null,
+      coverTransition: cover,
     );
   }
 
@@ -1102,23 +1147,8 @@ class _ApiVideoLibraryPageState extends State<ApiVideoLibraryPage>
       child: OmoNativeHistoryScope(
         source: _repository.source,
         mode: _modeFor('history'),
-        openEntry: (entry) async {
-          if (!mounted ||
-              entry.url.origin != _repository.home.origin ||
-              entry.url.scheme != 'https' ||
-              entry.url.userInfo.isNotEmpty ||
-              (entry.resume == null &&
-                  !RegExp(
-                    r'^/anime/[a-f0-9]{16,64}\.html$',
-                  ).hasMatch(entry.url.path))) {
-            throw const FormatException('History episode unavailable');
-          }
-          await _open(
-            entry.item,
-            resume: entry.resume,
-            requireExactResume: entry.resume != null,
-          );
-        },
+        openEntry: _openSiteEntry,
+        openEntryWithCover: _openSiteEntry,
         child: _buildPage(context),
       ),
     ),
@@ -1228,6 +1258,7 @@ class _ApiVideoLibraryPageState extends State<ApiVideoLibraryPage>
                 repository: _repository,
                 initialItem: widget.bookshelfItem!,
                 resume: widget.bookshelfResume,
+                coverTransition: widget.coverTransition,
                 forDownloadRecovery: widget.forDownloadRecovery,
                 requireExactResume: widget.requireExactResume,
                 siteClient: _site,
@@ -1527,8 +1558,7 @@ class _ApiVideoLibraryPageState extends State<ApiVideoLibraryPage>
                             browseUrl: _browseUrl,
                             onOpen: _open,
                             onClearQuery: _clearCatalogQuery,
-                            onResume: (item, resume) =>
-                                _open(item, resume: resume),
+                            onResume: _open,
                             separateRecommendationTabs: _showOmoRecommendations,
                           )
                         else
@@ -1573,6 +1603,7 @@ class _ApiVideoLibraryPageState extends State<ApiVideoLibraryPage>
                                             unawaited(_localFavorites()),
                                         onOpen: (item) =>
                                             unawaited(_open(item)),
+                                        onOpenWithCover: _openCover,
                                       ),
                                   onSiteFollows: () => _siteFollows(),
                                 )
@@ -1591,6 +1622,10 @@ class _ApiVideoLibraryPageState extends State<ApiVideoLibraryPage>
                               source: _repository.source,
                               mode: _modeFor('favorite'),
                               onOpen: _open,
+                              onOpenWithCover:
+                                  _repository.capabilities.animePresentation
+                                  ? _openCover
+                                  : null,
                               repository: _repository,
                               active: widget.active && _tab == 1,
                               tabReselectEnabled:
@@ -1626,6 +1661,10 @@ class _ApiVideoLibraryPageState extends State<ApiVideoLibraryPage>
                               mode: _modeFor('history'),
                               onOpen: (item, resume) =>
                                   _open(item, resume: resume),
+                              onOpenWithCover:
+                                  _repository.capabilities.animePresentation
+                                  ? _openRecordedCover
+                                  : null,
                             )
                           else
                             const SizedBox.shrink(),
@@ -1729,7 +1768,7 @@ class _ApiRecommendationTab extends StatefulWidget {
   final ApiVideoView mode;
   final Widget layout;
   final bool active;
-  final Future<void> Function(ApiVideoItem, {Uri? resume}) onOpen;
+  final _OpenApiVideoItem onOpen;
   final ValueChanged<ApiVideoItem> onDetailLoaded;
 
   @override
@@ -1825,9 +1864,9 @@ class _ApiRecommendationTabState extends State<_ApiRecommendationTab> {
         setState(() => _choices = choices);
       }
     },
-    onOpen: (item) => widget.onOpen(item),
+    onOpen: widget.onOpen,
     onClearQuery: () {},
-    onResume: (item, resume) => widget.onOpen(item, resume: resume),
+    onResume: widget.onOpen,
   );
 
   Widget _recommendations() {
@@ -1974,6 +2013,13 @@ Future<String?> _chooseCatalogGroup(
   ),
 );
 
+typedef _OpenApiVideoItem =
+    Future<void> Function(
+      ApiVideoItem, {
+      Uri? resume,
+      ShelfCoverTransition? coverTransition,
+    });
+
 class _ApiCatalog extends StatefulWidget {
   const _ApiCatalog({
     super.key,
@@ -2027,9 +2073,9 @@ class _ApiCatalog extends StatefulWidget {
   final String initialType;
   final bool showFilters;
   final bool separateRecommendationTabs;
-  final Future<void> Function(ApiVideoItem) onOpen;
+  final _OpenApiVideoItem onOpen;
   final VoidCallback onClearQuery;
-  final Future<void> Function(ApiVideoItem, Uri) onResume;
+  final _OpenApiVideoItem onResume;
   @override
   State<_ApiCatalog> createState() => _ApiCatalogState();
 }
@@ -3050,7 +3096,14 @@ class _ApiCatalogState extends State<_ApiCatalog> {
             home: widget.repository.home,
             itemNamespace: widget.repository.capabilities.itemNamespace,
             posterAspectRatio: widget.repository.capabilities.posterAspectRatio,
-            onOpen: widget.onResume,
+            onOpen: (item, resume) => widget.onResume(item, resume: resume),
+            onOpenWithCover: widget.repository.capabilities.animePresentation
+                ? (item, resume, cover) => widget.onResume(
+                    item,
+                    resume: resume,
+                    coverTransition: cover,
+                  )
+                : null,
           ),
         if (!toolbarUsesCategories && categoryStrip != null)
           Padding(
@@ -3360,6 +3413,9 @@ class _ApiCatalogState extends State<_ApiCatalog> {
                   '${widget.repository.capabilities.itemNamespace}|library|'
                   '${widget.query}|$_type|$_year|$_recent|$_hasLocalConditions|$_numberedJumpRevision',
               onOpen: (item) => unawaited(widget.onOpen(item)),
+              onOpenWithCover: widget.repository.capabilities.animePresentation
+                  ? (item, cover) => widget.onOpen(item, coverTransition: cover)
+                  : null,
               onNearEnd: visibleItems.isEmpty || _hasLocalConditions
                   ? null
                   : () => _load(append: true),

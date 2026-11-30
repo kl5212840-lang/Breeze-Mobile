@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:zephyr/config/global/global_setting.dart';
 import 'package:zephyr/i18n/strings.g.dart';
 import 'package:zephyr/page/setting/common/setting_ui.dart';
+import 'package:zephyr/widgets/interface_symbol.dart';
 import 'package:zephyr/widgets/toast.dart';
 
 @RoutePage()
@@ -27,9 +28,11 @@ class BookshelfDefaultSectionTile extends StatelessWidget {
     final index = cubit.state.bookshelfSetting.homePageIndex == 1 ? 1 : 0;
 
     return SettingChoiceTile<int>(
-      leading: const Icon(Icons.home_outlined),
+      leading: const InterfaceSymbol(
+        symbol: 'books.vertical',
+        fallback: Icons.shelves,
+      ),
       title: t.settings.bookshelfHomePage,
-      description: t.settings.bookshelfScope,
       value: index,
       items: {0: t.bookshelf.favorite, 1: t.bookshelf.history},
       onChanged: (int value) {

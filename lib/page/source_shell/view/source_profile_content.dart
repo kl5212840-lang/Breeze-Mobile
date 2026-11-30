@@ -21,6 +21,8 @@ import 'package:zephyr/plugin/bridge/plugin_config_bridge.dart';
 import 'package:zephyr/page/account/plugin_saved_accounts_page.dart';
 import 'package:zephyr/page/account/plugin_account_avatar_button.dart';
 import 'package:zephyr/page/account/plugin_account_avatar_frame.dart';
+import 'package:zephyr/page/account/plugin_profile_actions.dart';
+import 'package:zephyr/page/account/plugin_profile_header.dart';
 import 'package:zephyr/page/video/native_video_controls.dart';
 import 'package:zephyr/page/source_shell/models/source_video_module.dart';
 import 'package:zephyr/page/source_shell/view/source_profile_video_records.dart';
@@ -49,7 +51,6 @@ import 'package:zephyr/page/source_shell/view/source_profile_records_view.dart';
 import 'package:zephyr/page/source_shell/view/source_notifications_view.dart';
 import 'package:zephyr/page/source_shell/view/source_jm_account_collections.dart';
 import 'package:zephyr/util/text/chinese_convert.dart';
-import 'package:zephyr/page/video/video_interaction.dart';
 import 'package:zephyr/page/video/video_native_navigation.dart';
 import 'package:zephyr/service/download/download_asset_store.dart';
 import 'package:zephyr/type/enum.dart';
@@ -57,6 +58,7 @@ import 'package:zephyr/util/error_filter.dart';
 import 'package:zephyr/util/json/json_value.dart';
 import 'package:zephyr/widgets/comic_entry/models/models.dart';
 import 'package:zephyr/widgets/comic_simplify_entry/cover.dart';
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 import 'package:zephyr/widgets/toast.dart';
 import 'package:zephyr/service/local_appearance_images.dart';
 import 'package:zephyr/widgets/local_appearance_image_picker.dart';
@@ -487,9 +489,13 @@ class _ProfileBodyState extends State<_ProfileBody> {
 
   bool _loadFailed = false;
   int _avatarRevision = 0;
+  bool get _canEditAppearance =>
+      !_appearanceBusy && !_editing && !_choosingAvatar && !_profileSheetOpen;
+
   bool get _canOpenAccount =>
       widget.accountSettingsEnabled &&
       !_openingLogin &&
+      !_appearanceBusy &&
       !_editing &&
       !_choosingAvatar &&
       !_profileSheetOpen &&
@@ -587,7 +593,9 @@ class _ProfileBodyState extends State<_ProfileBody> {
     _cloudSnapshotSubscription = JmCollectionSnapshots.instance.changes.listen(
       _applyCloudSnapshot,
     );
-    if (_brandHero) _loadAppearance();
+    if (LocalAppearanceImages.profileWallpaperKey(widget.source) != null) {
+      _loadAppearance();
+    }
     _syncBackController();
     _refreshRemoteProfile();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1380,7 +1388,7 @@ class _ProfileBodyState extends State<_ProfileBody> {
               ? _genericHero(colors)
               : widget.profileKind == 'jm'
               ? _jmHero(colors)
-              : _hero(colors),
+              : _bikaHero(colors),
           if (widget.profileKind != 'jm' &&
               _account != null &&
               widget.checkinFunction.isNotEmpty)
@@ -1755,43 +1763,46 @@ class _ProfileBodyState extends State<_ProfileBody> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              _accountAvatar(account, colors.primary, size: 48),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      account?.name.isNotEmpty == true
-                          ? account!.name
-                          : widget.sourceName.isEmpty
-                          ? t.sourceShell.account
-                          : t.sourceProfile.accountName(
-                              name: widget.sourceName,
-                            ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      _loading
-                          ? t.sourceProfile.readingAccount
-                          : _loadFailed
-                          ? t.sourceProfile.profileUnavailable
-                          : account == null
-                          ? t.sourceProfile.signInForFavorites
-                          : t.videoSource.signedIn,
-                      style: TextStyle(color: colors.onSurfaceVariant),
-                    ),
-                  ],
+          PluginProfileHeader(
+            source: widget.source,
+            compactAvatarSize: 48,
+            onWallpaperPressed: _openAppearanceMenu,
+            wallpaperEnabled: _canEditAppearance,
+            wallpaperActionKey: const ValueKey('profile-wallpaper-action'),
+            portraitBuilder: (size) => _accountAvatar(
+              account,
+              colors.primary,
+              size: size,
+              glassRim: true,
+            ),
+            details: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  account?.name.isNotEmpty == true
+                      ? account!.name
+                      : widget.sourceName.isEmpty
+                      ? t.sourceShell.account
+                      : t.sourceProfile.accountName(name: widget.sourceName),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 4),
+                Text(
+                  _loading
+                      ? t.sourceProfile.readingAccount
+                      : _loadFailed
+                      ? t.sourceProfile.profileUnavailable
+                      : account == null
+                      ? t.sourceProfile.signInForFavorites
+                      : t.videoSource.signedIn,
+                  style: TextStyle(color: colors.onSurfaceVariant),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 12),
           Wrap(
@@ -1984,48 +1995,52 @@ class _ProfileBodyState extends State<_ProfileBody> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              SizedBox(
-                key: const ValueKey('profile-account-avatar'),
-                child: _accountAvatar(account, colors.primary, size: 64),
+          PluginProfileHeader(
+            source: widget.source,
+            compactAvatarSize: 64,
+            onWallpaperPressed: _openAppearanceMenu,
+            wallpaperEnabled: _canEditAppearance,
+            wallpaperActionKey: const ValueKey('profile-wallpaper-action'),
+            portraitBuilder: (size) => SizedBox(
+              key: const ValueKey('profile-account-avatar'),
+              child: _accountAvatar(
+                account,
+                colors.primary,
+                size: size,
+                glassRim: true,
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      account?.name.isNotEmpty == true
-                          ? account!.name
-                          : t.sourceProfile.jmAccount,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    if (account == null)
-                      Text(
-                        _loading
-                            ? t.sourceProfile.readingAccount
-                            : t.sourceProfile.jmSignInHint,
-                        style: secondary,
-                      )
-                    else if (details.isNotEmpty)
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 2,
-                        children: [
-                          for (final value in details)
-                            Text(value, style: secondary),
-                        ],
-                      ),
-                  ],
+            ),
+            details: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  account?.name.isNotEmpty == true
+                      ? account!.name
+                      : t.sourceProfile.jmAccount,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-              ),
-            ],
+                if (account == null)
+                  Text(
+                    _loading
+                        ? t.sourceProfile.readingAccount
+                        : t.sourceProfile.jmSignInHint,
+                    style: secondary,
+                  )
+                else if (details.isNotEmpty)
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 2,
+                    children: [
+                      for (final value in details)
+                        Text(value, style: secondary),
+                    ],
+                  ),
+              ],
+            ),
           ),
           const SizedBox(height: 8),
           _checkinControls(colors, compact: true),
@@ -2039,193 +2054,104 @@ class _ProfileBodyState extends State<_ProfileBody> {
     );
   }
 
-  Widget _hero(ColorScheme colors) {
-    return ValueListenableBuilder<Map<String, String>>(
-      valueListenable: LocalAppearanceImages.instance.paths,
-      builder: (context, paths, _) {
-        final path = _brandHero ? paths['profile:${widget.source}'] : null;
-        final account = _account;
-        final heroColor = Theme.of(context).brightness == Brightness.dark
-            ? const Color(0xFF8F405F)
-            : const Color(0xFFE58EB6);
-        const foreground = Colors.white;
-        final content = Container(
-          width: double.infinity,
-          color: heroColor,
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-          child: Column(
-            children: [
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  onPressed:
-                      _editing ||
-                          _choosingAvatar ||
-                          _appearanceBusy ||
-                          _profileSheetOpen
-                      ? null
-                      : _openAppearanceMenu,
-                  icon: Icon(
-                    Icons.wallpaper_outlined,
-                    size: 18,
-                    color: foreground,
-                  ),
-                  label: Text(
-                    t.coverPrivacy.wallpaper,
-                    style: TextStyle(color: foreground),
-                  ),
-                ),
-              ),
-              Text(
-                account?.level == null
-                    ? t.sourceProfile.bikaAccount
-                    : 'Lv. ${account!.level}',
-                style: TextStyle(
-                  color: foreground,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Stack(
-                children: [
-                  _accountAvatar(account, foreground, size: 108, ring: true),
-                  if (account != null && widget.avatarUploadFunction.isNotEmpty)
-                    Positioned(
-                      right: 0,
-                      bottom: 0,
-                      child: SizedBox.square(
-                        dimension: 44,
-                        child: IconButton(
-                          key: const ValueKey('profile-avatar-camera'),
-                          tooltip: t.sourceShell.changeAvatar,
-                          onPressed: _canOpenAccount ? _changeAvatar : null,
-                          icon: CircleAvatar(
-                            radius: 15,
-                            backgroundColor: colors.surface,
-                            child: Icon(
-                              Icons.camera_alt_outlined,
-                              size: 17,
-                              color: colors.onSurface,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 13),
-              if (_loading && account == null)
-                Text(t.common.loading, style: TextStyle(color: foreground))
-              else if (account == null) ...[
-                Text(
-                  _loadFailed
-                      ? t.sourceProfile.profileUnavailable
-                      : t.videoSource.notSignedIn,
-                  style: TextStyle(
-                    color: foreground,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+  Widget _bikaHero(ColorScheme colors) {
+    final account = _account;
+    return Padding(
+      padding: PluginProfileHeader.pageInsets,
+      child: PluginProfileHeader(
+        source: widget.source,
+        compactAvatarSize: 84,
+        portraitBuilder: (size) =>
+            _accountAvatar(account, colors.primary, size: size, glassRim: true),
+        details: _bikaProfileDetails(Theme.of(context), account),
+        onWallpaperPressed: _openAppearanceMenu,
+        wallpaperEnabled: _canEditAppearance,
+        wallpaperActionKey: const ValueKey('profile-wallpaper-action'),
+      ),
+    );
+  }
+
+  Widget _bikaProfileDetails(ThemeData theme, _Account? account) {
+    final secondary = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          account?.name.isNotEmpty == true
+              ? account!.name
+              : t.sourceProfile.bikaAccount,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        if (account == null) ...[
+          const SizedBox(height: 4),
+          Text(
+            _loading
+                ? t.common.loading
+                : _loadFailed
+                ? t.sourceProfile.profileUnavailable
+                : t.videoSource.notSignedIn,
+            style: secondary,
+          ),
+          if (!_loading)
+            Wrap(
+              spacing: 8,
+              children: [
                 TextButton(
                   onPressed: _loadFailed ? _refreshPage : _loginAndReload,
                   child: Text(
                     _loadFailed
                         ? t.sourceProfile.retryProfile
                         : t.sourceProfile.bikaSignIn,
-                    style: TextStyle(color: foreground),
                   ),
                 ),
                 if (_loadFailed)
                   TextButton(
                     onPressed: _loginAndReload,
-                    child: Text(
-                      t.sourceProfile.signInAgain,
-                      style: TextStyle(color: foreground),
-                    ),
+                    child: Text(t.sourceProfile.signInAgain),
                   ),
-              ] else ...[
-                Text(
-                  account.name,
-                  style: TextStyle(
-                    color: foreground,
-                    fontSize: 21,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                if (account.title.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: colors.surface.withValues(alpha: 0.85),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 11,
-                        vertical: 4,
-                      ),
-                      child: Text(
-                        account.title,
-                        style: TextStyle(
-                          color: colors.primary,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-                if (account.slogan.isNotEmpty) ...[
-                  const SizedBox(height: 9),
-                  Text(
-                    account.slogan,
-                    key: const ValueKey('profile-slogan'),
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: foreground.withValues(alpha: 0.87)),
-                  ),
-                ],
               ],
-              if (_loadFailed && account != null) ...[
-                const SizedBox(height: 8),
-                TextButton(
-                  onPressed: _refreshPage,
-                  child: Text(
-                    t.sourceProfile.profileLoadFailedRetry,
-                    style: TextStyle(color: foreground),
-                  ),
+            ),
+        ] else ...[
+          if (account.level != null || account.title.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 2,
+                children: [
+                  if (account.level != null)
+                    Text('Lv. ${account.level}', style: secondary),
+                  if (account.title.isNotEmpty)
+                    Text(account.title, style: secondary),
+                ],
+              ),
+            ),
+          if (account.slogan.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                account.slogan,
+                key: const ValueKey('profile-slogan'),
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurface,
                 ),
-              ],
-            ],
-          ),
-        );
-        if (path == null) return content;
-        return ClipRect(
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: Image.file(
-                  File(path),
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => ColoredBox(color: heroColor),
-                ),
               ),
-              const Positioned.fill(
-                child: ColoredBox(color: Color(0x99000000)),
-              ),
-              // Keep all account text, avatar and edit controls above the tint.
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-                child: content.child,
-              ),
-            ],
-          ),
-        );
-      },
+            ),
+          if (_loadFailed)
+            TextButton(
+              onPressed: _refreshPage,
+              child: Text(t.sourceProfile.profileLoadFailedRetry),
+            ),
+        ],
+      ],
     );
   }
 
@@ -2233,12 +2159,12 @@ class _ProfileBodyState extends State<_ProfileBody> {
     _Account? account,
     Color foreground, {
     required double size,
-    bool ring = false,
+    bool glassRim = false,
   }) => PluginAccountAvatarButton(
     key: const ValueKey('profile-own-avatar'),
     size: size,
     hasAccount: account != null,
-    flatRingColor: ring ? foreground.withValues(alpha: .25) : null,
+    glassRim: glassRim,
     label: account == null ? t.plugin.accountLogin : t.videoSiteAccount.title,
     onPressed: _canOpenAccount ? _openAccountDetails : null,
     child: _avatar(account, foreground),
@@ -2291,26 +2217,28 @@ class _ProfileBodyState extends State<_ProfileBody> {
       await Navigator.of(context, rootNavigator: true).push<void>(
         MaterialPageRoute<void>(
           settings: const RouteSettings(name: 'breeze.source.comic.records'),
-          builder: (routeContext) => InheritedTheme.captureAll(
-            origin,
-            SourceExperienceBoundary(
-              source: source,
-              builder: (_) => BlocProvider(
-                create: (_) {
-                  final scope = SearchStatusState(sources: sources);
-                  return BookshelfSearchCubit(
-                    favorite: scope,
-                    history: scope,
-                    download: scope,
-                  );
-                },
-                child: _SourceComicRecordsDestination(
-                  source: source,
-                  sourceName: sourceName,
-                  mode: mode,
-                  jmCollection: jmCollection,
-                  initialEntries: initialEntries,
-                  read: () => loadSourceProfileRecords(sources).of(mode),
+          builder: (routeContext) => CoverTransitionSourceHost(
+            child: InheritedTheme.captureAll(
+              origin,
+              SourceExperienceBoundary(
+                source: source,
+                builder: (_) => BlocProvider(
+                  create: (_) {
+                    final scope = SearchStatusState(sources: sources);
+                    return BookshelfSearchCubit(
+                      favorite: scope,
+                      history: scope,
+                      download: scope,
+                    );
+                  },
+                  child: _SourceComicRecordsDestination(
+                    source: source,
+                    sourceName: sourceName,
+                    mode: mode,
+                    jmCollection: jmCollection,
+                    initialEntries: initialEntries,
+                    read: () => loadSourceProfileRecords(sources).of(mode),
+                  ),
                 ),
               ),
             ),
@@ -2470,25 +2398,19 @@ class _ProfileBodyState extends State<_ProfileBody> {
   }
 
   Future<void> _openAppearanceMenu() async {
-    final path =
-        LocalAppearanceImages.instance.paths.value['profile:${widget.source}'];
-    final remove = await _showProfileActions<bool>(
-      title: t.omoAccount.localAppearance,
-      rows: (sheetContext) => [
-        ListTile(
-          leading: const Icon(Icons.wallpaper_outlined),
-          title: Text(t.coverPrivacy.wallpaper),
-          onTap: () => Navigator.pop(sheetContext, false),
-        ),
-        if (path != null)
-          ListTile(
-            leading: const Icon(Icons.delete_outline),
-            title: Text(t.coverPrivacy.wallpaperRemove),
-            onTap: () => Navigator.pop(sheetContext, true),
-          ),
-      ],
-    );
-    if (mounted && remove != null) await _changeWallpaper(remove: remove);
+    if (!_canEditAppearance) return;
+    final source = widget.source, epoch = _accountEpoch;
+    setState(() => _appearanceBusy = true);
+    try {
+      await editPluginProfileWallpaper(
+        context: context,
+        source: source,
+        canCommit: () =>
+            mounted && widget.source == source && _accountEpoch == epoch,
+      );
+    } finally {
+      if (mounted) setState(() => _appearanceBusy = false);
+    }
   }
 
   Future<T?> _showProfileActions<T>({
@@ -2497,74 +2419,14 @@ class _ProfileBodyState extends State<_ProfileBody> {
   }) async {
     if (_profileSheetOpen) return null;
     setState(() => _profileSheetOpen = true);
-    ModalRoute<T>? route;
     try {
-      final action = await showVideoTaskSheet<T>(
+      return await showPluginProfileActions<T>(
         context: context,
-        builder: (sheetContext) {
-          route = ModalRoute.of<T>(sheetContext);
-          return SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ListTile(
-                  title: Text(title),
-                  trailing: IconButton(
-                    tooltip: t.common.close,
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.pop(sheetContext),
-                  ),
-                ),
-                ...rows(sheetContext),
-                const SizedBox(height: 12),
-              ],
-            ),
-          );
-        },
+        title: title,
+        rows: rows,
       );
-      await route?.completed;
-      return action;
     } finally {
       if (mounted) setState(() => _profileSheetOpen = false);
-    }
-  }
-
-  Future<void> _changeWallpaper({bool remove = false}) async {
-    if (!_brandHero || _appearanceBusy || _editing || _choosingAvatar) return;
-    final source = widget.source;
-    final epoch = _accountEpoch;
-    setState(() => _appearanceBusy = true);
-    try {
-      if (remove) {
-        final key = 'profile:$source';
-        final previous = LocalAppearanceImages.instance.paths.value[key];
-        if (previous == null) return;
-        final confirmed = await confirmLocalAppearanceImageRemoval(
-          context,
-          title: t.coverPrivacy.wallpaperRemoveConfirmTitle,
-          description: t.coverPrivacy.wallpaperRemoveConfirm,
-        );
-        if (!confirmed ||
-            !mounted ||
-            widget.source != source ||
-            epoch != _accountEpoch) {
-          return;
-        }
-        await LocalAppearanceImages.instance.removeIfUnchanged(key, previous);
-      } else {
-        await pickLocalAppearanceImage(
-          context,
-          imageKey: 'profile:$source',
-          title: t.coverPrivacy.wallpaper,
-          aspectRatio: 16 / 9,
-          canCommit: () =>
-              mounted && widget.source == source && epoch == _accountEpoch,
-        );
-      }
-    } catch (_) {
-      if (mounted) showErrorToast(t.coverPrivacy.imageSaveFailed);
-    } finally {
-      if (mounted) setState(() => _appearanceBusy = false);
     }
   }
 
@@ -2957,14 +2819,16 @@ class _SourceComicRecordsDestinationState
         settings: const RouteSettings(
           name: 'breeze.source.comic.record-folders',
         ),
-        builder: (routeContext) => BlocProvider.value(
-          value: search,
-          child: Scaffold(
-            appBar: sourceSecondaryAppBar(
-              routeContext,
-              title: sourceProfileRecordLabel(widget.mode),
+        builder: (routeContext) => CoverTransitionSourceHost(
+          child: BlocProvider.value(
+            value: search,
+            child: Scaffold(
+              appBar: sourceSecondaryAppBar(
+                routeContext,
+                title: sourceProfileRecordLabel(widget.mode),
+              ),
+              body: FolderShelfPage(mode: widget.mode),
             ),
-            body: FolderShelfPage(mode: widget.mode),
           ),
         ),
       ),

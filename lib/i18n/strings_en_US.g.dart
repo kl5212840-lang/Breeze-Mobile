@@ -54,6 +54,7 @@ class TranslationsEnUs extends Translations with BaseTranslations<AppLocale, Tra
 	@override late final _Translations$plugin$en_US plugin = _Translations$plugin$en_US._(_root);
 	@override late final _Translations$gestureLock$en_US gestureLock = _Translations$gestureLock$en_US._(_root);
 	@override late final _Translations$appBootstrap$en_US appBootstrap = _Translations$appBootstrap$en_US._(_root);
+	@override late final _Translations$comicWorkMetadata$en_US comicWorkMetadata = _Translations$comicWorkMetadata$en_US._(_root);
 	@override late final _Translations$comments$en_US comments = _Translations$comments$en_US._(_root);
 	@override late final _Translations$cache$en_US cache = _Translations$cache$en_US._(_root);
 	@override late final _Translations$dataBackup$en_US dataBackup = _Translations$dataBackup$en_US._(_root);
@@ -388,6 +389,10 @@ class _Translations$localComics$en_US extends Translations$localComics$zh_CN {
 	@override String get imageFolder => 'Image folder';
 	@override String get comicArchive => 'Comic archive';
 	@override String get breezePackage => 'Import Breeze comic package';
+	@override String get downloadAlreadyAvailable => 'Comic already downloaded';
+	@override String useExistingOrCopy({required Object title}) => 'Open your download of "${title}" or save a separate local copy.';
+	@override String get openExistingDownload => 'Open existing';
+	@override String get saveLocalCopy => 'Save as local copy';
 	@override String get noPages => 'No readable images found';
 	@override String get unsupportedArchive => 'This comic archive format is unavailable';
 	@override String get damagedImage => 'Invalid or damaged image';
@@ -453,6 +458,8 @@ class _Translations$settings$en_US extends Translations$settings$zh_CN {
 	@override String get themeColor => 'Theme color';
 	@override String get themeColorSubtitle => 'Used for buttons and selections';
 	@override String get language => 'Language';
+	@override String get languageAndText => 'Language and text';
+	@override String get syncAndBackup => 'Sync and backup';
 	@override String get languageSubtitle => 'App display language';
 	@override String get followSystemLanguage => 'Follow system';
 	@override String get languageZhCn => '简体中文';
@@ -471,6 +478,7 @@ class _Translations$settings$en_US extends Translations$settings$zh_CN {
 	@override String get maskedKeywords => 'Masked keywords';
 	@override String get maskedKeywordsSubtitle => 'Hide matching content in search results';
 	@override String get maskedKeywordsEmpty => 'No masked keywords';
+	@override String get maskedKeywordsDuplicate => 'This keyword already exists';
 	@override String get maskedKeywordsInputHint => 'Enter new keyword...';
 	@override String get chineseConvert => 'Comic script conversion';
 	@override String get chineseConvertSubtitle => 'Titles, summaries, chapter names, and comments';
@@ -492,6 +500,7 @@ class _Translations$settings$en_US extends Translations$settings$zh_CN {
 	@override String get sync => 'Sync';
 	@override String get syncConfig => 'Sync config';
 	@override String get syncConfigSubtitle => 'Enter the connection address and sign-in details';
+	@override String get syncAcrossDevices => 'Sync favorites and progress across devices';
 	@override String get syncService => 'Sync service';
 	@override String get syncServiceSubtitle => 'Choose service to manage sync strategy';
 	@override String get syncServiceNone => 'Disabled';
@@ -532,6 +541,9 @@ class _Translations$settings$en_US extends Translations$settings$zh_CN {
 	@override String get showMainWindow => 'Show main window';
 	@override String get exitApp => 'Exit';
 	@override String get appLock => 'App lock';
+	@override String get removeAppLock => 'Remove app lock';
+	@override String get favoriteBehavior => 'Favorites and following';
+	@override String get favoriteBehaviorHint => 'Sign in to save to a site. When the source has no site favorites, Breeze saves locally.';
 	@override String get appLockSubtitle => 'Verify your identity when opening the app';
 	@override String get oldPageRollback => 'Old home page';
 	@override String get oldPageRollbackSubtitle => 'Use the previous home layout';
@@ -547,6 +559,7 @@ class _Translations$settings$en_US extends Translations$settings$zh_CN {
 	@override String get actionsOnRight => 'Actions right';
 	@override String get clickCoverToStartReading => 'Tap cover to read';
 	@override String get clickCoverToStartReadingSubtitle => 'Comic details only';
+	@override String get coverTransition => 'Cover transitions';
 	@override String get androidKeepAlive => 'Keep alive';
 	@override String get androidKeepAliveSubtitle => 'Use a foreground service to stay active, with a persistent notification';
 	@override String get backPressExit => 'Exit on back';
@@ -613,8 +626,8 @@ class _Translations$settings$en_US extends Translations$settings$zh_CN {
 	@override String get memoryDebugSubtitle => 'Overlay memory usage on screen';
 	@override String get blockRustHttpRequests => 'Block Rust HTTP requests';
 	@override String get blockRustHttpRequestsSubtitle => 'All Rust HTTP requests fail immediately without being sent';
-	@override String get forceEnableImpeller => 'Force enable Impeller';
-	@override String get forceEnableImpellerSubtitle => 'Android experimental rendering backend';
+	@override String get useCompatibilityRenderer => 'Use compatibility renderer';
+	@override String get useCompatibilityRendererSubtitle => 'Use frosted glass without refraction after restarting';
 	@override String get colorPreview => 'Color preview';
 	@override String get colorPreviewSubtitle => 'Open color picker page for quick preview';
 	@override String get qjsRuntimeDebug => 'QJS runtime debug';
@@ -673,11 +686,17 @@ class _Translations$settings$en_US extends Translations$settings$zh_CN {
 	@override String get debugAddress => 'Debug address';
 	@override String get notSet => 'Not set';
 	@override String get interfaceStyle => 'Interface style';
-	@override String get bottomNavigation => 'Bottom navigation';
+	@override String get glassAppearance => 'System glass';
 	@override String get navigationVisibility => 'Visibility';
 	@override String get navigationFixed => 'Fixed';
 	@override String get navigationHideOnScroll => 'Hide on scroll';
-	@override String get navigationTransparency => 'Transparency';
+	@override String get navigationTransparency => 'Glass Tint';
+	@override String get glassRefractionStrength => 'Refraction Strength';
+	@override String get glassRefractionNone => 'None';
+	@override String get glassRefractionStrong => 'Strong';
+	@override String get glassCompatibilityPreview => 'The current renderer uses frosted glass.';
+	@override String get navigationTintClear => 'Clear';
+	@override String get navigationTintTinted => 'Tinted';
 	@override late final _Translations$settings$switchStyles$en_US switchStyles = _Translations$settings$switchStyles$en_US._(_root);
 	@override String get interfaceStyleHint => 'Use one style for navigation, menus, buttons and playback. Web content stays unchanged.';
 	@override String get syncNow => 'Sync now';
@@ -765,12 +784,16 @@ class _Translations$settings$en_US extends Translations$settings$zh_CN {
 	@override String get cloudReplacePreview => 'Preview cloud changes';
 	@override String get cloudReplaceReview => 'Continue to replace';
 	@override String get cloudReplaceReading => 'Reading data for preview…';
+	@override String get cloudReplaceVerifying => 'Preparing replacement…';
+	@override String cloudReplaceCheckingFiles({required Object checked, required Object total}) => 'Checking cloud files: ${checked} / ${total}';
 	@override String get cloudReplaceWriting => 'Replacing cloud data with this device…';
 	@override String get cloudReplaceConfirmTitle => 'Replace cloud with this device?';
-	@override String get cloudReplaceConfirmHint => 'Changed cloud data will be overwritten. Cloud-only data will be deleted. This can’t be undone. Pause sync on other devices first.';
+	@override String get cloudReplaceConfirmHint => 'Cloud archives will be replaced with the device data captured when you tap Replace cloud data. Cloud-only data will be deleted. This can’t be undone. Pause sync on other devices first.';
 	@override String get cloudReplaceConfirm => 'Replace cloud data';
 	@override String get cloudReplaceSuccess => 'Cloud archives replaced with this device’s data.';
-	@override String get cloudReplaceStale => 'Local or cloud data changed. Preview again.';
+	@override String get cloudReplaceStale => 'The preview expired. Replacement stopped. Preview again.';
+	@override String get cloudReplaceConnectionChanged => 'The sync connection changed. Replacement stopped. Preview again.';
+	@override String get cloudReplaceRemoteChanged => 'Cloud archives changed after the preview. Replacement stopped. Preview again.';
 	@override String get cloudReplacePartial => 'Replacement incomplete. Cloud data may have changed. Preview again.';
 	@override String cloudReplaceArchives({required Object current, required Object legacy}) => 'Current cloud files: ${current} · Legacy: ${legacy}';
 	@override String cloudReplaceLocalCount({required Object count}) => 'Local ${count}';
@@ -941,8 +964,10 @@ class _Translations$coverPrivacy$en_US extends Translations$coverPrivacy$zh_CN {
 	@override String get localOnly => 'Images, selection and style sync with settings. The protection switch stays on this device.';
 	@override String get chooseImage => 'Choose image';
 	@override String get removeImage => 'Remove local image';
-	@override String get wallpaper => 'Profile wallpaper (this device)';
-	@override String get wallpaperRemove => 'Remove profile wallpaper';
+	@override String get wallpaper => 'Profile wallpaper';
+	@override String get setWallpaper => 'Set wallpaper';
+	@override String get changeWallpaper => 'Change wallpaper';
+	@override String get wallpaperRemove => 'Remove wallpaper';
 	@override String get imageSaveFailed => 'Could not save the local image';
 	@override String get imageLocalOnly => 'This image stays on this device';
 	@override String get useImage => 'Use image';
@@ -952,7 +977,7 @@ class _Translations$coverPrivacy$en_US extends Translations$coverPrivacy$zh_CN {
 	@override String get removeImageConfirmTitle => 'Remove protection image?';
 	@override String get removeImageConfirm => 'This will remove the local protection image. The protection switch stays unchanged.';
 	@override String get wallpaperRemoveConfirmTitle => 'Remove profile wallpaper?';
-	@override String get wallpaperRemoveConfirm => 'Removing this local wallpaper will restore the default background.';
+	@override String get wallpaperRemoveConfirm => 'This will restore the default preview.';
 	@override String get galleryHint => 'Up to 7 images. Tap one to select it.';
 	@override String get addImage => 'Add image';
 	@override String get replaceImage => 'Replace image';
@@ -1243,6 +1268,7 @@ class _Translations$plugin$en_US extends Translations$plugin$zh_CN {
 	@override String get routeAutomatic => 'Automatic';
 	@override String get routeUnknown => 'Untested';
 	@override String get routeAvailable => 'Available';
+	@override String routeHistoricalDetail({required Object result}) => 'Last test: ${result}';
 	@override String get routeUnavailable => 'Unavailable';
 	@override String get routeReadOnly => 'Reading only';
 	@override String get copyOnlyReadOnlyRoutesAvailable => 'Reading only';
@@ -1273,7 +1299,7 @@ class _Translations$plugin$en_US extends Translations$plugin$zh_CN {
 	@override String cloudPluginUpdated({required Object name}) => '${name} updated';
 	@override String get cloudBatchFailureTitle => 'Plugins that failed';
 	@override String get loginSuccess => 'Please sign in on the website.';
-	@override String get chromiumFallbackUnsupported => 'External Chromium auto-login fallback is not supported on this platform';
+	@override String get chromiumFallbackUnsupported => 'Automatic sign-in through Chromium is unavailable on this device. Use another sign-in method.';
 	@override String get switchingToExternalBrowser => 'Built-in WebView login is limited, switching to external browser...';
 	@override String get chromiumNotFound => 'No Chromium browser detected, please install Chrome first';
 	@override String browserSwitched({required Object browser}) => 'Switched to ${browser}. Please sign in there.';
@@ -1434,6 +1460,19 @@ class _Translations$appBootstrap$en_US extends Translations$appBootstrap$zh_CN {
 	@override String get pinVerifyFailed => 'PIN verification failed';
 	@override String get unlockCancelled => 'Unlock cancelled';
 	@override String get enteringApp => 'Verification successful, entering app';
+}
+
+// Path: comicWorkMetadata
+class _Translations$comicWorkMetadata$en_US extends Translations$comicWorkMetadata$zh_CN {
+	_Translations$comicWorkMetadata$en_US._(TranslationsEnUs root) : this._root = root, super.internal(root);
+
+	final TranslationsEnUs _root; // ignore: unused_field
+
+	// Translations
+	@override String get supplementary => 'Additional details';
+	@override String get updated => 'Last updated';
+	@override String get published => 'Published';
+	@override String get pages => 'Pages';
 }
 
 // Path: comments
@@ -2071,8 +2110,8 @@ class _Translations$sourceShell$en_US extends Translations$sourceShell$zh_CN {
 	@override String get settingsManage => 'Plugin management';
 	@override String get settingsManageSummary => 'Version, updates and plugin removal';
 	@override String get settingsProfileSummary => 'Source preferences, app settings and backup';
-	@override String get returnByFunctionHint => 'Back skips tab switches';
-	@override String get returnStepByStepHint => 'Back also returns to the previous tab';
+	@override String get returnByFunctionHint => 'Skip tab changes';
+	@override String get returnStepByStepHint => 'Back through tabs';
 	@override String get bikaOriginalStyle => 'Original pink';
 	@override String get followGlobalStyle => 'Follow global style';
 	@override String get games => 'Games';
@@ -2172,6 +2211,7 @@ class _Translations$searchResult$en_US extends Translations$searchResult$zh_CN {
 	@override String get bikaBlockedTags => 'Exact tag match';
 	@override String get bikaBlockedAuthors => 'Exact author match';
 	@override String get bikaBlockRuleInput => 'Enter one rule';
+	@override String get bikaBlockRuleScope => 'Hide matching works in Bika only';
 	@override String get bikaBlockRuleDuplicate => 'This rule already exists';
 	@override String bikaBlockRulesCount({required Object count}) => '${count} set';
 	@override String bikaRemoveBlockRule({required Object rule}) => 'Remove “${rule}”';
@@ -2551,7 +2591,7 @@ class _Translations$videoPlayback$en_US extends Translations$videoPlayback$zh_CN
 	@override String get portraitEpisodes => 'Episode feed';
 	@override String get portraitModeNote => 'Focus on this video, or swipe through the site episode list. Stops at the end.';
 	@override String get episodeSwipeHint => 'Swipe up for next · Down for previous';
-	@override String get episodeBoundary => 'End of the site episode list';
+	@override String get episodeBoundary => 'No more videos';
 	@override String get episodeSwitchFailed => 'Switch failed. Current video retained.';
 	@override String get episodeSwitching => 'Preparing episode';
 	@override String get episodeOrderUnavailable => 'Current video is absent from the episode list. Choose an episode manually.';
@@ -2561,7 +2601,7 @@ class _Translations$videoPlayback$en_US extends Translations$videoPlayback$zh_CN
 	@override String get episodeSite => 'Site order';
 	@override String get episodeManual => 'Custom';
 	@override String get episodeManualNote => 'Drag to reorder the display for this session.';
-	@override String get episodeOrderFallback => 'Episode numbers are unclear. Site order is retained; custom order is available.';
+	@override String get episodeOrderFallback => 'Showing the site order. You can reorder the list.';
 	@override String get episodeSessionOrder => 'Sorting changes the display only; playback order stays the same.';
 	@override String get selectCurrentRange => 'Select this range';
 	@override String get deselectCurrentRange => 'Deselect this range';
@@ -2571,7 +2611,7 @@ class _Translations$videoPlayback$en_US extends Translations$videoPlayback$zh_CN
 	@override String get episodeReorder => 'Reorder';
 	@override String get episodeMoveUp => 'Move up';
 	@override String get episodeMoveDown => 'Move down';
-	@override String get episodeWaiting => 'Loading the selected video…';
+	@override String get episodeWaiting => 'Switching videos…';
 	@override String episodeWaitingFor({required Object episode}) => 'Switching to “${episode}”…';
 	@override String get settingsSearch => 'Search video settings';
 	@override String get settingsScopeCommon => 'All video sources';
@@ -4368,6 +4408,10 @@ extension on TranslationsEnUs {
 			'localComics.imageFolder' => 'Image folder',
 			'localComics.comicArchive' => 'Comic archive',
 			'localComics.breezePackage' => 'Import Breeze comic package',
+			'localComics.downloadAlreadyAvailable' => 'Comic already downloaded',
+			'localComics.useExistingOrCopy' => ({required Object title}) => 'Open your download of "${title}" or save a separate local copy.',
+			'localComics.openExistingDownload' => 'Open existing',
+			'localComics.saveLocalCopy' => 'Save as local copy',
 			'localComics.noPages' => 'No readable images found',
 			'localComics.unsupportedArchive' => 'This comic archive format is unavailable',
 			'localComics.damagedImage' => 'Invalid or damaged image',
@@ -4425,6 +4469,8 @@ extension on TranslationsEnUs {
 			'settings.themeColor' => 'Theme color',
 			'settings.themeColorSubtitle' => 'Used for buttons and selections',
 			'settings.language' => 'Language',
+			'settings.languageAndText' => 'Language and text',
+			'settings.syncAndBackup' => 'Sync and backup',
 			'settings.languageSubtitle' => 'App display language',
 			'settings.followSystemLanguage' => 'Follow system',
 			'settings.languageZhCn' => '简体中文',
@@ -4443,6 +4489,7 @@ extension on TranslationsEnUs {
 			'settings.maskedKeywords' => 'Masked keywords',
 			'settings.maskedKeywordsSubtitle' => 'Hide matching content in search results',
 			'settings.maskedKeywordsEmpty' => 'No masked keywords',
+			'settings.maskedKeywordsDuplicate' => 'This keyword already exists',
 			'settings.maskedKeywordsInputHint' => 'Enter new keyword...',
 			'settings.chineseConvert' => 'Comic script conversion',
 			'settings.chineseConvertSubtitle' => 'Titles, summaries, chapter names, and comments',
@@ -4464,6 +4511,7 @@ extension on TranslationsEnUs {
 			'settings.sync' => 'Sync',
 			'settings.syncConfig' => 'Sync config',
 			'settings.syncConfigSubtitle' => 'Enter the connection address and sign-in details',
+			'settings.syncAcrossDevices' => 'Sync favorites and progress across devices',
 			'settings.syncService' => 'Sync service',
 			'settings.syncServiceSubtitle' => 'Choose service to manage sync strategy',
 			'settings.syncServiceNone' => 'Disabled',
@@ -4504,6 +4552,9 @@ extension on TranslationsEnUs {
 			'settings.showMainWindow' => 'Show main window',
 			'settings.exitApp' => 'Exit',
 			'settings.appLock' => 'App lock',
+			'settings.removeAppLock' => 'Remove app lock',
+			'settings.favoriteBehavior' => 'Favorites and following',
+			'settings.favoriteBehaviorHint' => 'Sign in to save to a site. When the source has no site favorites, Breeze saves locally.',
 			'settings.appLockSubtitle' => 'Verify your identity when opening the app',
 			'settings.oldPageRollback' => 'Old home page',
 			'settings.oldPageRollbackSubtitle' => 'Use the previous home layout',
@@ -4519,6 +4570,7 @@ extension on TranslationsEnUs {
 			'settings.actionsOnRight' => 'Actions right',
 			'settings.clickCoverToStartReading' => 'Tap cover to read',
 			'settings.clickCoverToStartReadingSubtitle' => 'Comic details only',
+			'settings.coverTransition' => 'Cover transitions',
 			'settings.androidKeepAlive' => 'Keep alive',
 			'settings.androidKeepAliveSubtitle' => 'Use a foreground service to stay active, with a persistent notification',
 			'settings.backPressExit' => 'Exit on back',
@@ -4585,8 +4637,8 @@ extension on TranslationsEnUs {
 			'settings.memoryDebugSubtitle' => 'Overlay memory usage on screen',
 			'settings.blockRustHttpRequests' => 'Block Rust HTTP requests',
 			'settings.blockRustHttpRequestsSubtitle' => 'All Rust HTTP requests fail immediately without being sent',
-			'settings.forceEnableImpeller' => 'Force enable Impeller',
-			'settings.forceEnableImpellerSubtitle' => 'Android experimental rendering backend',
+			'settings.useCompatibilityRenderer' => 'Use compatibility renderer',
+			'settings.useCompatibilityRendererSubtitle' => 'Use frosted glass without refraction after restarting',
 			'settings.colorPreview' => 'Color preview',
 			'settings.colorPreviewSubtitle' => 'Open color picker page for quick preview',
 			'settings.qjsRuntimeDebug' => 'QJS runtime debug',
@@ -4637,6 +4689,8 @@ extension on TranslationsEnUs {
 			'settings.coremlDebugSubtitle' => 'Test image upscaling with a model file path',
 			'settings.aboutAndMore' => 'About & More',
 			'settings.changelog' => 'Changelog',
+			_ => null,
+		} ?? switch (path) {
 			'settings.changelogSubtitle' => 'View update records for each version',
 			'settings.aboutApp' => 'About app',
 			'settings.aboutAppSubtitle' => 'Detailed information about Breeze',
@@ -4645,13 +4699,17 @@ extension on TranslationsEnUs {
 			'settings.debugAddress' => 'Debug address',
 			'settings.notSet' => 'Not set',
 			'settings.interfaceStyle' => 'Interface style',
-			'settings.bottomNavigation' => 'Bottom navigation',
+			'settings.glassAppearance' => 'System glass',
 			'settings.navigationVisibility' => 'Visibility',
 			'settings.navigationFixed' => 'Fixed',
 			'settings.navigationHideOnScroll' => 'Hide on scroll',
-			_ => null,
-		} ?? switch (path) {
-			'settings.navigationTransparency' => 'Transparency',
+			'settings.navigationTransparency' => 'Glass Tint',
+			'settings.glassRefractionStrength' => 'Refraction Strength',
+			'settings.glassRefractionNone' => 'None',
+			'settings.glassRefractionStrong' => 'Strong',
+			'settings.glassCompatibilityPreview' => 'The current renderer uses frosted glass.',
+			'settings.navigationTintClear' => 'Clear',
+			'settings.navigationTintTinted' => 'Tinted',
 			'settings.switchStyles.title' => 'Switch style',
 			'settings.switchStyles.classic' => 'Classic',
 			'settings.switchStyles.symbols' => 'Symbols',
@@ -4749,12 +4807,16 @@ extension on TranslationsEnUs {
 			'settings.cloudReplacePreview' => 'Preview cloud changes',
 			'settings.cloudReplaceReview' => 'Continue to replace',
 			'settings.cloudReplaceReading' => 'Reading data for preview…',
+			'settings.cloudReplaceVerifying' => 'Preparing replacement…',
+			'settings.cloudReplaceCheckingFiles' => ({required Object checked, required Object total}) => 'Checking cloud files: ${checked} / ${total}',
 			'settings.cloudReplaceWriting' => 'Replacing cloud data with this device…',
 			'settings.cloudReplaceConfirmTitle' => 'Replace cloud with this device?',
-			'settings.cloudReplaceConfirmHint' => 'Changed cloud data will be overwritten. Cloud-only data will be deleted. This can’t be undone. Pause sync on other devices first.',
+			'settings.cloudReplaceConfirmHint' => 'Cloud archives will be replaced with the device data captured when you tap Replace cloud data. Cloud-only data will be deleted. This can’t be undone. Pause sync on other devices first.',
 			'settings.cloudReplaceConfirm' => 'Replace cloud data',
 			'settings.cloudReplaceSuccess' => 'Cloud archives replaced with this device’s data.',
-			'settings.cloudReplaceStale' => 'Local or cloud data changed. Preview again.',
+			'settings.cloudReplaceStale' => 'The preview expired. Replacement stopped. Preview again.',
+			'settings.cloudReplaceConnectionChanged' => 'The sync connection changed. Replacement stopped. Preview again.',
+			'settings.cloudReplaceRemoteChanged' => 'Cloud archives changed after the preview. Replacement stopped. Preview again.',
 			'settings.cloudReplacePartial' => 'Replacement incomplete. Cloud data may have changed. Preview again.',
 			'settings.cloudReplaceArchives' => ({required Object current, required Object legacy}) => 'Current cloud files: ${current} · Legacy: ${legacy}',
 			'settings.cloudReplaceLocalCount' => ({required Object count}) => 'Local ${count}',
@@ -4955,8 +5017,10 @@ extension on TranslationsEnUs {
 			'coverPrivacy.localOnly' => 'Images, selection and style sync with settings. The protection switch stays on this device.',
 			'coverPrivacy.chooseImage' => 'Choose image',
 			'coverPrivacy.removeImage' => 'Remove local image',
-			'coverPrivacy.wallpaper' => 'Profile wallpaper (this device)',
-			'coverPrivacy.wallpaperRemove' => 'Remove profile wallpaper',
+			'coverPrivacy.wallpaper' => 'Profile wallpaper',
+			'coverPrivacy.setWallpaper' => 'Set wallpaper',
+			'coverPrivacy.changeWallpaper' => 'Change wallpaper',
+			'coverPrivacy.wallpaperRemove' => 'Remove wallpaper',
 			'coverPrivacy.imageSaveFailed' => 'Could not save the local image',
 			'coverPrivacy.imageLocalOnly' => 'This image stays on this device',
 			'coverPrivacy.useImage' => 'Use image',
@@ -4966,7 +5030,7 @@ extension on TranslationsEnUs {
 			'coverPrivacy.removeImageConfirmTitle' => 'Remove protection image?',
 			'coverPrivacy.removeImageConfirm' => 'This will remove the local protection image. The protection switch stays unchanged.',
 			'coverPrivacy.wallpaperRemoveConfirmTitle' => 'Remove profile wallpaper?',
-			'coverPrivacy.wallpaperRemoveConfirm' => 'Removing this local wallpaper will restore the default background.',
+			'coverPrivacy.wallpaperRemoveConfirm' => 'This will restore the default preview.',
 			'coverPrivacy.galleryHint' => 'Up to 7 images. Tap one to select it.',
 			'coverPrivacy.addImage' => 'Add image',
 			'coverPrivacy.replaceImage' => 'Replace image',
@@ -5139,6 +5203,8 @@ extension on TranslationsEnUs {
 			'reader.landscapeReaderSubtitle' => 'Switch to landscape while reading and restore the previous direction when you leave',
 			'reader.themeMode' => 'Theme mode',
 			'reader.autoRead' => 'Auto read',
+			_ => null,
+		} ?? switch (path) {
 			'reader.autoReadSubtitle' => 'Automatically scroll the reader',
 			'reader.autoReadHidePauseButton' => 'Hide pause button',
 			'reader.autoReadHidePauseButtonSubtitle' => 'Keep auto-read running without showing the pause/play button',
@@ -5163,8 +5229,6 @@ extension on TranslationsEnUs {
 			'reader.readFilter' => 'Read filter (dark mode only)',
 			'reader.readFilterSubtitle' => 'Only effective in reader, reduces brightness at night',
 			'reader.filterIntensity' => 'Filter intensity',
-			_ => null,
-		} ?? switch (path) {
 			'reader.einkOptimization' => 'E-ink optimization (landscape)',
 			'reader.einkOptimizationSubtitle' => 'Show white screen before image after page turn',
 			'reader.einkDelay' => 'White screen duration',
@@ -5232,6 +5296,7 @@ extension on TranslationsEnUs {
 			'plugin.routeAutomatic' => 'Automatic',
 			'plugin.routeUnknown' => 'Untested',
 			'plugin.routeAvailable' => 'Available',
+			'plugin.routeHistoricalDetail' => ({required Object result}) => 'Last test: ${result}',
 			'plugin.routeUnavailable' => 'Unavailable',
 			'plugin.routeReadOnly' => 'Reading only',
 			'plugin.copyOnlyReadOnlyRoutesAvailable' => 'Reading only',
@@ -5262,7 +5327,7 @@ extension on TranslationsEnUs {
 			'plugin.cloudPluginUpdated' => ({required Object name}) => '${name} updated',
 			'plugin.cloudBatchFailureTitle' => 'Plugins that failed',
 			'plugin.loginSuccess' => 'Please sign in on the website.',
-			'plugin.chromiumFallbackUnsupported' => 'External Chromium auto-login fallback is not supported on this platform',
+			'plugin.chromiumFallbackUnsupported' => 'Automatic sign-in through Chromium is unavailable on this device. Use another sign-in method.',
 			'plugin.switchingToExternalBrowser' => 'Built-in WebView login is limited, switching to external browser...',
 			'plugin.chromiumNotFound' => 'No Chromium browser detected, please install Chrome first',
 			'plugin.browserSwitched' => ({required Object browser}) => 'Switched to ${browser}. Please sign in there.',
@@ -5405,6 +5470,10 @@ extension on TranslationsEnUs {
 			'appBootstrap.pinVerifyFailed' => 'PIN verification failed',
 			'appBootstrap.unlockCancelled' => 'Unlock cancelled',
 			'appBootstrap.enteringApp' => 'Verification successful, entering app',
+			'comicWorkMetadata.supplementary' => 'Additional details',
+			'comicWorkMetadata.updated' => 'Last updated',
+			'comicWorkMetadata.published' => 'Published',
+			'comicWorkMetadata.pages' => 'Pages',
 			'comments.retry' => 'Retry',
 			'comments.noComments' => 'No comments yet',
 			'comments.loadMore' => 'Load more',
@@ -5648,6 +5717,8 @@ extension on TranslationsEnUs {
 			'oldHome.noHotSearch' => 'No trending searches',
 			'oldHome.navigation' => 'Navigation',
 			'oldHome.recommend' => 'Recommend',
+			_ => null,
+		} ?? switch (path) {
 			'oldHome.latest' => 'Latest',
 			'oldHome.cloudFavorite' => 'Cloud Favorites',
 			'oldHome.list' => 'List',
@@ -5677,8 +5748,6 @@ extension on TranslationsEnUs {
 			'search.jmDateFilter' => 'Filter by date',
 			'search.selectSource' => 'Select Source',
 			'search.advancedSearchNotSupported' => 'Current plugin does not support advanced search',
-			_ => null,
-		} ?? switch (path) {
 			'search.advancedSearchOptions' => 'Advanced Search Options',
 			'search.notSelected' => 'Not selected',
 			'search.selectedCount' => ({required Object count}) => '${count} selected',
@@ -5927,8 +5996,8 @@ extension on TranslationsEnUs {
 			'sourceShell.settingsManage' => 'Plugin management',
 			'sourceShell.settingsManageSummary' => 'Version, updates and plugin removal',
 			'sourceShell.settingsProfileSummary' => 'Source preferences, app settings and backup',
-			'sourceShell.returnByFunctionHint' => 'Back skips tab switches',
-			'sourceShell.returnStepByStepHint' => 'Back also returns to the previous tab',
+			'sourceShell.returnByFunctionHint' => 'Skip tab changes',
+			'sourceShell.returnStepByStepHint' => 'Back through tabs',
 			'sourceShell.bikaOriginalStyle' => 'Original pink',
 			'sourceShell.followGlobalStyle' => 'Follow global style',
 			'sourceShell.games' => 'Games',
@@ -6052,6 +6121,7 @@ extension on TranslationsEnUs {
 			'searchResult.bikaBlockedTags' => 'Exact tag match',
 			'searchResult.bikaBlockedAuthors' => 'Exact author match',
 			'searchResult.bikaBlockRuleInput' => 'Enter one rule',
+			'searchResult.bikaBlockRuleScope' => 'Hide matching works in Bika only',
 			'searchResult.bikaBlockRuleDuplicate' => 'This rule already exists',
 			'searchResult.bikaBlockRulesCount' => ({required Object count}) => '${count} set',
 			'searchResult.bikaRemoveBlockRule' => ({required Object rule}) => 'Remove “${rule}”',
@@ -6161,6 +6231,8 @@ extension on TranslationsEnUs {
 			'comicFollow.lastReadDaysAgo' => ({required Object days}) => 'Read ${days} d ago',
 			'comicFollow.checkFailedTapRetry' => 'Check failed, tap to retry',
 			'comicFollow.unreadCountBadge' => ({required Object count}) => '${count} unread',
+			_ => null,
+		} ?? switch (path) {
 			'comicFollow.markAllReadHint' => 'Mark all as read',
 			'comicFollow.markAllReadDone' => 'All marked as read',
 			'comicFollow.updateChannelName' => 'Comic update reminder',
@@ -6191,8 +6263,6 @@ extension on TranslationsEnUs {
 			'changelog.loadFailed' => 'Load failed',
 			'changelog.loadFailedWithError' => ({required Object error}) => 'Load failed: ${error}',
 			'changelog.cannotOpenLink' => ({required Object url}) => 'Cannot open link: ${url}',
-			_ => null,
-		} ?? switch (path) {
 			'changelog.checkNetwork' => 'Published history is temporarily unavailable',
 			'changelog.retry' => 'Retry',
 			'changelog.empty' => 'No changelog',
@@ -6379,7 +6449,7 @@ extension on TranslationsEnUs {
 			'videoPlayback.portraitEpisodes' => 'Episode feed',
 			'videoPlayback.portraitModeNote' => 'Focus on this video, or swipe through the site episode list. Stops at the end.',
 			'videoPlayback.episodeSwipeHint' => 'Swipe up for next · Down for previous',
-			'videoPlayback.episodeBoundary' => 'End of the site episode list',
+			'videoPlayback.episodeBoundary' => 'No more videos',
 			'videoPlayback.episodeSwitchFailed' => 'Switch failed. Current video retained.',
 			'videoPlayback.episodeSwitching' => 'Preparing episode',
 			'videoPlayback.episodeOrderUnavailable' => 'Current video is absent from the episode list. Choose an episode manually.',
@@ -6389,7 +6459,7 @@ extension on TranslationsEnUs {
 			'videoPlayback.episodeSite' => 'Site order',
 			'videoPlayback.episodeManual' => 'Custom',
 			'videoPlayback.episodeManualNote' => 'Drag to reorder the display for this session.',
-			'videoPlayback.episodeOrderFallback' => 'Episode numbers are unclear. Site order is retained; custom order is available.',
+			'videoPlayback.episodeOrderFallback' => 'Showing the site order. You can reorder the list.',
 			'videoPlayback.episodeSessionOrder' => 'Sorting changes the display only; playback order stays the same.',
 			'videoPlayback.selectCurrentRange' => 'Select this range',
 			'videoPlayback.deselectCurrentRange' => 'Deselect this range',
@@ -6399,7 +6469,7 @@ extension on TranslationsEnUs {
 			'videoPlayback.episodeReorder' => 'Reorder',
 			'videoPlayback.episodeMoveUp' => 'Move up',
 			'videoPlayback.episodeMoveDown' => 'Move down',
-			'videoPlayback.episodeWaiting' => 'Loading the selected video…',
+			'videoPlayback.episodeWaiting' => 'Switching videos…',
 			'videoPlayback.episodeWaitingFor' => ({required Object episode}) => 'Switching to “${episode}”…',
 			'videoPlayback.settingsSearch' => 'Search video settings',
 			'videoPlayback.settingsScopeCommon' => 'All video sources',
@@ -6675,6 +6745,8 @@ extension on TranslationsEnUs {
 			'update.reminder' => 'App update reminders',
 			'update.available' => ({required Object version}) => 'Version ${version} is available',
 			'update.upToDate' => 'You’re up to date',
+			_ => null,
+		} ?? switch (path) {
 			'update.checkFailed' => 'Couldn’t check for app updates. Try again later.',
 			'update.details' => 'View update',
 			'update.newVersion' => 'New version available',
@@ -6705,8 +6777,6 @@ extension on TranslationsEnUs {
 			'videoDownload.website' => 'Download on website',
 			'videoDownload.unsupportedMedia' => 'This stream cannot be downloaded yet. Try another source.',
 			'videoDownload.routeUnavailable' => 'Downloads are not available with this network mode',
-			_ => null,
-		} ?? switch (path) {
 			'videoCommunity.credentials' => 'Sign-in details',
 			'videoCommunity.rememberCredentials' => 'Remember sign-in details',
 			'videoCommunity.fillCredentials' => 'Fill sign-in details',
@@ -7189,6 +7259,8 @@ extension on TranslationsEnUs {
 			'routingRules.removalHint' => 'Restoring existing rules also requires generating and selecting a new config copy.',
 			'routingRules.internalProxy' => 'Breeze built-in proxy',
 			'routingRules.internalWarning' => 'Turn off the Breeze built-in proxy for these plugins before importing routing rules.',
+			_ => null,
+		} ?? switch (path) {
 			'routingRules.notApplied' => 'Breeze cannot confirm whether Shadowrocket has enabled this configuration.',
 			'routingRules.busy' => 'Preparing config copy…',
 			'routingRules.formatHint' => 'Rule fragments cannot be imported as complete profiles.',
@@ -7219,8 +7291,6 @@ extension on TranslationsEnUs {
 			'routingRules.scanDone' => 'Discovered domains updated',
 			'routingRules.scanFailed' => 'Could not read the plugin file. Retry or import CJS.',
 			'routingRules.scanEmpty' => 'No domains extracted. The previous list is kept.',
-			_ => null,
-		} ?? switch (path) {
 			'routingRules.choosePlugin' => 'Choose plugin file',
 			'routingRules.updatePluginFile' => 'Update plugin file',
 			'routingRules.invalidPlugin' => 'Choose a valid CJS plugin file no larger than 4 MB.',

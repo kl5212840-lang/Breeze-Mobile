@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:zephyr/network/sync/appearance_image_sync.dart';
@@ -30,7 +31,7 @@ class FullReplaceMemoryServer {
   final files = <String, List<int>>{};
   final writes = <String>[];
   bool Function(String path)? failPut, failDelete;
-  void Function(String path)? beforePut, beforeDelete;
+  void Function(String path)? beforeRead, beforePut, beforeDelete;
   bool truncateFailedPut = false;
   int ensureCalls = 0;
   String path(String name, {bool legacy = false}) => '${legacy ? SyncArchiveContext.legacyRoot : SyncArchiveContext.currentRoot}/$name';
@@ -46,7 +47,7 @@ class FullReplaceMemoryServer {
     legacyReader: ScopedSyncArchiveAdapter(FullReplaceMemoryTransport(this, SyncArchiveContext.legacyReadOnly),
       SyncArchiveContext.legacyReadOnly, identity: 'full-replace-fixture'),
   );
-  FullCloudReplaceService service(FullCloudLocalSnapshot Function() local, {ScopedSyncArchiveAdapter? adapter}) => FullCloudReplaceService(
+  FullCloudReplaceService service(FutureOr<FullCloudLocalSnapshot> Function() local, {ScopedSyncArchiveAdapter? adapter}) => FullCloudReplaceService(
     adapter: adapter ?? adapters(), captureLocal: () async => local(),
     comicCodec: const ComicSyncCodec(encode: identityFullReplaceCodec, decode: identityFullReplaceCodec),
     settingsCodec: const SettingsSyncCodec(encode: identityFullReplaceCodec, decode: identityFullReplaceCodec),
@@ -65,7 +66,10 @@ class FullReplaceMemoryTransport implements ComicSyncRemoteAdapter, FullCloudRep
   @override
   Future<List<String>> listRemoteDataFiles() async => server.files.keys.toList();
   @override
-  Future<List<int>> downloadRemoteFile(String path) async => List.of(server.files[path] ?? (throw StateError('404')));
+  Future<List<int>> downloadRemoteFile(String path) async {
+    server.beforeRead?.call(path);
+    return List.of(server.files[path] ?? (throw StateError('404')));
+  }
   @override
   Future<String> downloadRemoteMd5() async => utf8.decode(server.files['${scope.root}/comic.md5'] ?? []);
   @override

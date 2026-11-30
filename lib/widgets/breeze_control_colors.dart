@@ -28,13 +28,38 @@ abstract final class BreezeControlColors {
   }
 
   static ({Color track, Color fill, Color foreground})?
-  androidContentSelectionOf(BuildContext context) =>
-      AppInterfaceStyleScope.usesAndroidSystem(context)
-      ? androidContentSelection(
-          Theme.of(context).colorScheme,
-          highContrast: MediaQuery.highContrastOf(context),
-        )
-      : null;
+  androidContentSelectionOf(BuildContext context) {
+    if (!AppInterfaceStyleScope.usesAndroidSystem(context)) return null;
+    final colors = Theme.of(context).colorScheme;
+    final selection = androidContentSelection(
+      colors,
+      highContrast: MediaQuery.highContrastOf(context),
+    );
+    if (!AndroidGlassPlate.enabledOf(context)) return selection;
+    final transparency = AndroidGlassPlate.transparencyOf(context);
+    final track = selection.track.withValues(
+      alpha: AndroidGlassPlate.tintOpacity(
+        AndroidGlassRole.track,
+        transparency,
+        brightness: colors.brightness,
+      ),
+    );
+    final fill = selection.fill.withValues(
+      alpha: AndroidGlassPlate.tintOpacity(
+        AndroidGlassRole.selection,
+        transparency,
+        brightness: colors.brightness,
+      ),
+    );
+    return (
+      track: track,
+      fill: fill,
+      foreground: BreezeThemeColors.readableOn(
+        colors.onSurface,
+        Color.alphaBlend(fill, selection.track),
+      ),
+    );
+  }
 
   static ({Color track, Color fill, Color foreground}) androidContentSelection(
     ColorScheme colors, {
@@ -64,7 +89,7 @@ abstract final class BreezeControlColors {
     BuildContext context,
   ) {
     if (contentSelectionSide(context) == null) return null;
-    final selection = androidContentSelection(Theme.of(context).colorScheme);
+    final selection = androidContentSelectionOf(context)!;
     return WidgetStateProperty.resolveWith((states) {
       if (states.contains(WidgetState.disabled)) return null;
       return states.contains(WidgetState.selected)

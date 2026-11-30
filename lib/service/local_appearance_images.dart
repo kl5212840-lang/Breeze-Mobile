@@ -196,6 +196,11 @@ class LocalAppearanceImages {
     r'^profile:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
   );
 
+  static String? profileWallpaperKey(String source) {
+    final key = 'profile:${source.trim()}';
+    return _profileKey.hasMatch(key) ? key : null;
+  }
+
   static final _pluginIconKeyPattern = RegExp(
     r'^plugin-icon:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
   );

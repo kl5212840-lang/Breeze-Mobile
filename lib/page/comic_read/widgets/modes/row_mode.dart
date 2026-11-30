@@ -1,11 +1,8 @@
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:zephyr/config/global/global_setting.dart';
 import 'package:zephyr/cubit/comic_read_preference_cubit.dart';
 import 'package:zephyr/main.dart';
-import 'package:zephyr/page/comic_read/controller/reader_volume_controller.dart';
 import 'package:zephyr/page/comic_read/cubit/reader_cubit.dart';
 import 'package:zephyr/page/comic_read/method/jump_chapter.dart';
 import 'package:zephyr/page/comic_read/widgets/dialogs/button_dialog.dart';
@@ -24,7 +21,6 @@ class RowModeWidget extends StatefulWidget {
   final VoidCallback? onPageDragStart;
   final String from;
   final JumpChapter jumpChapter;
-  final ReaderVolumeController volumeController;
   final bool havePrev;
   final bool haveNext;
   final ValueChanged<int> onGlobalSlotChanged;
@@ -41,7 +37,6 @@ class RowModeWidget extends StatefulWidget {
     this.onPageDragStart,
     required this.from,
     required this.jumpChapter,
-    required this.volumeController,
     required this.havePrev,
     required this.haveNext,
     required this.onGlobalSlotChanged,
@@ -55,14 +50,7 @@ class RowModeWidget extends StatefulWidget {
 }
 
 class _RowModeWidgetState extends State<RowModeWidget> {
-  Timer? _pageChangedTimer;
   bool isJumping = false;
-
-  @override
-  void dispose() {
-    _pageChangedTimer?.cancel();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -89,6 +77,7 @@ class _RowModeWidgetState extends State<RowModeWidget> {
       onNotification: (ScrollNotification notification) {
         if (notification is ScrollStartNotification &&
             notification.dragDetails != null) {
+          context.read<ReaderCubit>().updateSliderRolling(false);
           widget.onPageDragStart?.call();
         }
 
@@ -160,16 +149,7 @@ class _RowModeWidgetState extends State<RowModeWidget> {
         physics: widget.scrollPhysics,
         reverse: isReverseRowReadMode(readMode),
         controller: widget.pageController,
-        onPageChanged: (page) {
-          if (context.read<ReaderCubit>().state.isSliderRolling) {
-            _pageChangedTimer?.cancel();
-            _pageChangedTimer = Timer(const Duration(milliseconds: 100), () {
-              _onPageChanged(page);
-            });
-          } else {
-            _onPageChanged(page);
-          }
-        },
+        onPageChanged: _onPageChanged,
         childrenDelegate: SliverChildBuilderDelegate(
           (context, index) {
             return LayoutBuilder(
@@ -226,16 +206,5 @@ class _RowModeWidgetState extends State<RowModeWidget> {
     final cubit = context.read<ReaderCubit>();
     cubit.updateCurrentSlot(page);
     widget.onGlobalSlotChanged(page);
-    if (!cubit.state.isComicRolling) {
-      final maxIndex = (cubit.state.totalSlots - 1).clamp(
-        0,
-        double.maxFinite.toInt(),
-      );
-      cubit.updateSliderChanged(
-        (cubit.state.currentSlot).clamp(0, maxIndex).toDouble(),
-      );
-      cubit.updateMenuVisible(visible: false);
-      widget.volumeController.enableInterception();
-    }
   }
 }

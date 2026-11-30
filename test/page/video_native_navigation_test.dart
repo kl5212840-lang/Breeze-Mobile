@@ -173,24 +173,22 @@ void main() {
       Color selectionFill() =>
           (tester.widget<DecoratedBox>(plate).decoration as BoxDecoration)
               .color!;
-      expect(tester.getSize(bar).height, 100);
+      expect(tester.getSize(bar).height, 84);
       expect(tester.widget<VideoNativeNavigation>(bar).currentIndex, 0);
       final pink = selectionFill();
-      final pinkScheme = Theme.of(tester.element(bar)).colorScheme;
-      expect(pink, pinkScheme.secondaryContainer);
+      expect(pink.a, greaterThan(.5));
+      final lightSurface = Theme.of(tester.element(bar)).colorScheme.surface;
+      final lightBacking = Color.alphaBlend(pink, lightSurface);
       expect(
-        pink.computeLuminance(),
-        greaterThan(AndroidGlassPlate.track(pinkScheme).computeLuminance()),
+        BreezeThemeColors.contrast(lightBacking, lightSurface),
+        greaterThanOrEqualTo(1.2),
+        reason: 'The selected pill is visible over a plain light surface.',
       );
       expect(find.byType(UiKitView), findsNothing);
       await tester.tap(find.text('Me'));
       expect(selected, 1);
       await tester.pumpWidget(view(Colors.teal, Brightness.light));
       await tester.pumpAndSettle();
-      expect(
-        selectionFill(),
-        Theme.of(tester.element(bar)).colorScheme.secondaryContainer,
-      );
       expect(selectionFill(), isNot(pink));
       await tester.pumpWidget(view(Colors.teal, Brightness.dark));
       await tester.pumpAndSettle();
@@ -198,17 +196,16 @@ void main() {
       final teal = selectionFill();
       expect(teal, isNot(pink));
       final theme = Theme.of(tester.element(bar));
-      expect(teal, theme.colorScheme.secondaryContainer);
-      expect(
-        teal.computeLuminance(),
-        greaterThan(
-          AndroidGlassPlate.track(theme.colorScheme).computeLuminance(),
-        ),
-      );
+      final track = AndroidGlassPlate.track(theme.colorScheme);
+      final backing = Color.alphaBlend(teal, track);
+      expect(backing.computeLuminance(), lessThan(track.computeLuminance()));
       final icon = tester
           .widget<BreezeNavigationTab>(find.byType(BreezeNavigationTab).last)
           .foreground;
-      expect(BreezeThemeColors.contrast(icon, teal), greaterThanOrEqualTo(4.5));
+      expect(
+        BreezeThemeColors.contrast(icon, backing),
+        greaterThanOrEqualTo(4.5),
+      );
       appearance.value = 'breeze';
       await tester.pumpAndSettle();
       expect(plate, findsNothing);

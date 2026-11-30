@@ -10,6 +10,7 @@ import 'package:zephyr/page/video/omo_network.dart';
 import 'package:zephyr/page/video/omo_network_image.dart';
 import 'package:zephyr/page/video/omofun_image_url.dart';
 import 'package:zephyr/page/video/video_network_scope.dart';
+import 'package:zephyr/page/video/video_cover_transition.dart';
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:zephyr/i18n/strings.g.dart';
@@ -31,6 +32,7 @@ class VideoThumbnail extends StatefulWidget {
     this.fit = BoxFit.cover,
     this.containBackground = false,
     this.isPoster = false,
+    this.onImageReady,
   });
   final String url;
   final String? source;
@@ -48,6 +50,7 @@ class VideoThumbnail extends StatefulWidget {
   final Uri referrer;
   final BoxFit fit;
   final bool containBackground, isPoster;
+  final VideoCoverImageReady? onImageReady;
   @override
   State<VideoThumbnail> createState() => _VideoThumbnailState();
 }
@@ -267,12 +270,21 @@ class _VideoThumbnailState extends State<VideoThumbnail> {
     // This image widget is shared with portraits and folder artwork. The
     // existing poster host opts in resource placeholders without changing them.
     final poster = _isPoster;
+    final forceBlur = hanimePreviewCoverBlur(widget.referrer) && poster;
     final placeholderIcon =
         poster && widget.placeholderIcon == Icons.image_outlined
         ? Icons.play_arrow_rounded
         : widget.placeholderIcon;
     final provider = _provider;
     final uri = Uri.tryParse(_imageUrl);
+    final valid = uri?.scheme == 'https' && uri?.host.isNotEmpty == true;
+    registerVideoCoverImage(
+      context,
+      image: valid && !_refreshing && !_failed ? provider : null,
+      fit: fit,
+      softBackground: softBackground,
+      forceBlur: forceBlur,
+    );
     final placeholder = Center(
       child: Icon(placeholderIcon, color: colors.onSurfaceVariant),
     );
@@ -295,7 +307,7 @@ class _VideoThumbnailState extends State<VideoThumbnail> {
       onPageRefreshed: _retryAfterPageRefresh,
       child: ColoredBox(
         color: colors.surfaceContainerHighest,
-        child: uri?.scheme != 'https' || uri?.host.isEmpty != false
+        child: !valid
             ? _surface(const SizedBox.expand(), placeholder)
             : _refreshing
             ? _surface(const SizedBox.expand(), loading)
@@ -306,6 +318,17 @@ class _VideoThumbnailState extends State<VideoThumbnail> {
                 frameBuilder: (_, image, frame, synchronous) {
                   final decoded = frame != null || synchronous;
                   if (decoded) {
+                    if (widget.onImageReady case final ready?) {
+                      final settings =
+                          CollectionCoverPrivacyController.instance.state.value;
+                      ready(
+                        provider,
+                        createLocalImageConfiguration(context),
+                        forceBlur ||
+                            (CollectionCoverPrivacyScope.contains(context) &&
+                                (!settings.ready || settings.enabled)),
+                      );
+                    }
                     _failed = false;
                     _recovery.succeeded();
                     if (poster) {

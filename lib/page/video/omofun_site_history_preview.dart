@@ -1,3 +1,4 @@
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:zephyr/i18n/strings.g.dart';
@@ -89,7 +90,11 @@ class _OmoSiteHistoryPreviewState extends State<OmoSiteHistoryPreview> {
     super.dispose();
   }
 
-  Future<void> _open(OmoHistoryEntry row, OmoNativeHistoryScope scope) async {
+  Future<void> _open(
+    OmoHistoryEntry row,
+    OmoNativeHistoryScope scope, [
+    ShelfCoverTransition? cover,
+  ]) async {
     if (_opening) return;
     final epoch = _epoch;
     setState(() {
@@ -97,7 +102,7 @@ class _OmoSiteHistoryPreviewState extends State<OmoSiteHistoryPreview> {
       _openFailed = false;
     });
     try {
-      await scope.openEntry(row);
+      await scope.open(row, cover);
     } catch (_) {
       if (mounted && epoch == _epoch) setState(() => _openFailed = true);
     } finally {
@@ -133,6 +138,9 @@ class _OmoSiteHistoryPreviewState extends State<OmoSiteHistoryPreview> {
               ].where((value) => value.isNotEmpty).join(' · '),
               cover: ApiVideoPoster(item: row.card, source: widget.source),
               onOpen: () => unawaited(_open(row, scope)),
+              onOpenWithCover: scope.openEntryWithCover == null
+                  ? null
+                  : (cover) => _open(row, scope, cover),
             ),
           )
           .toList(),
@@ -149,6 +157,7 @@ class OmoSiteFollowingPreview extends StatefulWidget {
     required this.source,
     required this.onViewAll,
     required this.onOpen,
+    this.onOpenWithCover,
     this.active = true,
     this.responsivePreview = false,
   });
@@ -157,6 +166,8 @@ class OmoSiteFollowingPreview extends StatefulWidget {
   final String source;
   final VoidCallback onViewAll;
   final Future<void> Function(OmoFavorite) onOpen;
+  final Future<void> Function(OmoFavorite, ShelfCoverTransition?)?
+  onOpenWithCover;
   final bool active;
   @override
   State<OmoSiteFollowingPreview> createState() =>
@@ -206,7 +217,10 @@ class _OmoSiteFollowingPreviewState extends State<OmoSiteFollowingPreview> {
     }
   }
 
-  Future<void> _open(OmoFavorite favorite) async {
+  Future<void> _open(
+    OmoFavorite favorite, [
+    ShelfCoverTransition? cover,
+  ]) async {
     if (_opening ||
         _revision != widget.client.revision ||
         widget.client.account == null)
@@ -214,7 +228,8 @@ class _OmoSiteFollowingPreviewState extends State<OmoSiteFollowingPreview> {
     final epoch = _epoch;
     setState(() => _opening = true);
     try {
-      await widget.onOpen(favorite);
+      await (widget.onOpenWithCover?.call(favorite, cover) ??
+          widget.onOpen(favorite));
     } catch (_) {
       if (mounted && epoch == _epoch) setState(() => _failed = true);
     } finally {
@@ -266,6 +281,9 @@ class _OmoSiteFollowingPreviewState extends State<OmoSiteFollowingPreview> {
               note: favorite.item.remarks,
               cover: ApiVideoPoster(item: favorite.item, source: widget.source),
               onOpen: () => unawaited(_open(favorite)),
+              onOpenWithCover: widget.onOpenWithCover == null
+                  ? null
+                  : (cover) => _open(favorite, cover),
             ),
           )
           .toList(),

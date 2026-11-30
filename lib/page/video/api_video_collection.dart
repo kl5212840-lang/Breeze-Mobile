@@ -1,3 +1,5 @@
+import 'package:zephyr/page/video/video_cover_transition.dart';
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 import 'package:zephyr/page/search_result/widgets/source_page_jump.dart';
 import 'package:zephyr/widgets/source_page_divider.dart';
 import 'dart:async';
@@ -32,11 +34,11 @@ List<({String label, String value})> apiVideoListDetails(
 }) => [
   for (final (label, value) in [
     (t.videoLibrary.alternateTitle, item.alternateTitle),
-    (t.videoLibrary.genres, item.genres),
-    (t.videoLibrary.language, item.language),
     (t.videoLibrary.director, item.directors),
     (t.videoLibrary.writers, item.writers),
     (anime ? t.videoLibrary.voiceCast : t.videoLibrary.starring, item.actors),
+    (t.videoLibrary.genres, item.genres),
+    (t.videoLibrary.language, item.language),
     (t.videoLibrary.released, item.releaseDate),
     (t.videoSource.sourceAddedAt, item.sourceAddedAt),
     (t.videoSource.sourceDuration, item.sourceDuration),
@@ -49,21 +51,28 @@ List<({String label, String value})> apiVideoListDetails(
 List<String> apiVideoListStatistics(
   ApiVideoItem item, {
   ApiVideoItem? fallback,
+  ApiVideoItem? alreadyKnown,
 }) {
   final views = item.sourceViews == null ? fallback ?? item : item;
   final rating = item.sourceRating == null ? fallback ?? item : item;
   return [
-    if (views.sourceViews case final count?)
-      views.sourceViewsAreClicks
-          ? t.videoLibrary.sourceClicks(count: count)
-          : t.videoLibrary.sourceViews(count: count),
-    if (rating.sourceRating case final score?)
-      switch (rating.sourceRatingDisplayCount) {
-        final count? => t.videoLibrary.sourceRating(score: score, count: count),
-        null => t.videoLibrary.sourceRatingOnly(score: score),
-      },
-    if (item.doubanScore ?? fallback?.doubanScore case final score?)
-      t.videoLibrary.doubanRating(score: score),
+    if (alreadyKnown?.sourceViews == null)
+      if (views.sourceViews case final count?)
+        views.sourceViewsAreClicks
+            ? t.videoLibrary.sourceClicks(count: count)
+            : t.videoLibrary.sourceViews(count: count),
+    if (alreadyKnown?.sourceRating == null)
+      if (rating.sourceRating case final score?)
+        switch (rating.sourceRatingDisplayCount) {
+          final count? => t.videoLibrary.sourceRating(
+            score: score,
+            count: count,
+          ),
+          null => t.videoLibrary.sourceRatingOnly(score: score),
+        },
+    if (alreadyKnown?.doubanScore == null)
+      if (item.doubanScore ?? fallback?.doubanScore case final score?)
+        t.videoLibrary.doubanRating(score: score),
   ];
 }
 
@@ -73,7 +82,9 @@ class ApiVideoCollection extends StatefulWidget {
     required this.items,
     required this.mode,
     required this.onOpen,
+    this.onOpenWithCover,
     required this.storageKey,
+    this.layoutScope,
     this.scrollController,
     this.onLongPress,
     this.pageBreaks = const {},
@@ -109,6 +120,7 @@ class ApiVideoCollection extends StatefulWidget {
     this.gridItemExtent,
     this.listItemExtent,
     this.listTileBuilder,
+    this.listTileWithCoverBuilder,
     this.listSeparatorHeight = 1,
     this.gridMainAxisSpacing = 0,
     this.contentPadding = const EdgeInsets.fromLTRB(16, 8, 16, 8),
@@ -127,12 +139,17 @@ class ApiVideoCollection extends StatefulWidget {
   final ValueChanged<int?>? onVisibleSourcePageChanged;
   final ApiVideoView mode;
   final ValueChanged<ApiVideoItem> onOpen;
+  final FutureOr<void> Function(ApiVideoItem, ShelfCoverTransition?)?
+  onOpenWithCover;
   final ValueChanged<ApiVideoItem>? onLongPress;
   final Set<String> selected;
   final bool selecting;
   final bool editing;
   final String editLabel;
   final String storageKey;
+
+  /// Identifies a view scope that shares its scrollable with other scopes.
+  final Object? layoutScope;
   final ScrollController? scrollController;
   final VoidCallback? onNearEnd;
   final Widget? footer;
@@ -178,6 +195,8 @@ class ApiVideoCollection extends StatefulWidget {
   final double? listItemExtent;
   final double listSeparatorHeight;
   final Widget Function(BuildContext, ApiVideoItem)? listTileBuilder;
+  final Widget Function(BuildContext, ApiVideoItem, VideoCoverOrigin?)?
+  listTileWithCoverBuilder;
   final int imageRefreshToken;
 
   /// Local record refresh may retry failed images without reloading details.
@@ -212,6 +231,8 @@ class _ApiVideoItemKey extends ValueKey<String> {
   const _ApiVideoItemKey(super.value);
 }
 
+typedef _VideoLayoutAnchor = ({int index, Key? key, double fraction});
+
 class _ApiVideoCollectionState extends State<ApiVideoCollection> {
   late final _localGridCoverCache = ApiVideoGridCoverCache();
   ApiVideoGridCoverCache get _gridCoverCache =>
@@ -225,8 +246,7 @@ class _ApiVideoCollectionState extends State<ApiVideoCollection> {
   final _headerSliverKey = GlobalKey();
   final _listSliverKey = GlobalKey();
   SliverObserverController? _anchorObserver;
-  ({int index, double fraction})? _pendingAnchor;
-  ({int index, double fraction})? _activeAnchor;
+  _VideoLayoutAnchor? _pendingAnchor, _activeAnchor;
   int _anchorRevision = 0;
   int _columns = 2;
   double _extent = 300;
@@ -237,6 +257,28 @@ class _ApiVideoCollectionState extends State<ApiVideoCollection> {
     return sliver is RenderSliverToBoxAdapter
         ? sliver.geometry?.scrollExtent ?? 0
         : 0;
+  }
+
+  Key? _layoutKey(ApiVideoCollection collection, int index) {
+    if (index < collection.leadingItems.length) {
+      return collection.leadingItems[index].key;
+    }
+    final itemIndex = index - collection.leadingItems.length;
+    if (itemIndex >= collection.items.length) return null;
+    return _ApiVideoItemKey(collection.items[itemIndex].id);
+  }
+
+  int _anchorIndex(_VideoLayoutAnchor anchor, ApiVideoCollection collection) {
+    final key = anchor.key;
+    if (key == null || _layoutKey(collection, anchor.index) == key) {
+      return anchor.index;
+    }
+    if (key is _ApiVideoItemKey) {
+      final index = collection.items.indexWhere((item) => item.id == key.value);
+      return index < 0 ? anchor.index : collection.leadingItems.length + index;
+    }
+    final index = collection.leadingItems.indexWhere((item) => item.key == key);
+    return index < 0 ? anchor.index : index;
   }
 
   void _invalidateAnchor({bool stopScroll = false}) {
@@ -319,7 +361,8 @@ class _ApiVideoCollectionState extends State<ApiVideoCollection> {
             oldWidget.imageRefreshToken != widget.imageRefreshToken)) {
       _gridCoverCache.clear();
     }
-    if (oldWidget.storageKey != widget.storageKey) {
+    if (oldWidget.storageKey != widget.storageKey ||
+        oldWidget.layoutScope != widget.layoutScope) {
       _invalidateAnchor();
       return;
     }
@@ -340,19 +383,25 @@ class _ApiVideoCollectionState extends State<ApiVideoCollection> {
       // Before the works, the scroll offset belongs to the toolbar and its
       // padding. The existing position keeps it in the same place.
       if (offset <= 0) return;
+      void remember(int index, double fraction) {
+        _pendingAnchor = (
+          index: index,
+          key: _layoutKey(oldWidget, index),
+          fraction: fraction,
+        );
+      }
+
       final prefix =
           oldWidget.leadingItems.length * oldWidget.leadingListExtent;
       if (oldWidget.mode == ApiVideoView.grid) {
-        _pendingAnchor = (
-          index: (offset / _stride).floor() * _columns,
-          fraction: (offset % _stride) / _stride,
+        remember(
+          (offset / _stride).floor() * _columns,
+          (offset % _stride) / _stride,
         );
       } else if (offset < prefix) {
-        _pendingAnchor = (
-          index: (offset / oldWidget.leadingListExtent).floor(),
-          fraction:
-              (offset % oldWidget.leadingListExtent) /
-              oldWidget.leadingListExtent,
+        remember(
+          (offset / oldWidget.leadingListExtent).floor(),
+          (offset % oldWidget.leadingListExtent) / oldWidget.leadingListExtent,
         );
       } else {
         final sliver = _listSliverKey.currentContext?.findRenderObject();
@@ -363,9 +412,9 @@ class _ApiVideoCollectionState extends State<ApiVideoCollection> {
             final start = data.layoutOffset ?? 0, height = child.size.height;
             if (start + height >
                 sliver.constraints.scrollOffset + precisionErrorTolerance) {
-              _pendingAnchor = (
-                index: oldWidget.leadingItems.length + (data.index ?? 0),
-                fraction: height > 0
+              remember(
+                oldWidget.leadingItems.length + (data.index ?? 0),
+                height > 0
                     ? ((sliver.constraints.scrollOffset - start) / height)
                           .clamp(0.0, 1.0)
                     : 0,
@@ -376,6 +425,11 @@ class _ApiVideoCollectionState extends State<ApiVideoCollection> {
           }
         }
       }
+    } else if (_activeAnchor case final anchor?
+        when _anchorObserver != null &&
+            _anchorIndex(anchor, oldWidget) != _anchorIndex(anchor, widget)) {
+      _invalidateAnchor(stopScroll: true);
+      _pendingAnchor = anchor;
     }
   }
 
@@ -468,7 +522,7 @@ class _ApiVideoCollectionState extends State<ApiVideoCollection> {
             _activeAnchor = null;
             return;
           }
-          final index = anchor.index.clamp(0, count - 1);
+          final index = _anchorIndex(anchor, widget).clamp(0, count - 1);
           if (!grid &&
               widget.listItemExtent == null &&
               index >= widget.leadingItems.length) {
@@ -545,42 +599,71 @@ class _ApiVideoCollectionState extends State<ApiVideoCollection> {
           ApiVideoItem item, {
           _DetailRowStatus? status,
           VoidCallback? retry,
-        }) => Semantics(
-          selected: widget.selecting ? widget.selected.contains(item.id) : null,
-          button: widget.editing ? true : null,
-          label: widget.editing
-              ? '${widget.editLabel.isEmpty ? t.videoSource.manage : widget.editLabel} · ${item.title}'
-              : null,
-          excludeSemantics: widget.editing,
-          onTap: widget.editing ? () => widget.onOpen(item) : null,
-          child: CollectionPressFeedback.surface(
-            enabled: widget.onLongPress != null,
-            child: InkWell(
-              key: ValueKey('api-video.${item.id}'),
-              borderRadius: BorderRadius.circular(12),
-              highlightColor: widget.onLongPress != null
-                  ? Colors.transparent
-                  : null,
-              splashFactory: widget.onLongPress != null
-                  ? NoSplash.splashFactory
-                  : null,
-              onTap: () => widget.onOpen(item),
-              onLongPress: widget.onLongPress == null
-                  ? null
-                  : () => widget.onLongPress!(item),
-              child: grid
-                  ? _gridTile(context, initial, width, poster: item)
-                  : _listTile(
-                      context,
-                      item,
-                      initial: initial,
-                      availableWidth: width,
-                      status: status,
-                      retry: retry,
-                    ),
+          Future<ApiVideoItem> Function()? joinDetail,
+        }) {
+          Widget build(VideoCoverOrigin? origin) => Semantics(
+            selected: widget.selecting
+                ? widget.selected.contains(item.id)
+                : null,
+            button: widget.editing ? true : null,
+            label: widget.editing
+                ? '${widget.editLabel.isEmpty ? t.videoSource.manage : widget.editLabel} · ${item.title}'
+                : null,
+            excludeSemantics: widget.editing,
+            onTap: widget.editing ? () => widget.onOpen(item) : null,
+            child: CollectionPressFeedback.surface(
+              enabled: widget.onLongPress != null,
+              child: InkWell(
+                key: ValueKey('api-video.${item.id}'),
+                borderRadius: BorderRadius.circular(12),
+                highlightColor: widget.onLongPress != null
+                    ? Colors.transparent
+                    : null,
+                splashFactory: widget.onLongPress != null
+                    ? NoSplash.splashFactory
+                    : null,
+                onTap: origin == null
+                    ? () => widget.onOpen(item)
+                    : () => origin.open(
+                        (cover) => widget.onOpenWithCover!(item, cover),
+                      ),
+                onLongPress: widget.onLongPress == null
+                    ? null
+                    : () => widget.onLongPress!(item),
+                child: grid
+                    ? _gridTile(
+                        context,
+                        initial,
+                        width,
+                        poster: item,
+                        origin: origin,
+                      )
+                    : _listTile(
+                        context,
+                        item,
+                        initial: initial,
+                        availableWidth: width,
+                        status: status,
+                        retry: retry,
+                        joinDetail: joinDetail,
+                        origin: origin,
+                      ),
+              ),
             ),
-          ),
-        );
+          );
+          return widget.onOpenWithCover == null ||
+                  widget.editing ||
+                  widget.selecting
+              ? build(null)
+              : VideoCoverSource(
+                  key: ValueKey(item.id),
+                  radius: widget.gridCaptionBuilder == null
+                      ? 10
+                      : widget.posterRadius,
+                  builder: build,
+                );
+        }
+
         final row =
             widget.loadDetail != null && (!grid || initial.coverUrl == null)
             ? _ApiVideoDetailedRow(
@@ -589,13 +672,18 @@ class _ApiVideoCollectionState extends State<ApiVideoCollection> {
                   '${widget.detailGeneration}.${grid && widget.retryMissingCoverDetailsOnRefresh ? widget.imageRefreshToken : 0}',
                 ),
                 item: initial,
+                enabled: widget.detailsActive,
                 active:
                     widget.detailsActive &&
                     (ModalRoute.isCurrentOf(context) ?? true),
                 loadDetail: grid ? _loadGridCover : widget.loadDetail!,
                 onDetailLoaded: widget.onDetailLoaded,
-                builder: (item, status, retry) =>
-                    content(item, status: status, retry: retry),
+                builder: (item, status, retry, joinDetail) => content(
+                  item,
+                  status: status,
+                  retry: retry,
+                  joinDetail: joinDetail,
+                ),
               )
             : content(initial);
         return itemIndices == null
@@ -848,7 +936,11 @@ class _ApiVideoCollectionState extends State<ApiVideoCollection> {
     );
   }
 
-  Widget _poster(ApiVideoItem item, {bool showBadge = true}) => Stack(
+  Widget _poster(
+    ApiVideoItem item, {
+    bool showBadge = true,
+    VideoCoverOrigin? origin,
+  }) => Stack(
     fit: StackFit.expand,
     children: [
       CollectionSelectionTint(
@@ -857,6 +949,7 @@ class _ApiVideoCollectionState extends State<ApiVideoCollection> {
           item: item,
           source: widget.sourceByItem[item.id],
           refreshToken: widget.imageRefreshToken,
+          origin: origin,
         ),
       ),
       PositionedDirectional(
@@ -924,6 +1017,7 @@ class _ApiVideoCollectionState extends State<ApiVideoCollection> {
     ApiVideoItem item,
     double width, {
     ApiVideoItem? poster,
+    VideoCoverOrigin? origin,
   }) {
     final theme = Theme.of(context), colors = theme.colorScheme;
     if (widget.gridCaptionBuilder case final caption?) {
@@ -934,7 +1028,7 @@ class _ApiVideoCollectionState extends State<ApiVideoCollection> {
             height: width / widget.posterAspectRatio,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(widget.posterRadius),
-              child: _poster(poster ?? item, showBadge: false),
+              child: _poster(poster ?? item, showBadge: false, origin: origin),
             ),
           ),
           const SizedBox(height: 8),
@@ -949,7 +1043,7 @@ class _ApiVideoCollectionState extends State<ApiVideoCollection> {
           height: width / widget.posterAspectRatio,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(10),
-            child: _poster(poster ?? item),
+            child: _poster(poster ?? item, origin: origin),
           ),
         ),
         const SizedBox(height: 8),
@@ -1011,6 +1105,20 @@ class _ApiVideoCollectionState extends State<ApiVideoCollection> {
     return Size(posterWidth, posterWidth / widget.posterAspectRatio);
   }
 
+  String _listSummary(ApiVideoItem item, String recordNote) => {
+    ...item.summary,
+    if (item.genres.isNotEmpty) item.genres,
+    if (item.language.isNotEmpty) item.language,
+    if (item.sourceVersion.isNotEmpty && item.sourceVersion != item.remarks)
+      item.sourceVersion,
+    if (recordNote.isEmpty &&
+        item.remarks.isNotEmpty &&
+        clockVideoDurationText(item.remarks).isEmpty)
+      item.remarks,
+    if (item.sourceStatus.isNotEmpty && item.sourceStatus != item.remarks)
+      item.sourceStatus,
+  }.join(' · ');
+
   Widget _listTile(
     BuildContext context,
     ApiVideoItem item, {
@@ -1018,7 +1126,12 @@ class _ApiVideoCollectionState extends State<ApiVideoCollection> {
     required double availableWidth,
     _DetailRowStatus? status,
     VoidCallback? retry,
+    Future<ApiVideoItem> Function()? joinDetail,
+    VideoCoverOrigin? origin,
   }) {
+    if (widget.listTileWithCoverBuilder case final builder?) {
+      return builder(context, initial, origin);
+    }
     if (widget.listTileBuilder case final builder?) {
       return builder(context, initial);
     }
@@ -1030,19 +1143,7 @@ class _ApiVideoCollectionState extends State<ApiVideoCollection> {
     final poster = _listPosterSize(availableWidth);
     final statistics = widget.statisticsBuilder?.call(context, item);
     final recordNote = widget.recordNoteBuilder?.call(initial) ?? '';
-    final summary = {
-      ...item.summary,
-      if (item.genres.isNotEmpty) item.genres,
-      if (item.language.isNotEmpty) item.language,
-      if (item.sourceVersion.isNotEmpty && item.sourceVersion != item.remarks)
-        item.sourceVersion,
-      if (recordNote.isEmpty &&
-          item.remarks.isNotEmpty &&
-          clockVideoDurationText(item.remarks).isEmpty)
-        item.remarks,
-      if (item.sourceStatus.isNotEmpty && item.sourceStatus != item.remarks)
-        item.sourceStatus,
-    }.join(' · ');
+    final summary = _listSummary(item, recordNote);
     final sourceStatistics = apiVideoListStatistics(item, fallback: initial);
     final showCompactSynopsis =
         widget.compactDetails &&
@@ -1050,14 +1151,52 @@ class _ApiVideoCollectionState extends State<ApiVideoCollection> {
         recordNote.isEmpty &&
         statistics == null &&
         sourceStatistics.isEmpty;
+    final anime = widget.compactAnime;
     final fields = [
       if (summary.isNotEmpty) (label: '', value: summary),
-      ...apiVideoListDetails(item, anime: widget.compactAnime),
+      ...apiVideoListDetails(item, anime: anime),
       if (recordNote.isNotEmpty) (label: '', value: recordNote),
       if (description.isNotEmpty)
         (label: t.comicInfo.description, value: description),
       for (final statistic in sourceStatistics) (label: '', value: statistic),
     ];
+    final canOpenDetails = !widget.selecting && !widget.editing;
+    Future<List<DetailedMetadataField>> joinDetails(
+      List<DetailedMetadataField> existing,
+    ) async {
+      try {
+        final detail = await joinDetail!();
+        final verified = apiVideoListDetails(detail, anime: anime);
+        final knownLabels = existing.map((field) => field.label).toSet();
+        final knownSummary = {
+          ...summary.split(' · '),
+          ...verified.map((field) => field.value),
+        };
+        final newSummary = _listSummary(detail, recordNote)
+            .split(' · ')
+            .where((value) => value.isNotEmpty && !knownSummary.contains(value))
+            .join(' · ');
+        return [
+          ...existing,
+          if (newSummary.isNotEmpty) (label: '', value: newSummary),
+          for (final field in verified)
+            if (!knownLabels.contains(field.label)) field,
+          if (detail.description.trim().isNotEmpty &&
+              !knownLabels.contains(t.comicInfo.description))
+            (label: t.comicInfo.description, value: detail.description),
+          for (final statistic in apiVideoListStatistics(
+            detail,
+            alreadyKnown: item,
+          ))
+            (label: '', value: statistic),
+        ];
+      } catch (_) {
+        // Background enrichment has its own row retry. Opening this sheet
+        // only joins that request, so keep the known fields if it fails.
+        return existing;
+      }
+    }
+
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
@@ -1071,14 +1210,17 @@ class _ApiVideoCollectionState extends State<ApiVideoCollection> {
             height: poster.height,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(10),
-              child: _poster(posterItem),
+              child: _poster(posterItem, origin: origin),
             ),
           ),
           const SizedBox(width: 12),
           Expanded(
             child: DetailedMetadata(
               title: item.title,
-              fields: widget.selecting || widget.editing ? const [] : fields,
+              fields: canOpenDetails ? fields : const [],
+              loadDetails: canOpenDetails && joinDetail != null
+                  ? joinDetails
+                  : null,
               additional: widget.selecting || widget.editing
                   ? null
                   : statistics == null
@@ -1253,16 +1395,23 @@ class _ApiVideoDetailedRow extends StatefulWidget {
   const _ApiVideoDetailedRow({
     super.key,
     required this.item,
+    required this.enabled,
     required this.active,
     required this.loadDetail,
     this.onDetailLoaded,
     required this.builder,
   });
   final ApiVideoItem item;
-  final bool active;
+  final bool enabled, active;
   final Future<ApiVideoItem> Function(ApiVideoItem) loadDetail;
   final ValueChanged<ApiVideoItem>? onDetailLoaded;
-  final Widget Function(ApiVideoItem, _DetailRowStatus?, VoidCallback?) builder;
+  final Widget Function(
+    ApiVideoItem,
+    _DetailRowStatus?,
+    VoidCallback?,
+    Future<ApiVideoItem> Function()?,
+  )
+  builder;
   @override
   State<_ApiVideoDetailedRow> createState() => _ApiVideoDetailedRowState();
 }
@@ -1270,6 +1419,8 @@ class _ApiVideoDetailedRow extends StatefulWidget {
 class _ApiVideoDetailedRowState extends State<_ApiVideoDetailedRow> {
   ApiVideoItem? _detail;
   _DetailRowStatus? _status;
+  Future<ApiVideoItem>? _pending;
+  bool _pendingJoined = false;
   int _epoch = 0;
 
   @override
@@ -1285,11 +1436,14 @@ class _ApiVideoDetailedRowState extends State<_ApiVideoDetailedRow> {
         _identity(oldWidget.item.detailUrl) !=
             _identity(widget.item.detailUrl)) {
       _epoch++;
+      _clearPending();
       _detail = null;
       _status = null;
       if (widget.active) unawaited(_load());
-    } else if (!widget.active && oldWidget.active) {
+    } else if (!widget.enabled && oldWidget.enabled ||
+        !widget.active && oldWidget.active) {
       _epoch++;
+      if (!widget.enabled) _clearPending();
       if (_status == _DetailRowStatus.loading) _status = null;
     } else if (widget.active && !oldWidget.active && _status == null) {
       unawaited(_load());
@@ -1305,21 +1459,34 @@ class _ApiVideoDetailedRowState extends State<_ApiVideoDetailedRow> {
           ? Uri(scheme: 'https', host: value.host, path: value.path)
           : null);
 
+  void _clearPending() {
+    _pending = null;
+    _pendingJoined = false;
+  }
+
+  Future<ApiVideoItem> _fetch(ApiVideoItem initial) async {
+    final detail = await widget.loadDetail(initial);
+    final expected = _identity(initial.detailUrl);
+    if (detail.id != initial.id ||
+        expected == null ||
+        _identity(detail.detailUrl) != expected) {
+      throw StateError('detail_identity_mismatch');
+    }
+    return detail;
+  }
+
   Future<void> _load() async {
     if (!mounted || !widget.active || _status == _DetailRowStatus.loading) {
       return;
     }
     final epoch = ++_epoch, initial = widget.item;
+    if (!_pendingJoined) _clearPending();
+    final pending = _pending ??= _fetch(initial);
     setState(() => _status = _DetailRowStatus.loading);
     try {
-      final detail = await widget.loadDetail(initial);
+      final detail = await pending;
       if (!mounted || !widget.active || epoch != _epoch) return;
-      final expected = _identity(initial.detailUrl);
-      if (detail.id != initial.id ||
-          expected == null ||
-          _identity(detail.detailUrl) != expected) {
-        throw StateError('detail_identity_mismatch');
-      }
+      _clearPending();
       setState(() {
         _detail = detail;
         _status = _DetailRowStatus.ready;
@@ -1327,6 +1494,7 @@ class _ApiVideoDetailedRowState extends State<_ApiVideoDetailedRow> {
       widget.onDetailLoaded?.call(detail);
     } catch (_) {
       if (mounted && widget.active && epoch == _epoch) {
+        _clearPending();
         setState(() => _status = _DetailRowStatus.failed);
       }
     }
@@ -1339,11 +1507,22 @@ class _ApiVideoDetailedRowState extends State<_ApiVideoDetailedRow> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.builder(
-    _detail ?? widget.item,
-    _status,
-    widget.active ? () => unawaited(_load()) : null,
-  );
+  Widget build(BuildContext context) {
+    final pending = _status == _DetailRowStatus.loading ? _pending : null;
+    return widget.builder(
+      _detail ?? widget.item,
+      _status,
+      widget.active ? () => unawaited(_load()) : null,
+      pending == null
+          ? null
+          : () {
+              // The sheet may have covered the route before it mounted.
+              // Retain this request for the row when the sheet closes.
+              if (identical(pending, _pending)) _pendingJoined = true;
+              return pending;
+            },
+    );
+  }
 }
 
 class ApiVideoPoster extends StatelessWidget {
@@ -1352,18 +1531,16 @@ class ApiVideoPoster extends StatelessWidget {
     required this.item,
     this.source,
     this.refreshToken = 0,
+    this.origin,
   });
+  final VideoCoverOrigin? origin;
   final ApiVideoItem item;
   final String? source;
   final int refreshToken;
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => VideoCoverOverlay(
-      durationText: videoCoverDurationText(
-        item.sourceDuration,
-        clockFallback: item.remarks,
-      ),
-      child: VideoThumbnail(
+    builder: (context, constraints) {
+      final image = VideoThumbnail(
         source: source,
         refreshToken: refreshToken,
         url: item.coverUrl?.toString() ?? '',
@@ -1374,8 +1551,15 @@ class ApiVideoPoster extends StatelessWidget {
                 .round()
                 .clamp(160, 600),
         placeholderIcon: Icons.play_arrow_rounded,
-      ),
-    ),
+      );
+      return VideoCoverOverlay(
+        durationText: videoCoverDurationText(
+          item.sourceDuration,
+          clockFallback: item.remarks,
+        ),
+        child: origin?.poster(image) ?? image,
+      );
+    },
   );
 }
 

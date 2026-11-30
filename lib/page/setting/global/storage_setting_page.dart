@@ -12,7 +12,6 @@ import 'package:zephyr/page/setting/common/setting_ui.dart';
 import 'package:zephyr/widgets/interface_symbol.dart';
 import 'package:zephyr/page/setting/common/setting_page_route.dart';
 import 'package:zephyr/page/setting/cache/cache_setting_page.dart';
-import 'package:zephyr/page/setting/data_backup/data_backup_page.dart';
 import 'package:zephyr/util/get_path.dart';
 import 'package:zephyr/util/manage_cache.dart';
 import 'package:zephyr/widgets/toast.dart';
@@ -174,27 +173,6 @@ class _StorageSettingPageState extends State<StorageSettingPage> {
                 );
                 if (mounted) await _loadCacheSize();
               },
-            ),
-          ),
-          TouchHoverIntent(
-            identity: 'storage_setting_page:2',
-            builder: (context, hover) => ListTile(
-              hoverColor: hover.hoverColor(),
-              leading: const InterfaceSymbol(
-                symbol: 'arrow.up.arrow.down',
-                fallback: Icons.import_export_outlined,
-              ),
-              title: Text(t.settings.dataBackup),
-              subtitle: Text(t.settings.dataBackupSubtitle),
-              trailing: const InterfaceSymbol(
-                symbol: 'chevron.right',
-                fallback: Icons.chevron_right,
-              ),
-              onTap: () => openSettingPage(
-                context,
-                route: DataBackupRoute(),
-                builder: (_) => const DataBackupPage(),
-              ),
             ),
           ),
           if (!Platform.isIOS) _customExportPath(state, cubit),

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:zephyr/i18n/strings.g.dart';
+import 'package:zephyr/page/video/hanime_catalog_scope.dart';
 import 'package:zephyr/page/video/video_personal_overview.dart';
 import 'package:zephyr/page/video/source_profile_video_preview.dart';
 
@@ -124,6 +125,7 @@ void main() {
               account: const {'status': 'signedIn', 'name': 'Account'},
               page: _page,
               tabs: _tabs,
+              source: hanimeSourceId,
               landscapeWorks: true,
               countLabel: (url) =>
                   url.path.endsWith('/playlists') ? '6 lists' : '54 works',
@@ -137,6 +139,15 @@ void main() {
           ),
         ),
       );
+      await tester.pumpAndSettle();
+      final wallpaper = find.byKey(const ValueKey('video-personal.wallpaper'));
+      expect(find.text(t.coverPrivacy.setWallpaper), findsOneWidget);
+      expect(tester.getSize(wallpaper).height, greaterThan(100));
+      await tester.tap(wallpaper);
+      await tester.pumpAndSettle();
+      expect(find.text(t.coverPrivacy.chooseImage), findsOneWidget);
+      expect(find.text(t.coverPrivacy.wallpaperRemove), findsNothing);
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(
         tester.getTopLeft(_section('playlists')).dy,

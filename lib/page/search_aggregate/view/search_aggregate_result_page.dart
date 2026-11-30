@@ -10,6 +10,8 @@ import 'package:zephyr/page/search_aggregate/aggregate_video_search.dart';
 import 'package:zephyr/page/search_aggregate/aggregate_search_matching.dart';
 import 'package:zephyr/page/video/api_video_models.dart';
 import 'package:zephyr/page/video/api_video_collection.dart';
+import 'package:zephyr/page/video/video_cover_transition.dart';
+import 'package:zephyr/widgets/shelf_cover_transition.dart';
 import 'package:zephyr/page/video/video_source_action.dart';
 import 'package:zephyr/page/discover/service/discover_router.dart';
 import 'package:zephyr/util/json/json_value.dart';
@@ -332,7 +334,8 @@ class _ResultList extends StatelessWidget {
                 if (videos.isNotEmpty)
                   _AggregateVideoStrip(
                     items: videos,
-                    onOpen: (item) => _openVideoItem(context, pluginId, item),
+                    onOpen: (item, cover) =>
+                        _openVideoItem(context, pluginId, item, cover),
                   ),
                 if (entries.isNotEmpty)
                   Padding(
@@ -532,19 +535,21 @@ class _ResultList extends StatelessWidget {
     return t.bookshelf.unknownSource;
   }
 
-  void _openVideoItem(
+  Future<void> _openVideoItem(
     BuildContext context,
     String pluginId,
     ApiVideoItem item,
-  ) {
+    ShelfCoverTransition? cover,
+  ) async {
     final video = videoSourceAction(
       PluginRegistryService.I.getCachedPluginInfo(pluginId),
       home: item.detailUrl,
     );
     if (video == null) return;
-    DiscoverRouter.route(
+    await DiscoverRouter.route(
       context,
       currentFrom: pluginId,
+      videoCover: cover,
       action: {
         ...video,
         'payload': {
@@ -604,7 +609,7 @@ class _ResultList extends StatelessWidget {
 class _AggregateVideoStrip extends StatelessWidget {
   const _AggregateVideoStrip({required this.items, required this.onOpen});
   final List<ApiVideoItem> items;
-  final ValueChanged<ApiVideoItem> onOpen;
+  final Future<void> Function(ApiVideoItem, ShelfCoverTransition?) onOpen;
   @override
   Widget build(BuildContext context) {
     final scale = MediaQuery.textScalerOf(context);
@@ -617,39 +622,43 @@ class _AggregateVideoStrip extends StatelessWidget {
         separatorBuilder: (_, _) => const SizedBox(width: 10),
         itemBuilder: (context, index) {
           final item = items[index];
-          return SizedBox(
-            width: 112,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: () => onOpen(item),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: 112,
-                    height: 168,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: ApiVideoPoster(item: item),
+          return VideoCoverSource(
+            key: ValueKey(item.id),
+            radius: 10,
+            builder: (origin) => SizedBox(
+              width: 112,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => origin.open((cover) => onOpen(item, cover)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 112,
+                      height: 168,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: ApiVideoPoster(item: item, origin: origin),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    item.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                  Text(
-                    [
-                      item.year,
-                      item.remarks,
-                    ].where((s) => s.isNotEmpty).join(' · '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
+                    const SizedBox(height: 6),
+                    Text(
+                      item.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                    Text(
+                      [
+                        item.year,
+                        item.remarks,
+                      ].where((s) => s.isNotEmpty).join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
               ),
             ),
           );

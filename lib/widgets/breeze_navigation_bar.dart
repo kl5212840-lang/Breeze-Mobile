@@ -2,6 +2,7 @@ import 'dart:ui' show SemanticsRole;
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
+import 'package:zephyr/widgets/android_glass_plate.dart';
 import 'package:zephyr/widgets/breeze_control_colors.dart';
 import 'package:zephyr/widgets/breeze_control_motion.dart';
 import 'package:zephyr/widgets/breeze_theme_colors.dart';
@@ -108,22 +109,27 @@ class BreezeNavigationTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final enabled = tab.enabled && onTap != null;
+    final labelStyle = glass
+        ? theme.textTheme.labelSmall
+        : theme.textTheme.labelMedium;
     final content = ExcludeSemantics(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           IconTheme.merge(
-            data: IconThemeData(size: glass ? 24 : 23, color: foreground),
+            data: IconThemeData(size: glass ? 27 : 23, color: foreground),
             child: selected ? tab.selectedIcon ?? tab.icon : tab.icon,
           ),
-          const SizedBox(height: 2),
+          if (!glass) const SizedBox(height: 2),
           Text(
             tab.label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.labelMedium?.copyWith(
+            style: labelStyle?.copyWith(
               color: foreground,
-              fontWeight: selected && glass ? FontWeight.w600 : FontWeight.w500,
+              fontWeight: glass
+                  ? (selected ? FontWeight.w700 : FontWeight.w600)
+                  : FontWeight.w500,
             ),
           ),
         ],
@@ -223,6 +229,7 @@ class BreezeSectionSelector<T> extends StatelessWidget {
     }
 
     final horizontal = direction == Axis.horizontal;
+    final glass = AndroidGlassPlate.enabledOf(context);
     const inset = CollectionToolbarMetrics.actionPlateInset;
     return RepaintBoundary(
       child: Stack(
@@ -231,12 +238,17 @@ class BreezeSectionSelector<T> extends StatelessWidget {
             Positioned.fill(
               top: horizontal ? inset : 0,
               bottom: horizontal ? inset : 0,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: track,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
+              child: glass
+                  ? const AndroidGlassPlate(
+                      role: AndroidGlassRole.track,
+                      corners: BorderRadius.all(Radius.circular(12)),
+                    )
+                  : DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: track,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
             ),
           Material(
             type: MaterialType.transparency,

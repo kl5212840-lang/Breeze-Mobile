@@ -107,6 +107,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool dco_decode_box_autoadd_bool(dynamic raw);
 
   @protected
+  ComicArchiveDownloadIdentity
+  dco_decode_box_autoadd_comic_archive_download_identity(dynamic raw);
+
+  @protected
   FetchInit dco_decode_box_autoadd_fetch_init(dynamic raw);
 
   @protected
@@ -130,6 +134,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt dco_decode_box_autoadd_u_64(dynamic raw);
+
+  @protected
+  ComicArchiveDownloadIdentity dco_decode_comic_archive_download_identity(
+    dynamic raw,
+  );
 
   @protected
   FetchInit dco_decode_fetch_init(dynamic raw);
@@ -185,6 +194,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
+
+  @protected
+  ComicArchiveDownloadIdentity?
+  dco_decode_opt_box_autoadd_comic_archive_download_identity(dynamic raw);
 
   @protected
   FetchInit? dco_decode_opt_box_autoadd_fetch_init(dynamic raw);
@@ -320,6 +333,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool sse_decode_box_autoadd_bool(SseDeserializer deserializer);
 
   @protected
+  ComicArchiveDownloadIdentity
+  sse_decode_box_autoadd_comic_archive_download_identity(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   FetchInit sse_decode_box_autoadd_fetch_init(SseDeserializer deserializer);
 
   @protected
@@ -345,6 +364,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt sse_decode_box_autoadd_u_64(SseDeserializer deserializer);
+
+  @protected
+  ComicArchiveDownloadIdentity sse_decode_comic_archive_download_identity(
+    SseDeserializer deserializer,
+  );
 
   @protected
   FetchInit sse_decode_fetch_init(SseDeserializer deserializer);
@@ -408,6 +432,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
+  ComicArchiveDownloadIdentity?
+  sse_decode_opt_box_autoadd_comic_archive_download_identity(
+    SseDeserializer deserializer,
+  );
 
   @protected
   FetchInit? sse_decode_opt_box_autoadd_fetch_init(
@@ -572,6 +602,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_comic_archive_download_identity(
+    ComicArchiveDownloadIdentity self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_fetch_init(
     FetchInit self,
     SseSerializer serializer,
@@ -609,6 +645,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_u_64(BigInt self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_comic_archive_download_identity(
+    ComicArchiveDownloadIdentity self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_fetch_init(FetchInit self, SseSerializer serializer);
@@ -681,6 +723,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_comic_archive_download_identity(
+    ComicArchiveDownloadIdentity? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_box_autoadd_fetch_init(

@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as glass;
 import 'package:material_ui/material_ui.dart';
 import 'package:zephyr/page/search/widget/search_input_dialog.dart';
 import 'package:zephyr/page/search/widget/search_field_surface.dart';
@@ -62,10 +63,16 @@ void main() {
       expect(plate.role, AndroidGlassRole.search);
       expect(focusBorder.borderRadius, plate.corners);
       expect(input.decoration!.enabledBorder!.borderSide, BorderSide.none);
-      expect(
-        focusBorder.borderSide.color,
-        ThemeData.dark().colorScheme.primary.withValues(alpha: .74),
+      expect(focusBorder.borderSide, BorderSide.none);
+      expect(input.decoration!.errorBorder!.borderSide, isNot(BorderSide.none));
+      final fill = input.decoration!.fillColor! as WidgetStateColor;
+      expect(fill.resolve({}), Colors.transparent);
+      expect(fill.resolve({WidgetState.focused}).a, greaterThan(0));
+      final material = tester.widget<glass.AdaptiveGlass>(
+        find.byType(glass.AdaptiveGlass),
       );
+      expect(material.settings.rimShade, 0);
+      expect(material.settings.fresnelStrength, 0);
       final idlePlateRect = tester.getRect(find.byType(AndroidGlassPlate));
       await tester.enterText(find.byType(TextField), '关键词');
       await tester.pumpAndSettle();
